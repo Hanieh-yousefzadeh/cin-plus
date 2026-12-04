@@ -1,0 +1,102 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model UserAccount {
+  id                 String          @id @db.Uuid
+  username_key       String          @unique
+  mobile_key         String          @unique
+  mobile_verified_at DateTime        @db.Timestamptz(6)
+  password_hash      String
+  verified_email_key String?
+  pending_email_key  String?
+  status             String
+  blocked_at         DateTime?       @db.Timestamptz(6)
+  deleted_at         DateTime?       @db.Timestamptz(6)
+  login_locked_until DateTime?       @db.Timestamptz(6)
+  sessions           AuthSession[]
+  loginAttempts      LoginAttempt[]
+  authChallenges     AuthChallenge[]
+}
+
+model AdminAccount {
+  id                 String         @id @db.Uuid
+  username_key       String
+  email_key          String?
+  password_hash      String
+  login_locked_until DateTime?      @db.Timestamptz(6)
+  sessions           AuthSession[]
+  loginAttempts      LoginAttempt[]
+}
+
+model AuthSession {
+  id           String        @id @db.Uuid
+  user_id      String?       @db.Uuid
+  admin_id     String?       @db.Uuid
+  domain       String
+  token_digest Bytes         @unique
+  created_at   DateTime      @db.Timestamptz(6)
+  expires_at   DateTime      @db.Timestamptz(6)
+  revoked_at   DateTime?     @db.Timestamptz(6)
+  user         UserAccount?  @relation(fields: [user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  admin        AdminAccount? @relation(fields: [admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([user_id])
+  @@index([admin_id])
+  @@index([expires_at])
+}
+
+model LoginAttempt {
+  id          String        @id @db.Uuid
+  user_id     String?       @db.Uuid
+  admin_id    String?       @db.Uuid
+  domain      String
+  occurred_at DateTime      @db.Timestamptz(6)
+  outcome     String
+  user        UserAccount?  @relation(fields: [user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  admin       AdminAccount? @relation(fields: [admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([user_id, occurred_at])
+  @@index([admin_id, occurred_at])
+}
+
+model RegistrationAttempt {
+  id                String          @id @db.Uuid
+  username_key      String
+  mobile_key        String
+  password_hash     String
+  pending_email_key String?
+  expires_at        DateTime        @db.Timestamptz(6)
+  completed_at      DateTime?       @db.Timestamptz(6)
+  authChallenges    AuthChallenge[]
+
+  @@index([expires_at])
+}
+
+model AuthChallenge {
+  id              String               @id @db.Uuid
+  registration_id String?              @db.Uuid
+  account_id      String?              @db.Uuid
+  purpose         String
+  mobile_key      String
+  code_digest     Bytes
+  expires_at      DateTime             @db.Timestamptz(6)
+  attempt_count   Int
+  resend_count    Int
+  last_sent_at    DateTime?            @db.Timestamptz(6)
+  consumed_at     DateTime?            @db.Timestamptz(6)
+  revoked_at      DateTime?            @db.Timestamptz(6)
+  registration    RegistrationAttempt? @relation(fields: [registration_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  account         UserAccount?         @relation(fields: [account_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([registration_id])
+  @@index([account_id])
+  @@index([expires_at])
+}
