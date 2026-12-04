@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../generated/prisma/client.ts';
+import { PrismaClient } from '../src/generated/prisma/client.ts';
 
 async function checkDatabase(connectionString: string): Promise<void> {
   const adapter = new PrismaPg({ connectionString, connectionTimeoutMillis: 5_000 });
