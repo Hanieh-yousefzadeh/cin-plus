@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { fork, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { connect, createServer as createTcpServer } from 'node:net';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { disconnectDatabase, getDatabase, normalizeDatabaseError } from '../dist/database.js';
 import { Prisma } from '../dist/generated/prisma/client.js';
 import { handleHttpError } from '../dist/http-error.js';
 import { createShutdown } from '../dist/shutdown.js';
 
-const entry = fileURLToPath(new URL('../dist/server.js', import.meta.url));
+const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -21,8 +23,17 @@ test('built server rejects missing or invalid DATABASE_URL without disclosing va
   const secret = 'test-password-not-for-logs';
   const scenarios = [
     [undefined, 'DATABASE_URL is required.'],
+    ['not-a-url', 'DATABASE_URL must be a valid PostgreSQL connection URL with a database name.'],
     [`https://role:${secret}@127.0.0.1/db`, 'DATABASE_URL must be a valid PostgreSQL connection URL with a database name.'],
     [`postgresql://role:${secret}%oops@127.0.0.1/db`, 'DATABASE_URL contains invalid URL encoding.'],
+    ...['abc', '70000', '0', '-1', '1.5', ''].map((port) => [
+      `postgresql://role:${secret}@127.0.0.1/db?port=${port}`,
+      'DATABASE_URL contains an invalid or conflicting PostgreSQL port.',
+    ]),
+    [`postgresql://role:${secret}@127.0.0.1:5432/db?port=55433`,
+      'DATABASE_URL contains an invalid or conflicting PostgreSQL port.'],
+    [`postgresql://role:${secret}@127.0.0.1/db?host=other`,
+      'DATABASE_URL contains a duplicate or unsupported connection option.'],
   ];
   for (const [url, message] of scenarios) {
     const env = { ...process.env, PORT: '3000' };
@@ -37,27 +48,90 @@ test('built server rejects missing or invalid DATABASE_URL without disclosing va
   }
 });
 
-test('HTTP errors distinguish database connectivity failures without exposing details', async (t) => {
+test('effective valid ports and supported SSL options pass startup validation', async () => {
+  for (const url of [
+    'postgresql://role:dummy@127.0.0.1/db?port=55433&sslmode=verify-full',
+    'postgresql://role:dummy@127.0.0.1:55433/db?port=55433&sslmode=disable',
+  ]) {
+    assert.ok(getDatabase(url));
+    await disconnectDatabase();
+  }
+});
+
+test('HTTP errors distinguish nested adapter connectivity from SQL and unrelated failures', async (t) => {
   const testApp = express();
   const detail = 'private SQL and credentials';
-  testApp.get('/database', async () => {
-    throw new Prisma.PrismaClientKnownRequestError(detail, {
-      code: 'P1001', clientVersion: '7.10.1',
+  for (const [route, cause] of [
+    ['/database', { kind: 'DatabaseNotReachable', host: 'private.host', port: 55433 }],
+    ['/sql', { kind: 'postgres', code: '42601', message: detail }],
+  ]) {
+    testApp.get(route, async () => {
+      throw normalizeDatabaseError(new Prisma.PrismaClientKnownRequestError(detail, {
+        code: 'P2010', clientVersion: '7.10.1', meta: { driverAdapterError: { cause } },
+      }));
     });
-  });
+  }
   testApp.get('/ordinary', () => { throw new Error(detail); });
   testApp.use(handleHttpError);
   const server = createServer(testApp);
   const port = await listen(server);
   t.after(createShutdown(server, async () => {}));
 
-  const unavailable = await fetch(`http://127.0.0.1:${port}/database`);
-  assert.equal(unavailable.status, 503);
-  assert.deepEqual(await unavailable.json(), { error: 'Service temporarily unavailable.' });
-  const ordinary = await fetch(`http://127.0.0.1:${port}/ordinary`);
-  assert.equal(ordinary.status, 500);
-  assert.deepEqual(await ordinary.json(), { error: 'Internal server error.' });
+  for (const [route, status, error] of [
+    ['/database', 503, 'Service temporarily unavailable.'],
+    ['/sql', 500, 'Internal server error.'],
+    ['/ordinary', 500, 'Internal server error.'],
+  ]) {
+    const response = await fetch(`http://127.0.0.1:${port}${route}`);
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { error });
+  }
 });
+
+for (const mode of ['refused', 'closed', 'timeout']) {
+  test(`PrismaPg ${mode} produces a safe HTTP 503`, { timeout: 10_000 }, async (t) => {
+    const sockets = new Set();
+    const peer = createTcpServer((socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      if (mode === 'closed') socket.end();
+    });
+    const port = await listen(peer);
+    const closePeer = () => new Promise((resolve) => peer.close(resolve));
+    if (mode === 'refused') await closePeer();
+    t.after(async () => {
+      for (const socket of sockets) socket.destroy();
+      if (peer.listening) await closePeer();
+    });
+
+    const database = getDatabase(`postgresql://role:dummy@127.0.0.1:${port}/audit`);
+    const testApp = express();
+    let observed;
+    testApp.get('/', async () => {
+      try {
+        await database.$queryRaw`SELECT 1`;
+      } catch (error) {
+        observed = error.cause;
+        throw error;
+      }
+    });
+    testApp.use(handleHttpError);
+    const server = createServer(testApp);
+    const httpPort = await listen(server);
+    t.after(createShutdown(server, disconnectDatabase));
+    const response = await fetch(`http://127.0.0.1:${httpPort}/`);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: 'Service temporarily unavailable.' });
+    if (mode === 'refused') {
+      assert.equal(observed?.code, 'P2010');
+      assert.equal(observed?.meta?.driverAdapterError?.cause?.kind, 'DatabaseNotReachable');
+    } else if (mode === 'timeout') {
+      assert.equal(observed?.message, 'Connection terminated due to connection timeout');
+    } else {
+      assert.equal(observed?.message, 'Connection terminated unexpectedly');
+    }
+  });
+}
 
 test('shutdown drains an active response before disconnecting and only runs once', async (t) => {
   const received = Promise.withResolvers();
@@ -119,13 +193,27 @@ test('shutdown has a deadline for Prisma disconnection', async () => {
   }
 });
 
-test('built server handles SIGTERM followed by SIGINT while liveness stays independent of PostgreSQL', { timeout: 10_000 }, async (t) => {
-  const reservation = createServer();
-  const port = await listen(reservation);
-  await createShutdown(reservation, async () => {})();
+test('importing app and server does not start HTTP, add signal handlers or import generated Prisma', () => {
+  const app = new URL('../dist/app.js', import.meta.url).href;
+  const server = new URL('../dist/server.js', import.meta.url).href;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { Server } from 'node:net';
+    const before = ['SIGINT', 'SIGTERM'].map((sig) => process.listenerCount(sig));
+    Server.prototype.listen = () => assert.fail('import started HTTP');
+    await import(${JSON.stringify(app)});
+    await import(${JSON.stringify(server)});
+    assert.deepEqual(['SIGINT', 'SIGTERM'].map((sig) => process.listenerCount(sig)), before);
+    assert.equal(Object.hasOwn(globalThis, '__dirname'), false);
+  `], { encoding: 'utf8', timeout: 5_000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('compiled production entrypoint runs with liveness independent of PostgreSQL', { timeout: 10_000 }, async (t) => {
   const child = spawn(process.execPath, [entry], {
     env: {
-      ...process.env, HOST: '127.0.0.1', PORT: String(port),
+      ...process.env, HOST: '127.0.0.1', PORT: '0',
       DATABASE_URL: 'postgresql://unused:unused@127.0.0.1:1/unreachable',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -134,15 +222,74 @@ test('built server handles SIGTERM followed by SIGINT while liveness stays indep
   const exit = once(child, 'close');
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
-  await Promise.race([
-    once(child.stdout, 'data'),
+  const listening = Promise.withResolvers();
+  let stdout = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => {
+    stdout += chunk;
+    const match = stdout.match(/CIN\+ API listening on 127\.0\.0\.1:(\d+)\n/);
+    if (match) listening.resolve(Number(match[1]));
+  });
+  const port = await Promise.race([
+    listening.promise,
     exit.then(() => { throw new Error('Server exited before listening.'); }),
   ]);
   const response = await fetch(`http://127.0.0.1:${port}/health`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'ok' });
   child.kill('SIGTERM');
-  child.kill('SIGINT');
   assert.deepEqual(await exit, [0, null]);
   assert.equal(stderr, '');
 });
+
+for (const firstSignal of ['SIGINT', 'SIGTERM']) {
+  const fail = firstSignal === 'SIGTERM';
+  test(`process drains on ${firstSignal} with one cleanup${fail ? ' and exits nonzero on cleanup failure' : ''}`,
+    { timeout: 10_000 }, async (t) => {
+      const fixture = fileURLToPath(new URL('./fixtures/shutdown-process.mjs', import.meta.url));
+      const child = fork(fixture, fail ? ['--fail-disconnect'] : [], { silent: true });
+      t.after(() => { child.kill('SIGKILL'); });
+      const exit = once(child, 'close');
+      const events = [];
+      child.on('message', (message) => events.push(message));
+      let stderr = '';
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+      function waitFor(event) {
+        const found = events.find((message) => message.event === event);
+        if (found) return Promise.resolve(found);
+        let listener;
+        const pending = new Promise((resolve) => {
+          listener = (message) => { if (message.event === event) resolve(message); };
+          child.on('message', listener);
+        });
+        return Promise.race([
+          pending, exit.then(() => { throw new Error(`Child exited before ${event}.`); }),
+        ]).finally(() => child.off('message', listener));
+      }
+      const { port } = await waitFor('ready');
+      const socket = connect(port, '127.0.0.1');
+      t.after(() => socket.destroy());
+      let output = '';
+      socket.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
+      const closed = once(socket, 'close');
+      await once(socket, 'connect');
+      socket.write('GET /first HTTP/1.1\r\nHost: localhost\r\n\r\n');
+      await waitFor('accepted');
+
+      child.kill(firstSignal);
+      await waitFor('draining');
+      const secondSignal = firstSignal === 'SIGINT' ? 'SIGTERM' : 'SIGINT';
+      child.kill(secondSignal);
+      await waitFor(secondSignal);
+      socket.write('GET /second HTTP/1.1\r\nHost: localhost\r\n\r\n');
+      assert.equal((await waitFor('second')).status, 503);
+      assert.ok(!events.some(({ event }) => ['finished', 'disconnect', 'unexpected-handler'].includes(event)));
+
+      child.send('release');
+      await closed;
+      assert.deepEqual(await exit, [fail ? 1 : 0, null]);
+      assert.match(output, /^HTTP\/1\.1 200 OK[\s\S]*first completedHTTP\/1\.1 503 Service Unavailable[\s\S]*Connection: close[\s\S]*Service temporarily unavailable\./i);
+      assert.deepEqual(events.filter(({ event }) => ['draining', 'finished', 'disconnect'].includes(event))
+        .map(({ event }) => event), ['draining', 'finished', 'disconnect']);
+      assert.equal(stderr.trim(), fail ? 'CIN+ API could not shut down cleanly.' : '');
+    });
+}

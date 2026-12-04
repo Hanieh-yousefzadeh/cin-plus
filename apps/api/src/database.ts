@@ -1,10 +1,14 @@
 import { PrismaPg } from '@prisma/adapter-pg';
+import { DatabaseConfigurationError, DatabaseUnavailableError } from './database-error.js';
 import { Prisma, PrismaClient } from './generated/prisma/client.js';
 
-export class DatabaseConfigurationError extends Error {}
-
-let database: PrismaClient | undefined;
+let database: ReturnType<typeof createDatabase> | undefined;
 let disconnection: Promise<void> | undefined;
+
+const reservedOptions = new Set([
+  'host', 'database', 'dbname', 'user', 'password', 'connectionString', 'connectionTimeoutMillis', 'connect_timeout',
+]);
+const sslModes = new Set(['disable', 'prefer', 'require', 'verify-ca', 'verify-full', 'no-verify']);
 
 function validateDatabaseUrl(value: string | undefined): string {
   if (!value?.trim()) {
@@ -13,33 +17,71 @@ function validateDatabaseUrl(value: string | undefined): string {
 
   const url = URL.parse(value);
   if (!url || !['postgresql:', 'postgres:'].includes(url.protocol)
-      || !url.hostname || url.pathname.length < 2 || url.port === '0' || url.hash) {
+      || !url.hostname || url.pathname.length < 2 || url.hash) {
     throw new DatabaseConfigurationError('DATABASE_URL must be a valid PostgreSQL connection URL with a database name.');
   }
 
   try {
-    decodeURIComponent(url.username);
-    decodeURIComponent(url.password);
-    decodeURIComponent(url.pathname);
-    decodeURIComponent(url.search);
+    for (const part of [url.hostname, url.username, url.password, url.pathname, url.search]) {
+      if (decodeURIComponent(part).includes('\0')) throw new Error();
+    }
   } catch {
     throw new DatabaseConfigurationError('DATABASE_URL contains invalid URL encoding.');
   }
-  return value;
+
+  const seen = new Set<string>();
+  for (const key of url.searchParams.keys()) {
+    if (seen.has(key) || reservedOptions.has(key)) {
+      throw new DatabaseConfigurationError('DATABASE_URL contains a duplicate or unsupported connection option.');
+    }
+    seen.add(key);
+  }
+
+  const queryPort = url.searchParams.get('port');
+  const port = queryPort ?? (url.port || '5432');
+  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535
+      || (url.port && Number(url.port) !== Number(port))) {
+    throw new DatabaseConfigurationError('DATABASE_URL contains an invalid or conflicting PostgreSQL port.');
+  }
+  url.port = String(Number(port));
+  if (queryPort !== null) url.searchParams.delete('port');
+
+  const sslMode = url.searchParams.get('sslmode');
+  const ssl = url.searchParams.get('ssl');
+  const sslNegotiation = url.searchParams.get('sslnegotiation');
+  if ((sslMode !== null && !sslModes.has(sslMode))
+      || (ssl !== null && !['0', '1', 'true', 'false'].includes(ssl))
+      || (sslNegotiation !== null && !['postgres', 'direct'].includes(sslNegotiation))
+      || (sslNegotiation === 'direct'
+        && (sslMode === 'disable' || (sslMode === null && (ssl === '0' || ssl === 'false'))))) {
+    throw new DatabaseConfigurationError('DATABASE_URL contains invalid PostgreSQL SSL options.');
+  }
+  return url.toString();
 }
 
-export function getDatabase(value = process.env.DATABASE_URL): PrismaClient {
+function createDatabase(value: string | undefined) {
+  const adapter = new PrismaPg({
+    connectionString: validateDatabaseUrl(value),
+    connectionTimeoutMillis: 5_000,
+  });
+  return new PrismaClient({ adapter }).$extends({
+    query: {
+      async $allOperations({ args, query }) {
+        try {
+          return await query(args);
+        } catch (error) {
+          throw normalizeDatabaseError(error);
+        }
+      },
+    },
+  });
+}
+
+export function getDatabase(value = process.env.DATABASE_URL) {
   if (disconnection) {
     throw new Error('The database is shutting down.');
   }
-  if (!database) {
-    const adapter = new PrismaPg({
-      connectionString: validateDatabaseUrl(value),
-      connectionTimeoutMillis: 5_000,
-    });
-    database = new PrismaClient({ adapter });
-  }
-  return database;
+  return database ??= createDatabase(value);
 }
 
 export function disconnectDatabase(): Promise<void> {
@@ -51,11 +93,31 @@ export function disconnectDatabase(): Promise<void> {
 }
 
 const connectivityCodes = new Set(['P1000', 'P1001', 'P1002', 'P1003', 'P1011', 'P1017', 'P2024', 'P2037']);
+const adapterConnectivityKinds = new Set([
+  'AuthenticationFailed', 'DatabaseDoesNotExist', 'DatabaseNotReachable', 'ConnectionClosed',
+  'SocketTimeout', 'TlsConnectionError', 'TooManyConnections',
+]);
 
-export function isDatabaseConnectivityError(error: unknown): boolean {
+export function normalizeDatabaseError(error: unknown): unknown {
+  return isDatabaseConnectivityError(error) ? new DatabaseUnavailableError(error) : error;
+}
+
+function isDatabaseConnectivityError(error: unknown): boolean {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    return connectivityCodes.has(error.code);
+    if (connectivityCodes.has(error.code)) return true;
+    const adapter = error.meta?.driverAdapterError;
+    if (error.code !== 'P2010' || !adapter || typeof adapter !== 'object' || !('cause' in adapter)) return false;
+    const cause = adapter.cause;
+    return !!cause && typeof cause === 'object' && 'kind' in cause
+      && typeof cause.kind === 'string' && adapterConnectivityKinds.has(cause.kind);
   }
-  return error instanceof Prisma.PrismaClientInitializationError
-    && error.errorCode !== undefined && connectivityCodes.has(error.errorCode);
+  if (error instanceof Prisma.PrismaClientInitializationError) {
+    return error.errorCode !== undefined && connectivityCodes.has(error.errorCode);
+  }
+  // Pinned pg and pg-pool report these connection failures as uncoded Errors.
+  return error instanceof Error && error.constructor === Error
+    && (error.message === 'Connection terminated unexpectedly'
+      || error.message === 'timeout exceeded when trying to connect'
+      || (error.message === 'Connection terminated due to connection timeout'
+        && error.cause instanceof Error && error.cause.message === 'Connection terminated unexpectedly'));
 }

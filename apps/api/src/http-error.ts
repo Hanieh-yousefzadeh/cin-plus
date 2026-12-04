@@ -1,12 +1,12 @@
 import type { ErrorRequestHandler } from 'express';
-import { isDatabaseConnectivityError } from './database.js';
+import { DatabaseUnavailableError } from './database-error.js';
 
 export const handleHttpError: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
   if (response.headersSent) {
     response.destroy();
     return;
   }
-  if (isDatabaseConnectivityError(error)) {
+  if (error instanceof DatabaseUnavailableError) {
     response.status(503).json({ error: 'Service temporarily unavailable.' });
     return;
   }

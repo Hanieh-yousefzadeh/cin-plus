@@ -25,6 +25,12 @@ test('built API shares a Prisma pool, queries isolated PostgreSQL and closes the
   assert.deepEqual({ ok: target.ok, db: target.db, role: target.role },
     { ok: 1, db: 'cin_plus_test', role: 'cin_plus_test' });
 
+  await assert.rejects(database.$queryRaw`SELECT FROM WHERE`, (error) => {
+    assert.equal(error.code, 'P2010');
+    assert.equal(error.meta?.driverAdapterError?.cause?.originalCode, '42601');
+    return true;
+  });
+
   const health = await fetch(`http://127.0.0.1:${server.address().port}/health`);
   assert.deepEqual(await health.json(), { status: 'ok' });
   const stopped = shutdown();
