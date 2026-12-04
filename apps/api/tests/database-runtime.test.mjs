@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { fork, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect, createServer as createTcpServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { rootCertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { disconnectDatabase, getDatabase, normalizeDatabaseError } from '../dist/database.js';
@@ -58,6 +62,63 @@ test('effective valid ports and supported SSL options pass startup validation', 
   }
 });
 
+test('startup rejects invalid effective TLS options before listening', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'cin-plus-tls-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const empty = join(directory, 'empty.pem');
+  writeFileSync(empty, '');
+  const cases = [
+    ['uselibpqcompat=true&sslmode=verify-ca', {}],
+    [`uselibpqcompat=true&sslmode=verify-ca&sslrootcert=${encodeURIComponent(empty)}`, {}],
+    [`sslmode=verify-full&sslrootcert=${encodeURIComponent(join(directory, 'missing.pem'))}`, {}],
+    ['sslmode=disable', { PGSSLNEGOTIATION: 'direct' }],
+    ['sslmode=verify-full', { PGSSLNEGOTIATION: 'invalid' }],
+  ];
+  for (const [options, settings] of cases) {
+    const secret = 'private-test-password';
+    const url = `postgresql://role:${secret}@127.0.0.1/db?${options}`;
+    const env = { ...process.env, HOST: '127.0.0.1', PORT: '0', DATABASE_URL: url };
+    delete env.PGSSLNEGOTIATION;
+    delete env.PGSSLMODE;
+    const result = spawnSync(process.execPath, [entry], {
+      env: { ...env, ...settings }, encoding: 'utf8', timeout: 2_500,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^DATABASE_URL contains invalid PostgreSQL SSL options\.\s*$/);
+    assert.ok(!result.stderr.includes(secret) && !result.stderr.includes(directory));
+  }
+});
+
+test('pinned pg TLS modes accept valid CA and default-trust configurations', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'cin-plus-tls-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const ca = join(directory, 'root ca.pem');
+  writeFileSync(ca, rootCertificates[0]);
+  const peer = createTcpServer();
+  const port = await listen(peer);
+  await new Promise((resolve) => peer.close(resolve));
+  for (const query of [
+    `uselibpqcompat=true&sslmode=verify-ca&sslrootcert=${encodeURIComponent(ca)}`,
+    'uselibpqcompat=true&sslmode=verify-full',
+    'sslmode=verify-ca',
+    'uselibpqcompat=true&sslmode=require',
+    'sslnegotiation=direct',
+  ]) {
+    const database = getDatabase(`postgresql://role:dummy@127.0.0.1:${port}/db?${query}`);
+    try {
+      // A refused connection proves the real driver accepted the TLS options before dialing.
+      await assert.rejects(database.$queryRaw`SELECT 1`, (error) => {
+        assert.equal(error.cause?.meta?.driverAdapterError?.cause?.kind, 'DatabaseNotReachable');
+        return true;
+      });
+    } finally {
+      await disconnectDatabase();
+    }
+  }
+});
+
 test('HTTP errors distinguish nested adapter connectivity from SQL and unrelated failures', async (t) => {
   const testApp = express();
   const detail = 'private SQL and credentials';
@@ -88,7 +149,7 @@ test('HTTP errors distinguish nested adapter connectivity from SQL and unrelated
   }
 });
 
-for (const mode of ['refused', 'closed', 'timeout']) {
+for (const mode of ['refused', 'closed', 'timeout', 'transaction-refused']) {
   test(`PrismaPg ${mode} produces a safe HTTP 503`, { timeout: 10_000 }, async (t) => {
     const sockets = new Set();
     const peer = createTcpServer((socket) => {
@@ -98,7 +159,7 @@ for (const mode of ['refused', 'closed', 'timeout']) {
     });
     const port = await listen(peer);
     const closePeer = () => new Promise((resolve) => peer.close(resolve));
-    if (mode === 'refused') await closePeer();
+    if (mode === 'refused' || mode === 'transaction-refused') await closePeer();
     t.after(async () => {
       for (const socket of sockets) socket.destroy();
       if (peer.listening) await closePeer();
@@ -107,9 +168,17 @@ for (const mode of ['refused', 'closed', 'timeout']) {
     const database = getDatabase(`postgresql://role:dummy@127.0.0.1:${port}/audit`);
     const testApp = express();
     let observed;
+    let transactionCallbackReached = false;
     testApp.get('/', async () => {
       try {
-        await database.$queryRaw`SELECT 1`;
+        if (mode === 'transaction-refused') {
+          await database.$transaction(async (tx) => {
+            transactionCallbackReached = true;
+            await tx.$queryRaw`SELECT 1`;
+          });
+        } else {
+          await database.$queryRaw`SELECT 1`;
+        }
       } catch (error) {
         observed = error.cause;
         throw error;
@@ -125,6 +194,10 @@ for (const mode of ['refused', 'closed', 'timeout']) {
     if (mode === 'refused') {
       assert.equal(observed?.code, 'P2010');
       assert.equal(observed?.meta?.driverAdapterError?.cause?.kind, 'DatabaseNotReachable');
+    } else if (mode === 'transaction-refused') {
+      assert.equal(transactionCallbackReached, false);
+      assert.equal(observed?.name, 'DriverAdapterError');
+      assert.equal(observed?.cause?.kind, 'DatabaseNotReachable');
     } else if (mode === 'timeout') {
       assert.equal(observed?.message, 'Connection terminated due to connection timeout');
     } else {

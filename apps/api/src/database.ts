@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { DatabaseConfigurationError, DatabaseUnavailableError } from './database-error.js';
 import { Prisma, PrismaClient } from './generated/prisma/client.js';
@@ -46,21 +47,67 @@ function validateDatabaseUrl(value: string | undefined): string {
   url.port = String(Number(port));
   if (queryPort !== null) url.searchParams.delete('port');
 
-  const sslMode = url.searchParams.get('sslmode');
-  const ssl = url.searchParams.get('ssl');
-  const sslNegotiation = url.searchParams.get('sslnegotiation');
-  if ((sslMode !== null && !sslModes.has(sslMode))
-      || (ssl !== null && !['0', '1', 'true', 'false'].includes(ssl))
-      || (sslNegotiation !== null && !['postgres', 'direct'].includes(sslNegotiation))
-      || (sslNegotiation === 'direct'
-        && (sslMode === 'disable' || (sslMode === null && (ssl === '0' || ssl === 'false'))))) {
-    throw new DatabaseConfigurationError('DATABASE_URL contains invalid PostgreSQL SSL options.');
-  }
+  validateTlsOptions(url.searchParams);
   return url.toString();
 }
 
+function validateTlsOptions(options: URLSearchParams): void {
+  const invalid = () => new DatabaseConfigurationError('DATABASE_URL contains invalid PostgreSQL SSL options.');
+  const sslMode = options.get('sslmode');
+  const ssl = options.get('ssl');
+  const requestedNegotiation = options.get('sslnegotiation');
+  const effectiveNegotiation = requestedNegotiation ?? (process.env.PGSSLNEGOTIATION || null);
+  if ((sslMode !== null && !sslModes.has(sslMode))
+      || (ssl !== null && !['0', '1', 'true', 'false'].includes(ssl))
+      || (effectiveNegotiation !== null && !['postgres', 'direct'].includes(effectiveNegotiation))) {
+    throw invalid();
+  }
+
+  let hasTlsMaterial = false;
+  let hasRootCa = false;
+  for (const option of ['sslcert', 'sslkey', 'sslrootcert']) {
+    const path = options.get(option);
+    if (!path) continue;
+    hasTlsMaterial = true;
+    try {
+      const material = readFileSync(path);
+      if (option === 'sslrootcert') hasRootCa = material.length > 0;
+    } catch {
+      throw invalid();
+    }
+  }
+
+  // pg-connection-string 2.14.1 requires a nonempty CA only for libpq verify-ca.
+  if (options.get('uselibpqcompat') === 'true' && sslMode === 'verify-ca' && !hasRootCa) {
+    throw invalid();
+  }
+
+  // Explicit direct negotiation enables TLS by default. pg's environment fallback does not.
+  const envMode = process.env.PGSSLMODE;
+  const envEnablesTls = envMode !== undefined && envMode !== 'disable' && sslModes.has(envMode);
+  const tlsEnabled = sslMode !== 'disable' && (sslMode !== null || hasTlsMaterial
+    || (ssl !== null ? ssl !== '0' : requestedNegotiation === 'direct' || envEnablesTls));
+  if (effectiveNegotiation === 'direct' && !tlsEnabled) throw invalid();
+}
+
+class TransactionAwarePrismaPg extends PrismaPg {
+  override async connect() {
+    const adapter = await super.connect();
+    const startTransaction = adapter.startTransaction.bind(adapter);
+    // Prisma starts interactive transactions before running any query extension.
+    adapter.startTransaction = async (isolationLevel) => {
+      try {
+        return await startTransaction(isolationLevel);
+      } catch (error) {
+        throw normalizeDatabaseError(error);
+      }
+    };
+    return adapter;
+  }
+}
+
 function createDatabase(value: string | undefined) {
-  const adapter = new PrismaPg({
+  const adapter = new TransactionAwarePrismaPg({
     connectionString: validateDatabaseUrl(value),
     connectionTimeoutMillis: 5_000,
   });
@@ -102,14 +149,20 @@ export function normalizeDatabaseError(error: unknown): unknown {
   return isDatabaseConnectivityError(error) ? new DatabaseUnavailableError(error) : error;
 }
 
+function isAdapterConnectivityCause(cause: unknown): boolean {
+  return !!cause && typeof cause === 'object' && 'kind' in cause
+    && typeof cause.kind === 'string' && adapterConnectivityKinds.has(cause.kind);
+}
+
 function isDatabaseConnectivityError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'DriverAdapterError') {
+    return isAdapterConnectivityCause(error.cause);
+  }
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (connectivityCodes.has(error.code)) return true;
     const adapter = error.meta?.driverAdapterError;
     if (error.code !== 'P2010' || !adapter || typeof adapter !== 'object' || !('cause' in adapter)) return false;
-    const cause = adapter.cause;
-    return !!cause && typeof cause === 'object' && 'kind' in cause
-      && typeof cause.kind === 'string' && adapterConnectivityKinds.has(cause.kind);
+    return isAdapterConnectivityCause(adapter.cause);
   }
   if (error instanceof Prisma.PrismaClientInitializationError) {
     return error.errorCode !== undefined && connectivityCodes.has(error.errorCode);
