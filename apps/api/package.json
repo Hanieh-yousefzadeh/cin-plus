@@ -10,9 +10,13 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "db:validate": "prisma validate",
+    "db:generate": "prisma generate",
+    "db:check": "node --env-file-if-exists=../../.env scripts/check-db.ts",
     "test": "pnpm run build && node --test tests/health.test.mjs"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "express": "^5.3.0"
   },
   "devDependencies": {
