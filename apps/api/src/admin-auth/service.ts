@@ -1,18 +1,15 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { getDatabase } from '../database.js';
 import { dummyPasswordHash, hashPassword, verifyPassword } from '../password.js';
+import { createSessionToken, tokenDigest } from '../session-token.js';
 import type { AdminAuthConfig } from './config.js';
 
 type Database = ReturnType<typeof getDatabase>;
-type LockedAdmin = { username_key: string; email_key: string | null; password_hash: string; lock_deadline: string | null };
-
-function tokenDigest(token: string): Buffer {
-  return createHash('sha256').update(token).digest();
-}
+type LockedAdmin = { username_key: string; password_hash: string; lock_deadline: string | null };
 
 export async function loginAdmin(db: Database, config: AdminAuthConfig, identifier: string, password: string) {
   const admin = await db.adminAccount.findFirst({
-    where: { OR: [{ username_key: identifier }, { email_key: identifier }] },
+    where: { username_key: identifier },
     select: { id: true, password_hash: true },
   });
   const matches = await verifyPassword(admin?.password_hash ?? dummyPasswordHash, password);
@@ -27,11 +24,11 @@ export async function loginAdmin(db: Database, config: AdminAuthConfig, identifi
 
   return db.$transaction(async (tx) => {
     const [current] = await tx.$queryRaw<LockedAdmin[]>`
-      SELECT username_key, email_key, password_hash, login_locked_until::text AS lock_deadline
+      SELECT username_key, password_hash, login_locked_until::text AS lock_deadline
       FROM "AdminAccount" WHERE id = ${admin.id}::uuid FOR UPDATE
     `;
     if (!current || current.password_hash !== admin.password_hash
-        || (current.username_key !== identifier && current.email_key !== identifier)) return null;
+        || current.username_key !== identifier) return null;
 
     // Read the wall clock after acquiring the row lock. Keep the recorded ordering
     // exact in SQL, including when two attempts have the same clock reading.
@@ -80,7 +77,7 @@ export async function loginAdmin(db: Database, config: AdminAuthConfig, identifi
     if (current.lock_deadline) {
       await tx.adminAccount.update({ where: { id: admin.id }, data: { login_locked_until: null } });
     }
-    const token = randomBytes(32).toString('base64url');
+    const token = createSessionToken();
     const [{ expires_at: expiresAt }] = await tx.$queryRaw<{ expires_at: Date }[]>`
       INSERT INTO "AuthSession" (id, admin_id, domain, token_digest, created_at, expires_at)
       SELECT ${randomUUID()}::uuid, ${admin.id}::uuid, 'admin', ${tokenDigest(token)}, instant,

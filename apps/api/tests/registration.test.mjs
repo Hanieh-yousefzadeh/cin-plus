@@ -16,7 +16,7 @@ test('registration normalizes account identifiers and discards the confirmation'
   for (const mobile of ['+98 (912) 3456789', '۰۰۹۸۹۱۲۳۴۵۶۷۸۹', '٠٩١٢٣٤٥٦٧٨٩']) {
     assert.equal(registrationInput({ ...valid, mobile }).mobileKey, '+989123456789');
   }
-  assert.equal(registrationInput({ ...valid, email: undefined }).emailKey, undefined);
+  assert.equal(registrationInput({ ...valid, email: undefined }), undefined);
   for (const overrides of [
     { username: 'invalid name' }, { mobile: '+982112345678' }, { mobile: '91234' }, { email: 'invalid' },
     { email: null }, { passwordConfirmation: undefined }, { passwordConfirmation: 'mismatch' },
@@ -39,7 +39,7 @@ test('default API disables registration delivery and describes all registration 
   assert.deepEqual(await response.json(), { error: 'Registration is temporarily unavailable.' });
   const { paths } = await (await fetch(base + '/openapi.json')).json();
   assert.deepEqual(paths['/auth/registration'].post.requestBody.content['application/json'].schema.required,
-    ['username', 'mobile', 'password', 'passwordConfirmation']);
+    ['username', 'mobile', 'email', 'password', 'passwordConfirmation']);
   assert.ok(paths['/auth/registration/{registrationId}/resend'].post.responses['429']);
   assert.ok(paths['/auth/registration/{registrationId}/verify'].post.responses['201']);
 });

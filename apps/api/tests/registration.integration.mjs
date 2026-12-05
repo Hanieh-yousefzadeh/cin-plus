@@ -69,7 +69,7 @@ test('registration through HTTP and isolated PostgreSQL', { timeout: 30_000 }, a
     const username = `viewer-${randomUUID()}`;
     usernames.add(username);
     const password = randomBytes(24).toString('base64url');
-    return { username, mobile, password, passwordConfirmation: password };
+    return { username, mobile, email: username + '@example.test', password, passwordConfirmation: password };
   }
   async function post(path, body) {
     const response = await fetch(base + path, {
@@ -103,11 +103,12 @@ test('registration through HTTP and isolated PostgreSQL', { timeout: 30_000 }, a
     assert.equal((await post('', { ...input, passwordConfirmation: 'does not match' })).status, 400);
     assert.equal((await post('', { ...input, mobile: 'invalid' })).status, 400);
     assert.equal((await post('', { ...input, email: 'invalid' })).status, 400);
+    assert.equal((await post('', { ...input, email: undefined })).status, 400);
     assert.equal(await db.registrationAttempt.count({ where: { username_key: input.username } }), 0);
     assert.equal(sent.some(message => message.mobile === input.mobile), false);
   });
 
-  await t.test('correct code creates one verified account atomically with email pending', async () => {
+  await t.test('correct code creates one verified account atomically with a registered, unverified email', async () => {
     const input = fixture();
     const id = await begin({ ...input, email: 'Person@Example.Test' });
     const attempt = await db.registrationAttempt.findUniqueOrThrow({ where: { id } });
@@ -127,7 +128,8 @@ test('registration through HTTP and isolated PostgreSQL', { timeout: 30_000 }, a
     const used = await challenge(id);
     assert.equal(account.status, 'active');
     assert.equal(account.verified_email_key, null);
-    assert.equal(account.pending_email_key, 'person@example.test');
+    assert.equal(account.pending_email_key, null);
+    assert.equal(account.registered_email_key, 'person@example.test');
     assert.equal(account.password_hash, attempt.password_hash);
     assert.deepEqual(account.mobile_verified_at, completed.completed_at);
     assert.deepEqual(used.consumed_at, completed.completed_at);
@@ -223,11 +225,12 @@ test('registration through HTTP and isolated PostgreSQL', { timeout: 30_000 }, a
       if (status === 'deleted') deletedIds.push(id);
       await db.userAccount.create({ data: {
         id, username_key: input.username, mobile_key: input.mobile, status, mobile_verified_at: new Date(),
-        password_hash: 'fixture', deleted_at: status === 'deleted' ? new Date() : null,
+        registered_email_key: input.email, password_hash: 'fixture', deleted_at: status === 'deleted' ? new Date() : null,
       } });
     }
     for (const input of [{ ...fixture(), username: deleted.username }, { ...fixture(), mobile: deleted.mobile },
-      { ...fixture(), username: active.username }, { ...fixture(), mobile: active.mobile }]) {
+      { ...fixture(), username: active.username }, { ...fixture(), mobile: active.mobile },
+      { ...fixture(), email: deleted.email.toUpperCase() }, { ...fixture(), email: active.email.toUpperCase() }]) {
       const id = await begin(input);
       const result = await verify(id, latestCode(input.mobile));
       assert.equal(result.status, 409);

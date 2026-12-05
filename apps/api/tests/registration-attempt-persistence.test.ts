@@ -62,17 +62,18 @@ test('RegistrationAttempt persistence on isolated PostgreSQL', async (t) => {
         username_key: `registration-fixture-${id}`,
         mobile_key: `test-mobile-${id}`,
         password_hash: 'unused-fixture-hash',
+        pending_email_key: 'signup@example.test',
         expires_at: expiresAt,
       },
     });
 
-    await t.test('stores required fields and round-trips both optional fields', async () => {
+    await t.test('stores required fields and round-trips the optional completion time', async () => {
       assert.equal(attempt.id, id);
       assert.equal(attempt.username_key, `registration-fixture-${id}`);
       assert.equal(attempt.mobile_key, `test-mobile-${id}`);
       assert.equal(attempt.password_hash, 'unused-fixture-hash');
       assert.deepEqual(attempt.expires_at, expiresAt);
-      assert.equal(attempt.pending_email_key, null);
+      assert.equal(attempt.pending_email_key, 'signup@example.test');
       assert.equal(attempt.completed_at, null);
 
       await tx.registrationAttempt.update({
@@ -85,7 +86,7 @@ test('RegistrationAttempt persistence on isolated PostgreSQL', async (t) => {
     });
 
     await t.test('PostgreSQL rejects nulls for every required column', async () => {
-      for (const column of ['id', 'username_key', 'mobile_key', 'password_hash', 'expires_at']) {
+      for (const column of ['id', 'username_key', 'mobile_key', 'password_hash', 'expires_at', 'pending_email_key']) {
         await expectDatabaseError(tx, () => tx.$executeRaw`
           UPDATE "RegistrationAttempt" SET ${Prisma.raw(`"${column}"`)} = NULL WHERE "id" = ${id}::uuid
         `, '23502', `"${column}"`);
@@ -94,8 +95,8 @@ test('RegistrationAttempt persistence on isolated PostgreSQL', async (t) => {
 
     await t.test('PostgreSQL rejects a duplicate primary key', async () => {
       await expectDatabaseError(tx, () => tx.$executeRaw`
-        INSERT INTO "RegistrationAttempt" ("id", "username_key", "mobile_key", "password_hash", "expires_at")
-        VALUES (${id}::uuid, 'other-fixture', 'other-test-mobile', 'unused-fixture-hash', ${expiresAt})
+        INSERT INTO "RegistrationAttempt" ("id", "username_key", "mobile_key", "password_hash", "expires_at", "pending_email_key")
+        VALUES (${id}::uuid, 'other-fixture', 'other-test-mobile', 'unused-fixture-hash', ${expiresAt}, 'another@example.test')
       `, '23505', 'RegistrationAttempt_pkey');
     });
 

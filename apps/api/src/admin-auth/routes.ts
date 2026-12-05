@@ -1,5 +1,6 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import { accountIdentifier, validPassword } from '../account-input.js';
+import { bearerToken } from '../session-token.js';
 import { readAdminAuthConfig } from './config.js';
 import { findAdminSession, loginAdmin, revokeAdminSession } from './service.js';
 
@@ -12,8 +13,8 @@ async function database() {
 }
 
 const requireAdminSession: RequestHandler = async (request, response, next) => {
-  const token = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(request.get('authorization') ?? '')?.[1];
-  if (!token || Buffer.from(token, 'base64url').toString('base64url') !== token) {
+  const token = bearerToken(request.get('authorization'));
+  if (!token) {
     response.status(401).json(unauthorized);
     return;
   }

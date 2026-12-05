@@ -35,7 +35,7 @@ export const registrationPaths = {
           'application/json': {
             schema: {
               type: 'object',
-              required: ['username', 'mobile', 'password', 'passwordConfirmation'],
+              required: ['username', 'mobile', 'email', 'password', 'passwordConfirmation'],
               properties: {
                 username: { type: 'string', maxLength: 254 },
                 mobile: { type: 'string', example: '+989120000000' },
