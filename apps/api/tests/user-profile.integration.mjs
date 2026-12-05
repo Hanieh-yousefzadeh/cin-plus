@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
 import { hashPassword } from '../dist/password.js';
 import { startServer } from '../dist/server.js';
@@ -145,6 +146,42 @@ test('private profiles through HTTP and isolated PostgreSQL', { timeout: 25_000 
       assert.equal((await db.userProfile.findUniqueOrThrow({ where: { account_id: owner.id } })).first_name, 'حساب فعال');
     }
   });
+
+  for (const change of ['account blocked', 'session revoked']) {
+    await t.test(`GET rejects a profile when concurrent authorization change commits: ${change}`, async () => {
+      const { id, token } = await fixture();
+      await result(await patch(token, { firstName: 'خصوصی' }), 200);
+      let response;
+      let finished = false;
+      await db.$transaction(async tx => {
+        const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
+        if (change === 'account blocked') {
+          await tx.userAccount.update({ where: { id }, data: { status: 'blocked', blocked_at: new Date() } });
+        } else {
+          const token_digest = createHash('sha256').update(token).digest();
+          await tx.authSession.update({ where: { token_digest }, data: { revoked_at: new Date() } });
+        }
+
+        // The middleware can still see the previous committed state while this write is pending.
+        response = get(token);
+        response.then(() => { finished = true; }, () => { finished = true; });
+        const deadline = performance.now() + 3000;
+        while (!finished && performance.now() < deadline) {
+          const [{ waiting }] = await db.$queryRaw`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS waiting
+          `;
+          if (waiting) return;
+          await delay(15);
+        }
+        assert.ok(finished, 'expected the GET to wait for the concurrent authorization change');
+      }, { isolationLevel: 'ReadCommitted' });
+
+      assert.deepEqual(await result(await response, 401), { error: 'Authentication failed.' });
+    });
+  }
 
   await t.test('concurrent partial writes preserve both fields and the database enforces ownership', async () => {
     const { id, token } = await fixture();

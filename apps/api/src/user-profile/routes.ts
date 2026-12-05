@@ -41,7 +41,11 @@ userProfileRouter.get('/', requireUserSession, async (request, response) => {
     response.status(400).json(invalid);
     return;
   }
-  const profile = await readUserProfile(await database(), response.locals.userSession.user_id);
+  const profile = await readUserProfile(await database(), response.locals.userSession);
+  if (!profile) {
+    response.status(401).json(unauthorized);
+    return;
+  }
   response.json(publicProfile(profile));
 });
 
