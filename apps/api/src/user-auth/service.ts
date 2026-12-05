@@ -18,7 +18,7 @@ type UserRow = {
   lock_deadline: string | null;
 };
 type LockedUser = UserRow & { locked: boolean; checked_at: string; now: Date };
-type UserSession = { id: string; user_id: string };
+export type UserSession = { id: string; user_id: string };
 
 export async function recordUnknownAttempt(db: Pick<Database, '$executeRaw'>): Promise<void> {
   await db.$executeRaw`
