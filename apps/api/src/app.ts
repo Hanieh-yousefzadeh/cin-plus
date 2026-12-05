@@ -1,5 +1,6 @@
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
+import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
 
 export const app = express();
@@ -24,3 +25,5 @@ app.use(
     },
   }),
 );
+
+app.use(handleHttpError);

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 /apps/api/generated/
+/apps/api/src/generated/prisma/
 *.tsbuildinfo
 .env
 .env.*

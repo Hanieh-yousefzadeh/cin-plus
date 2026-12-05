@@ -1,12 +1,56 @@
+import { once } from 'node:events';
+import { createServer, type RequestListener } from 'node:http';
 import { app } from './app.js';
+import { createShutdown } from './shutdown.js';
 
-const host = process.env.HOST ?? '127.0.0.1';
-const port = Number(process.env.PORT ?? '3000');
+export async function startHttpServer(
+  host: string, port: number, handler: RequestListener, disconnect: () => Promise<void>,
+) {
+  let draining = false;
+  const server = createServer((request, response) => {
+    if (draining) {
+      response.writeHead(503, { Connection: 'close', 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ error: 'Service temporarily unavailable.' }));
+      return;
+    }
+    handler(request, response);
+  });
 
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error('PORT must be an integer between 1 and 65535.');
+  server.listen(port, host);
+  await once(server, 'listening');
+
+  const close = createShutdown(server, disconnect);
+  function shutdown(): Promise<void> {
+    draining = true;
+    return close();
+  }
+  return { server, shutdown };
 }
 
-app.listen(port, host, () => {
-  console.log(`CIN+ API listening on ${host}:${port}`);
-});
+export async function startServer(host: string, port: number, databaseUrl?: string) {
+  const { getDatabase, disconnectDatabase } = await import('./database.js');
+  const database = getDatabase(databaseUrl);
+  try {
+    const http = await startHttpServer(host, port, app, disconnectDatabase);
+    return { ...http, database };
+  } catch (error) {
+    await disconnectDatabase();
+    throw error;
+  }
+}
+
+export function installShutdownHandlers(shutdown: () => Promise<void>): void {
+  let stopping = false;
+  async function stop(): Promise<void> {
+    if (stopping) return;
+    stopping = true;
+    try {
+      await shutdown();
+    } catch {
+      console.error('CIN+ API could not shut down cleanly.');
+      process.exit(1);
+    }
+  }
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}

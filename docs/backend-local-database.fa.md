@@ -26,7 +26,24 @@ pnpm --filter @cin-plus/api db:generate
 | توسعه | `postgres-dev` | `127.0.0.1:55432` | `cin_plus_dev` | volume نام‌دار |
 | آزمون | `postgres-test` | `127.0.0.1:55433` | `cin_plus_test` | `tmpfs` جداگانه، با توقف پاک می‌شود |
 
-## بررسی اتصال و آزمون HTTP
+## ساخت و اجرای API
+
+```sh
+docker compose up -d --wait postgres-dev
+pnpm --filter @cin-plus/api db:generate
+pnpm --filter @cin-plus/api build
+pnpm --filter @cin-plus/api start
+```
+
+Prisma Client در `apps/api/src/generated/prisma` تولید و همراه API به JavaScript در `apps/api/dist` کامپایل می‌شود. پس از نصب روی checkout تازه یا تغییر schema، پیش از build و typecheck فرمان `db:generate` را اجرا کنید. فایل‌های تولیدشده در Git ثبت نمی‌شوند.
+
+اسکریپت `start` نقطهٔ ورود `dist/index.js` را روی Node.js 24.x اجرا می‌کند و در صورت وجود، فایل `.env` ریشه را می‌خواند. در محیط استقرار، متغیر `DATABASE_URL` را به فرایند Node بدهید. با `PORT=0` سیستم یک پورت آزاد انتخاب می‌کند و نشانی واقعی در پیام راه‌اندازی می‌آید.
+
+API در زمان راه‌اندازی URL را بررسی و یک Prisma Client مشترک با آداپتور PostgreSQL آماده می‌کند. پورت پیش‌فرض PostgreSQL برابر ۵۴۳۲ است. پورت در query string مجاز است، به شرط آنکه با پورت صریح URL تعارض نداشته باشد. مقصد و اعتبارنامه در بخش اصلی URL قرار می‌گیرند و گزینه‌های معتبر TLS مانند `sslmode=verify-full` قابل استفاده‌اند. اتصال شبکه در اولین عملیات پایگاه داده برقرار می‌شود. URL نامعتبر راه‌اندازی را با پیام ثابت متوقف می‌کند و خطای اتصال در درخواست به پاسخ عمومی `503` تبدیل می‌شود. `GET /health` همچنان فقط پاسخ‌گویی HTTP را نشان می‌دهد.
+
+با `SIGINT` یا `SIGTERM`، سرور اتصال تازه نمی‌پذیرد و درخواست تازه روی اتصال باز را با `503` و `Connection: close` رد می‌کند. درخواست‌های پذیرفته‌شده حداکثر ۱۰ ثانیه برای اتمام فرصت دارند. پس از این مهلت، اتصال‌های HTTP باقی‌مانده بسته می‌شوند. قطع اتصال Prisma تا ۵ ثانیهٔ دیگر فرصت دارد. سیگنال تکراری پاک‌سازی را دوباره آغاز نمی‌کند. شکست یا عبور از مهلت با پیام ثابت و کد خروج غیرصفر گزارش می‌شود.
+
+## بررسی اتصال و آزمون‌ها
 
 ```sh
 pnpm --filter @cin-plus/api db:check
@@ -34,7 +51,18 @@ pnpm --filter @cin-plus/api db:check test
 pnpm --filter @cin-plus/api test
 ```
 
-فرمان اول با `DATABASE_URL` و فرمان دوم با `TEST_DATABASE_URL`، از طریق Prisma Client و آداپتور PostgreSQL وصل می‌شوند، `SELECT 1` را اجرا می‌کنند و اتصال را می‌بندند. فرمان آزمون به URL توسعه برنمی‌گردد. پس از تغییر schema، کلاینت را دوباره با `db:generate` تولید کنید. آزمون‌های HTTP با پایگاه دادهٔ خاموش هم قابل اجرا هستند و `GET /health` وضعیت سرور HTTP را نشان می‌دهد.
+فرمان اول با `DATABASE_URL` و فرمان دوم با `TEST_DATABASE_URL` از طریق Prisma Client و آداپتور PostgreSQL وصل می‌شوند، `SELECT 1` را اجرا می‌کنند و اتصال را می‌بندند. `pnpm test` پس از تولید Client و با PostgreSQL خاموش هم قابل اجراست.
+
+برای آزمون اتصال واقعی نسخهٔ buildشده، فقط سرویس آزمون را لازم دارید.
+
+```sh
+docker compose up -d --wait postgres-test
+pnpm --filter @cin-plus/api db:generate
+pnpm --filter @cin-plus/api build
+node --env-file=.env --test apps/api/tests/database-runtime.integration.mjs
+```
+
+این آزمون فقط `TEST_DATABASE_URL` را به نسخهٔ buildشده می‌دهد و میزبان، پورت، نام پایگاه و نقش آزمون را کنترل می‌کند. سپس یک کوئری خواندنی اجرا می‌کند و بسته‌شدن سرور HTTP و اتصال PostgreSQL را بررسی می‌کند. ساخت رکورد تجاری یا اجرای مهاجرت برای این آزمون لازم نیست.
 
 ## توقف
 
