@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
-import { adminIdentifier, provisionAdmin, validPassword } from '../dist/admin-auth/service.js';
+import { accountIdentifier, validPassword } from '../dist/account-input.js';
+import { provisionAdmin } from '../dist/admin-auth/service.js';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
 
 async function readPassword() {
@@ -23,8 +24,8 @@ async function readPassword() {
 
 async function main() {
   const [usernameArg, emailArg, ...extra] = process.argv.slice(2);
-  const username = adminIdentifier(usernameArg);
-  const email = adminIdentifier(emailArg);
+  const username = accountIdentifier(usernameArg);
+  const email = accountIdentifier(emailArg);
   if (!process.stdin.isTTY || !username || (emailArg !== undefined && !email) || extra.length) {
     console.error('Usage in an interactive terminal: db:provision-admin <username> [email]');
     process.exitCode = 1;

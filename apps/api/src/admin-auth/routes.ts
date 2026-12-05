@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
+import { accountIdentifier, validPassword } from '../account-input.js';
 import { readAdminAuthConfig } from './config.js';
-import { adminIdentifier, findAdminSession, loginAdmin, revokeAdminSession, validPassword } from './service.js';
+import { findAdminSession, loginAdmin, revokeAdminSession } from './service.js';
 
 const unauthorized = { error: 'Authentication failed.' };
 const invalidRequest = { error: 'Invalid authentication request.' };
@@ -52,7 +53,7 @@ adminAuthRouter.use((_request, response, next) => {
 
 adminAuthRouter.post('/login', express.json({ limit: '8kb', inflate: false }), async (request, response) => {
   const { identifier, password } = request.body ?? {};
-  const key = adminIdentifier(identifier);
+  const key = accountIdentifier(identifier);
   if (!key || !validPassword(password)) {
     response.status(400).json(invalidRequest);
     return;
