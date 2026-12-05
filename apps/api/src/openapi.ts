@@ -5,7 +5,82 @@ export const openApiDocument = {
     version: '0.1.0',
     description: 'مستندات رابط برنامه‌نویسی بک‌اند سین‌پلاس.',
   },
+  components: {
+    securitySchemes: {
+      adminBearer: { type: 'http', scheme: 'bearer' },
+    },
+    schemas: {
+      AuthError: {
+        type: 'object', required: ['error'], properties: { error: { type: 'string' } },
+      },
+    },
+    responses: {
+      AuthError: {
+        description: 'خطای عمومی بدون جزئیات حساب یا زیرساخت.',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/AuthError' } } },
+      },
+    },
+  },
   paths: {
+    '/admin/auth/login': {
+      post: {
+        summary: 'ورود مدیر مستقل با نام کاربری یا ایمیل و رمز عبور',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['identifier', 'password'],
+                properties: {
+                  identifier: { type: 'string', minLength: 1, maxLength: 254 },
+                  password: { type: 'string', format: 'password', minLength: 1, description: 'حداکثر ۱۰۲۴ بایت.' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'نشست مدیر ایجاد شد. توکن فقط در همین پاسخ برگردانده می‌شود.',
+            headers: { 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } } },
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['token', 'expiresAt'],
+                  properties: {
+                    token: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' },
+                    expiresAt: { type: 'string', format: 'date-time' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/AuthError' },
+          '401': { $ref: '#/components/responses/AuthError' },
+          '413': { $ref: '#/components/responses/AuthError' },
+          '415': { $ref: '#/components/responses/AuthError' },
+          '500': { $ref: '#/components/responses/AuthError' },
+          '503': { $ref: '#/components/responses/AuthError' },
+        },
+      },
+    },
+    '/admin/auth/logout': {
+      post: {
+        summary: 'ابطال نشست جاری مدیر',
+        security: [{ adminBearer: [] }],
+        responses: {
+          '204': {
+            description: 'نشست جاری باطل شد.',
+            headers: { 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } } },
+          },
+          '401': { $ref: '#/components/responses/AuthError' },
+          '500': { $ref: '#/components/responses/AuthError' },
+          '503': { $ref: '#/components/responses/AuthError' },
+        },
+      },
+    },
     '/health': {
       get: {
         summary: 'بررسی پاسخ‌گویی سرور HTTP',

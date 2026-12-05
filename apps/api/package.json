@@ -12,9 +12,11 @@
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
     "db:check": "node --env-file-if-exists=../../.env scripts/check-db.ts",
+    "db:provision-admin": "node --env-file-if-exists=../../.env scripts/provision-admin.mjs",
     "test": "pnpm run build && node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@node-rs/argon2": "2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "express": "^5.3.0",
