@@ -7,7 +7,7 @@ export function registrationInput(body: unknown) {
   const mobileNumber = mobileKey(mobile);
   const emailKey = accountEmail(email);
   if (!usernameKey || !mobileNumber || !validPassword(password) || password !== passwordConfirmation) return;
-  if (email !== undefined && !emailKey) return;
+  if (!emailKey) return;
   return { usernameKey, mobileKey: mobileNumber, password, emailKey };
 }
 

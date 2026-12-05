@@ -26,6 +26,7 @@ function userFixture() {
     id,
     username_key: `fixture-${id}`,
     mobile_key: `test-mobile-${id}`,
+    registered_email_key: `${id}@example.test`,
     mobile_verified_at: fixtureTime,
     password_hash: 'unused-test-fixture',
     status: 'active',
@@ -108,17 +109,17 @@ test('account and authentication persistence on isolated PostgreSQL', async (t) 
     `, '23505', 'AdminAccount_singleton_idx');
   }));
 
-  await t.test('enforces global username and mobile uniqueness before and after soft deletion', () => withFixtures(async (tx) => {
+  await t.test('enforces global username, mobile and email uniqueness before and after soft deletion', () => withFixtures(async (tx) => {
     const user = await tx.userAccount.create({
       data: { ...userFixture(), verified_email_key: 'verified@example.test', pending_email_key: 'pending@example.test' },
     });
     async function rejectDuplicateKeys() {
       const candidate = userFixture();
-      for (const key of ['username_key', 'mobile_key'] as const) {
+      for (const key of ['username_key', 'mobile_key', 'registered_email_key'] as const) {
         const duplicate = { ...candidate, [key]: user[key] };
         await expectDatabaseError(tx, () => tx.$executeRaw`
-          INSERT INTO "UserAccount" ("id", "username_key", "mobile_key", "mobile_verified_at", "password_hash", "status")
-          VALUES (${duplicate.id}::uuid, ${duplicate.username_key}, ${duplicate.mobile_key}, ${fixtureTime}, 'unused-test-fixture', 'active')
+          INSERT INTO "UserAccount" ("id", "username_key", "mobile_key", "registered_email_key", "mobile_verified_at", "password_hash", "status")
+          VALUES (${duplicate.id}::uuid, ${duplicate.username_key}, ${duplicate.mobile_key}, ${duplicate.registered_email_key}, ${fixtureTime}, 'unused-test-fixture', 'active')
         `, '23505', `UserAccount_${key}_key`);
       }
     }
@@ -135,6 +136,9 @@ test('account and authentication persistence on isolated PostgreSQL', async (t) 
     `, '23514', 'Deleted account identifiers must remain reserved');
     await expectDatabaseError(tx, () => tx.$executeRaw`
       UPDATE "UserAccount" SET "mobile_key" = 'different-mobile' WHERE "id" = ${user.id}::uuid
+    `, '23514', 'Deleted account identifiers must remain reserved');
+    await expectDatabaseError(tx, () => tx.$executeRaw`
+      UPDATE "UserAccount" SET "registered_email_key" = 'different@example.test' WHERE "id" = ${user.id}::uuid
     `, '23514', 'Deleted account identifiers must remain reserved');
     await expectDatabaseError(tx, () => tx.$executeRaw`
       DELETE FROM "UserAccount" WHERE "id" = ${user.id}::uuid

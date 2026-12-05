@@ -10,20 +10,22 @@ datasource db {
 }
 
 model UserAccount {
-  id                 String          @id @db.Uuid
-  username_key       String          @unique
-  mobile_key         String          @unique
-  mobile_verified_at DateTime        @db.Timestamptz(6)
-  password_hash      String
-  verified_email_key String?
-  pending_email_key  String?
-  status             String
-  blocked_at         DateTime?       @db.Timestamptz(6)
-  deleted_at         DateTime?       @db.Timestamptz(6)
-  login_locked_until DateTime?       @db.Timestamptz(6)
-  sessions           AuthSession[]
-  loginAttempts      LoginAttempt[]
-  authChallenges     AuthChallenge[]
+  id                   String               @id @db.Uuid
+  username_key         String               @unique
+  mobile_key           String               @unique
+  mobile_verified_at   DateTime             @db.Timestamptz(6)
+  password_hash        String
+  registered_email_key String               @unique
+  verified_email_key   String?
+  pending_email_key    String?
+  status               String
+  blocked_at           DateTime?            @db.Timestamptz(6)
+  deleted_at           DateTime?            @db.Timestamptz(6)
+  login_locked_until   DateTime?            @db.Timestamptz(6)
+  sessions             AuthSession[]
+  loginAttempts        LoginAttempt[]
+  authChallenges       AuthChallenge[]
+  passwordResetTokens  PasswordResetToken[]
 }
 
 model AdminAccount {
@@ -72,7 +74,7 @@ model RegistrationAttempt {
   username_key      String
   mobile_key        String
   password_hash     String
-  pending_email_key String?
+  pending_email_key String
   expires_at        DateTime        @db.Timestamptz(6)
   completed_at      DateTime?       @db.Timestamptz(6)
   authChallenges    AuthChallenge[]
@@ -98,5 +100,20 @@ model AuthChallenge {
 
   @@index([registration_id])
   @@index([account_id])
+  @@index([expires_at])
+}
+
+model PasswordResetToken {
+  id           String      @id @db.Uuid
+  account_id   String      @db.Uuid
+  email_key    String
+  token_digest Bytes       @unique
+  created_at   DateTime    @db.Timestamptz(6)
+  expires_at   DateTime    @db.Timestamptz(6)
+  consumed_at  DateTime?   @db.Timestamptz(6)
+  revoked_at   DateTime?   @db.Timestamptz(6)
+  account      UserAccount @relation(fields: [account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([account_id, created_at])
   @@index([expires_at])
 }

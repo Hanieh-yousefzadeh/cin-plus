@@ -63,7 +63,7 @@ test('ordinary user authentication through HTTP and isolated PostgreSQL', { time
     const id = randomUUID();
     const row = await db.userAccount.create({ data: {
       id, username_key: `user-${id}`, mobile_key: '+98913' + randomInt(10_000_000).toString().padStart(7, '0'),
-      mobile_verified_at: new Date(), password_hash: passwordHash, status,
+      mobile_verified_at: new Date(), registered_email_key: id + '@example.test', password_hash: passwordHash, status,
       blocked_at: status === 'blocked' ? new Date() : null,
       deleted_at: status === 'deleted' ? new Date() : null,
       ...emails,
@@ -79,7 +79,7 @@ test('ordinary user authentication through HTTP and isolated PostgreSQL', { time
 
   const login = (account, changes = {}) => post('/auth/login', {
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: account.username_key, mobile: account.mobile_key, password, ...changes }),
+    body: JSON.stringify({ username: account.username_key, email: account.registered_email_key, password, ...changes }),
   });
   const logout = (token, path = '/auth/logout') => post(path, { headers: { Authorization: `Bearer ${token}` } });
 
@@ -106,19 +106,19 @@ test('ordinary user authentication through HTTP and isolated PostgreSQL', { time
     return { token: body.token, row };
   }
 
-  await t.test('login uses only the username and checks registered mobile, password and optional verified email', async () => {
-    const user = await fixture('active', { verified_email_key: 'verified@example.test', pending_email_key: 'pending@example.test' });
-    const another = await fixture('active', { verified_email_key: 'other@example.test' });
-    await session(await login(user, { username: user.username_key.toUpperCase(), mobile: '0' + user.mobile_key.slice(3) }), user.id);
-    await session(await login(user, { email: '' }), user.id);
-    await session(await login(user, { email: '  VERIFIED@EXAMPLE.TEST  ' }), user.id);
+  await t.test('password login checks the same username and required registered email without verification', async () => {
+    const user = await fixture('active', { pending_email_key: 'pending@example.test' });
+    const another = await fixture();
+    await session(await login(user), user.id);
+    await session(await login(user, { username: user.username_key.toUpperCase(), email: '  ' + user.registered_email_key.toUpperCase() + '  ' }), user.id);
+    assert.equal((await login(user, { email: '' })).status, 400);
     for (const invalid of [
-      { password: 'wrong' }, { mobile: another.mobile_key }, { email: 'pending@example.test' }, { email: 'other@example.test' },
+      { password: 'wrong' }, { email: another.registered_email_key }, { email: 'pending@example.test' },
     ]) {
       await rejected(await login(user, invalid));
     }
     const before = await db.loginAttempt.findMany({ where: { domain: 'user', user_id: null }, select: { id: true } });
-    for (const username of [`unknown-${randomUUID()}`, user.mobile_key, user.verified_email_key]) {
+    for (const username of [`unknown-${randomUUID()}`, user.mobile_key, user.registered_email_key]) {
       await rejected(await login(user, { username }));
     }
     const unknown = await db.loginAttempt.findMany({
@@ -230,6 +230,6 @@ test('ordinary user authentication through HTTP and isolated PostgreSQL', { time
     assert.deepEqual(document.paths['/auth/logout'].post.security, [{ userBearer: [] }]);
     assert.deepEqual(document.paths['/admin/auth/logout'].post.security, [{ adminBearer: [] }]);
     assert.deepEqual(document.paths['/auth/login'].post.requestBody.content['application/json'].schema.required,
-      ['username', 'mobile', 'password']);
+      ['username', 'email', 'password']);
   });
 });

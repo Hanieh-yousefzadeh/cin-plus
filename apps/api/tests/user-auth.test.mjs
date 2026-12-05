@@ -5,17 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { readAuthConfig } from '../dist/auth-config.js';
 import { userLoginInput } from '../dist/user-auth/input.js';
 
-const input = { username: '  Viewer  ', mobile: '۰۹۱۲۳۴۵۶۷۸۹', password: 'fixture password' };
+const input = { username: '  Viewer  ', email: ' Viewer@Example.Test ', password: 'fixture password' };
 
-test('user login needs the username and registered mobile, and normalizes like registration', () => {
-  const expected = { usernameKey: 'viewer', mobileKey: '+989123456789', password: input.password, emailKey: undefined };
-  assert.deepEqual(userLoginInput(input), expected);
-  assert.deepEqual(userLoginInput({ ...input, email: '  ' }), expected);
-  assert.deepEqual(userLoginInput({ ...input, email: ' Viewer@Example.Test ' }),
-    { ...expected, emailKey: 'viewer@example.test' });
+test('password login requires username, registered email and password but no mobile', () => {
+  assert.deepEqual(userLoginInput(input), {
+    usernameKey: 'viewer', emailKey: 'viewer@example.test', password: input.password,
+  });
   for (const changes of [
-    { username: undefined, email: 'viewer@example.test' }, { mobile: undefined }, { password: undefined },
-    { mobile: '+982112345678' }, { email: null }, { email: 'not-email' },
+    { username: undefined }, { email: undefined }, { password: undefined },
+    { email: '' }, { email: null }, { email: 'not-email' },
   ]) {
     assert.equal(userLoginInput({ ...input, ...changes }), undefined);
   }

@@ -1,6 +1,7 @@
-import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { getDatabase } from '../database.js';
 import { hashPassword } from '../password.js';
+import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.js';
 import type { RegistrationInput } from './input.js';
 import type { RegistrationDelivery } from './sms.js';
 
@@ -8,12 +9,7 @@ type Database = ReturnType<typeof getDatabase>;
 type Transaction = Parameters<Parameters<Database['$transaction']>[0]>[0];
 
 const purpose = 'registration';
-const otpLifetime = 5 * 60_000;
 const registrationLifetime = 30 * 60_000;
-const cooldown = 60_000;
-const sendWindow = 15 * 60_000;
-const maxSends = 3;
-const maxAttempts = 5;
 
 type Reservation =
   | { status: 'invalid' }
@@ -21,7 +17,7 @@ type Reservation =
   | { status: 'reserved'; registrationId: string; challengeId: string; mobile: string; code: string };
 
 function codeDigest(key: Uint8Array, challengeId: string, registrationId: string, mobile: string, code: string) {
-  return createHmac('sha256', key).update(JSON.stringify([purpose, challengeId, registrationId, mobile, code])).digest();
+  return otpDigest(key, purpose, challengeId, registrationId, mobile, code);
 }
 
 function withMobileLock<T>(db: Database, mobile: string, operation: (tx: Transaction, now: Date) => Promise<T>) {
@@ -35,7 +31,7 @@ function withMobileLock<T>(db: Database, mobile: string, operation: (tx: Transac
 
 async function reserve(
   db: Database, key: Uint8Array, mobile: string, registrationId: string,
-  initial?: { usernameKey: string; emailKey?: string; passwordHash: string },
+  initial?: { usernameKey: string; emailKey: string; passwordHash: string },
 ): Promise<Reservation> {
   return withMobileLock(db, mobile, async (tx, now) => {
     if (!initial) {
@@ -48,14 +44,14 @@ async function reserve(
     // Each reservation is its own challenge. Revoked and failed deliveries
     // still count, including reservations made under different attempt IDs.
     const recent = await tx.authChallenge.findMany({
-      where: { purpose, mobile_key: mobile, last_sent_at: { gt: new Date(now.getTime() - sendWindow) } },
+      where: { purpose, mobile_key: mobile, last_sent_at: { gt: new Date(now.getTime() - otpSendWindow) } },
       orderBy: { last_sent_at: 'desc' },
-      take: maxSends,
+      take: maxOtpSends,
       select: { last_sent_at: true },
     });
     const latest = recent[0]?.last_sent_at?.getTime() ?? 0;
-    const earliest = recent[maxSends - 1]?.last_sent_at?.getTime();
-    const allowedAt = Math.max(latest + cooldown, earliest === undefined ? 0 : earliest + sendWindow);
+    const earliest = recent[maxOtpSends - 1]?.last_sent_at?.getTime();
+    const allowedAt = Math.max(latest + otpCooldown, earliest === undefined ? 0 : earliest + otpSendWindow);
     if (allowedAt > now.getTime()) {
       return { status: 'limited', retryAfter: Math.ceil((allowedAt - now.getTime()) / 1000) };
     }
@@ -82,7 +78,7 @@ async function reserve(
     const challengeId = randomUUID();
     let code: string;
     do {
-      code = randomInt(1_000_000).toString().padStart(6, '0');
+      code = otpCode();
     } while (previous && codeDigest(key, previous.id, registrationId, mobile, code).equals(previous.code_digest));
     await tx.authChallenge.create({ data: {
       id: challengeId, registration_id: registrationId, purpose, mobile_key: mobile,
@@ -142,10 +138,10 @@ export async function verifyRegistration(db: Database, key: Uint8Array, registra
         where: { registration_id: registrationId, purpose, mobile_key: mobile, consumed_at: null, revoked_at: null },
         orderBy: { last_sent_at: 'desc' },
       });
-      if (!challenge || challenge.expires_at <= now || challenge.attempt_count >= maxAttempts) return 'invalid';
+      if (!challenge || challenge.expires_at <= now || challenge.attempt_count >= maxOtpAttempts) return 'invalid';
 
       const digest = codeDigest(key, challenge.id, registrationId, mobile, code);
-      if (challenge.code_digest.length !== digest.length || !timingSafeEqual(challenge.code_digest, digest)) {
+      if (!matchesOtp(digest, challenge.code_digest)) {
         await tx.authChallenge.update({ where: { id: challenge.id }, data: { attempt_count: { increment: 1 } } });
         return 'invalid';
       }
@@ -154,7 +150,7 @@ export async function verifyRegistration(db: Database, key: Uint8Array, registra
       await tx.registrationAttempt.update({ where: { id: registrationId }, data: { completed_at: now } });
       await tx.userAccount.create({ data: {
         id: randomUUID(), username_key: attempt.username_key, mobile_key: mobile, mobile_verified_at: now,
-        password_hash: attempt.password_hash, pending_email_key: attempt.pending_email_key, status: 'active',
+        password_hash: attempt.password_hash, registered_email_key: attempt.pending_email_key, status: 'active',
       } });
       return 'created';
     });

@@ -78,11 +78,11 @@ test('AuthChallenge persistence on isolated PostgreSQL', async (t) => {
   await assert.rejects(prisma.$transaction(async (tx) => {
     const registration = await tx.registrationAttempt.create({ data: {
       id: registrationId, username_key: 'signup-fixture', mobile_key: 'signup-mobile-fixture',
-      password_hash: 'unused-fixture-hash', expires_at: expiresAt,
+      password_hash: 'unused-fixture-hash', pending_email_key: 'signup@example.test', expires_at: expiresAt,
     } });
     await tx.userAccount.create({ data: {
       id: accountId, username_key: `account-fixture-${accountId}`, mobile_key: `mobile-${accountId}`,
-      mobile_verified_at: fixtureTime, password_hash: 'unused-fixture-hash', status: 'active',
+      mobile_verified_at: fixtureTime, registered_email_key: `${accountId}@example.test`, password_hash: 'unused-fixture-hash', status: 'active',
     } });
 
     await t.test('stores a registration challenge and a mobile-change challenge with their owners', async () => {
@@ -127,6 +127,9 @@ test('AuthChallenge persistence on isolated PostgreSQL', async (t) => {
         ['mobile_change', null, null],
         ['registration', registrationId, accountId],
         ['mobile_change', registrationId, accountId],
+        ['login', registrationId, null],
+        ['login', null, null],
+        ['login', registrationId, accountId],
         ['unapproved', registrationId, null],
         ['unapproved', null, accountId],
       ] as const) {

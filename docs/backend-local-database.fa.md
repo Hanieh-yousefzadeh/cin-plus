@@ -53,13 +53,13 @@ pnpm --filter @cin-plus/api db:provision-admin admin-name admin@example.test
 
 رمز را در پیام تعاملی وارد کنید. ورودی رمز نمایش داده نمی‌شود. حساب موجود با اجرای دوبارهٔ فرمان تغییر نمی‌کند.
 
-ورود مدیر با `POST /admin/auth/login` و بدنهٔ JSON شامل `identifier` و `password` انجام می‌شود. پاسخ موفق، `token` و `expiresAt` را برمی‌گرداند. توکن را در سرآیند `Authorization: Bearer <token>` و روی HTTPS بفرستید. `POST /admin/auth/logout` فقط نشست جاری را باطل می‌کند.
+ورود مدیر با `POST /admin/auth/login` و بدنهٔ JSON شامل `identifier` (نام کاربری مدیر) و `password` انجام می‌شود. پاسخ موفق، `token` و `expiresAt` را برمی‌گرداند. توکن را در سرآیند `Authorization: Bearer <token>` و روی HTTPS بفرستید. `POST /admin/auth/logout` فقط نشست جاری را باطل می‌کند.
 
 `ADMIN_LOGIN_FAILURE_THRESHOLD`، `ADMIN_LOGIN_LOCK_SECONDS` و `ADMIN_SESSION_TTL_SECONDS` به‌ترتیب پیش‌فرض‌های ۵، ۹۰۰ و ۳۶۰۰ دارند. API در شروع، صحیح و مثبت بودن این مقادیر را بررسی می‌کند.
 
 ## ثبت‌نام و تأیید موبایل
 
-`POST /auth/registration` نام کاربری، موبایل، رمز، تأیید رمز و ایمیل اختیاری را می‌گیرد. پس از دریافت `registrationId`، کد شش‌رقمی را با `POST /auth/registration/{registrationId}/verify` و بدنهٔ `{"code":"123456"}` بفرستید. مسیر `POST /auth/registration/{registrationId}/resend` برای درخواست کد تازه است. حساب فقط پس از تأیید ساخته می‌شود و ایمیل اختیاری در انتظار تأیید می‌ماند.
+`POST /auth/registration` نام کاربری، موبایل، ایمیل، رمز و تأیید رمز را می‌گیرد. پس از دریافت `registrationId`، کد شش‌رقمی را با `POST /auth/registration/{registrationId}/verify` و بدنهٔ `{"code":"123456"}` بفرستید. مسیر `POST /auth/registration/{registrationId}/resend` برای درخواست کد تازه است. حساب پس از تأیید موبایل ساخته می‌شود و ایمیل ثبت‌شده در این جریان تأیید نمی‌شود.
 
 هر کد ۵ دقیقه اعتبار و ۵ فرصت تأیید دارد. فاصلهٔ ارسال برای هر شماره ۶۰ ثانیه و سقف آن ۳ بار در پنجرهٔ متحرک ۱۵ دقیقه‌ای است. شناسهٔ تلاش تا ۳۰ دقیقه پس از آخرین رزرو ارسال معتبر است. اگر فرستنده خطا بدهد، API شناسهٔ تلاش را با پاسخ `503` برمی‌گرداند تا مشتری پس از رعایت فاصله، همان تلاش را دوباره استفاده کند. ارسال ناموفق هم در سقف منظور می‌شود، چون ممکن است پیام پیش از گزارش خطا تحویل شده باشد.
 
@@ -67,9 +67,17 @@ pnpm --filter @cin-plus/api db:provision-admin admin-name admin@example.test
 
 ## ورود و نشست کاربر عادی
 
-`POST /auth/login` بدنهٔ JSON شامل `username`، `mobile` ثبت‌شده و `password` می‌گیرد. `email` اختیاری است و مقدار غیرخالی آن باید با ایمیل تأییدشدهٔ همان حساب مطابق باشد. ورود عادی مرحلهٔ OTP ندارد. پاسخ موفق، `token` و `expiresAt` را برمی‌گرداند. توکن را روی HTTPS با سرآیند `Authorization: Bearer <token>` بفرستید. `POST /auth/logout` فقط نشست جاری کاربر را باطل می‌کند.
+`POST /auth/login` با `username`، `email` ثبت‌شده و `password` همان حساب کار می‌کند. برای ورود با OTP، ابتدا `username` و `email` را به `POST /auth/login/otp` بفرستید. کد فقط به موبایل تأییدشدهٔ حساب ارسال می‌شود. همان دو فیلد و `code` را به `POST /auth/login/otp/verify` بفرستید. محدودیت‌های OTP ورود مانند ثبت‌نام‌اند و شکست تأیید OTP در شمارش قفل ورود هم منظور می‌شود.
+
+هر دو روش ورود در صورت موفقیت `token` و `expiresAt` را برمی‌گردانند. توکن را روی HTTPS با سرآیند `Authorization: Bearer <token>` بفرستید. `POST /auth/logout` فقط نشست جاری کاربر را باطل می‌کند.
 
 `USER_LOGIN_FAILURE_THRESHOLD`، `USER_LOGIN_LOCK_SECONDS` و `USER_SESSION_TTL_SECONDS` به‌ترتیب پیش‌فرض‌های ۵، ۹۰۰ و ۳۶۰۰ دارند. مسدودی یا حذف حساب دسترسی با نشست موجود را هم قطع می‌کند. هنگام پیاده‌سازی عملیات مدیریتی مسدودسازی یا حذف، تغییر وضعیت و ابطال نشست‌های حساب باید در یک تراکنش انجام شوند.
+
+## بازیابی رمز کاربر عادی
+
+`POST /auth/password-recovery` فیلدهای `identifierType` با مقدار `username` یا `email`، به همراه `identifier` و `captcha` را می‌گیرد. در صورت وجود حساب واجد شرایط، توکن به ایمیل ذخیره‌شدهٔ همان حساب فرستاده می‌شود. `POST /auth/password-recovery/reset` فیلدهای `token`، `password` و `passwordConfirmation` را می‌گیرد. توکن ۳۰ دقیقه اعتبار دارد و تغییر موفق رمز همهٔ نشست‌های قبلی کاربر را باطل می‌کند. این عملیات وضعیت تأیید ایمیل را تغییر نمی‌دهد.
+
+راه‌اندازی معمول API تا اتصال فرستندهٔ ایمیل و تأییدکنندهٔ CAPTCHA، بازیابی را با `503` غیرفعال نگه می‌دارد. برای OTP ورود و ثبت‌نام هم ارائه‌دهندهٔ واقعی پیامک هنوز وصل نیست. [اصلاحیهٔ الزامات احراز هویت](authentication-requirements-amendment.fa.md)
 
 ## بررسی اتصال و آزمون‌ها
 
@@ -107,7 +115,7 @@ node --env-file=.env --test apps/api/tests/registration.integration.mjs
 آزمون ورود و نشست کاربر نیز با مهاجرت‌های موجود روی همان پایگاه ایزوله اجرا می‌شود.
 
 ```sh
-node --env-file=.env --test apps/api/tests/user-auth.integration.mjs
+node --env-file=.env --test --test-concurrency=1 apps/api/tests/{user-auth,auth-otp-recovery}.integration.mjs
 ```
 
 ## توقف

@@ -3,11 +3,13 @@ import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
+import { createRecoveryRouter } from './password-recovery/routes.js';
+import type { RecoveryDelivery } from './password-recovery/service.js';
 import { createRegistrationRouter } from './registration/routes.js';
 import type { RegistrationDelivery } from './registration/sms.js';
-import { userAuthRouter } from './user-auth/routes.js';
+import { createUserAuthRouter } from './user-auth/routes.js';
 
-export function createApp(registrationDelivery?: RegistrationDelivery) {
+export function createApp(registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -32,8 +34,9 @@ export function createApp(registrationDelivery?: RegistrationDelivery) {
   );
 
   app.use('/admin/auth', adminAuthRouter);
-  app.use('/auth', userAuthRouter);
+  app.use('/auth', createUserAuthRouter(registrationDelivery));
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
+  app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));
   app.use(handleHttpError);
   return app;
 }

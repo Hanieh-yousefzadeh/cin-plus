@@ -1,7 +1,9 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import { readAuthConfig } from '../auth-config.js';
 import { bearerToken } from '../session-token.js';
-import { userLoginInput } from './input.js';
+import type { RegistrationDelivery } from '../registration/sms.js';
+import { userIdentity, userLoginInput } from './input.js';
+import { reserveLoginOtp, verifyLoginOtp } from './otp.js';
 import { findUserSession, loginUser, revokeUserSession } from './service.js';
 
 const unauthorized = { error: 'Authentication failed.' };
@@ -46,28 +48,66 @@ const handleBodyError: ErrorRequestHandler = (error: unknown, _request, response
   next(error);
 };
 
-export const userAuthRouter = express.Router();
+export function createUserAuthRouter(delivery?: RegistrationDelivery) {
+  const router = express.Router();
+  const json = express.json({ limit: '8kb', inflate: false });
 
-userAuthRouter.post('/login', noStore, express.json({ limit: '8kb', inflate: false }), async (request, response) => {
-  const input = userLoginInput(request.body);
-  if (!input) {
-    response.status(400).json(invalid);
-    return;
-  }
-  const session = await loginUser(await database(), readAuthConfig('USER'), input);
-  if (!session) {
-    response.status(401).json(unauthorized);
-    return;
-  }
-  response.json(session);
-});
+  router.post('/login', noStore, json, async (request, response) => {
+    const input = userLoginInput(request.body);
+    if (!input) {
+      response.status(400).json(invalid);
+      return;
+    }
+    const session = await loginUser(await database(), readAuthConfig('USER'), input);
+    if (!session) {
+      response.status(401).json(unauthorized);
+      return;
+    }
+    response.json(session);
+  });
 
-userAuthRouter.post('/logout', noStore, requireUserSession, async (_request, response) => {
-  if (!await revokeUserSession(await database(), response.locals.userSession)) {
-    response.status(401).json(unauthorized);
-    return;
-  }
-  response.status(204).end();
-});
+  router.post('/login/otp', noStore, json, async (request, response) => {
+    const identity = userIdentity(request.body);
+    if (!identity) {
+      response.status(400).json(invalid);
+      return;
+    }
+    if (!delivery) {
+      response.status(503).json({ error: 'OTP login is temporarily unavailable.' });
+      return;
+    }
+    const dispatch = await reserveLoginOtp(await database(), delivery, identity);
+    response.status(202).json({ status: 'accepted' });
+    if (dispatch) void dispatch().catch(() => undefined);
+  });
 
-userAuthRouter.use(handleBodyError);
+  router.post('/login/otp/verify', noStore, json, async (request, response) => {
+    const identity = userIdentity(request.body);
+    const code: unknown = request.body?.code;
+    if (!identity || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
+      response.status(400).json(invalid);
+      return;
+    }
+    if (!delivery) {
+      response.status(503).json({ error: 'OTP login is temporarily unavailable.' });
+      return;
+    }
+    const session = await verifyLoginOtp(await database(), delivery.otpKey, readAuthConfig('USER'), identity, code);
+    if (!session) {
+      response.status(401).json(unauthorized);
+      return;
+    }
+    response.json(session);
+  });
+
+  router.post('/logout', noStore, requireUserSession, async (_request, response) => {
+    if (!await revokeUserSession(await database(), response.locals.userSession)) {
+      response.status(401).json(unauthorized);
+      return;
+    }
+    response.status(204).end();
+  });
+
+  router.use(handleBodyError);
+  return router;
+}

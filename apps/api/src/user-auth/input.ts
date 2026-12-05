@@ -1,14 +1,19 @@
-import { accountEmail, accountIdentifier, mobileKey, validPassword } from '../account-input.js';
+import { accountEmail, accountIdentifier, validPassword } from '../account-input.js';
 
-export function userLoginInput(body: unknown) {
+export function userIdentity(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return;
-  const { username, mobile, password, email } = body as Record<string, unknown>;
+  const { username, email } = body as Record<string, unknown>;
   const usernameKey = accountIdentifier(username);
-  const registeredMobile = mobileKey(mobile);
-  const hasEmail = email !== undefined && !(typeof email === 'string' && !email.trim());
-  const emailKey = hasEmail ? accountEmail(email) : undefined;
-  if (!usernameKey || !registeredMobile || !validPassword(password) || (hasEmail && !emailKey)) return;
-  return { usernameKey, mobileKey: registeredMobile, password, emailKey };
+  const emailKey = accountEmail(email);
+  if (usernameKey && emailKey) return { usernameKey, emailKey };
 }
 
+export function userLoginInput(body: unknown) {
+  const identity = userIdentity(body);
+  if (!identity) return;
+  const { password } = body as Record<string, unknown>;
+  if (validPassword(password)) return { ...identity, password };
+}
+
+export type UserIdentity = NonNullable<ReturnType<typeof userIdentity>>;
 export type UserLoginInput = NonNullable<ReturnType<typeof userLoginInput>>;

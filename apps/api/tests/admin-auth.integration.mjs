@@ -66,7 +66,7 @@ test('admin authentication through the built API and isolated PostgreSQL', { tim
   const db = getDatabase(testDatabase);
   const userId = randomUUID();
   let adminId;
-  let unknownAttemptId;
+  const unknownAttemptIds = [];
   t.after(async () => {
     try {
       if (adminId) {
@@ -74,7 +74,7 @@ test('admin authentication through the built API and isolated PostgreSQL', { tim
         await db.loginAttempt.deleteMany({ where: { admin_id: adminId } });
         await db.adminAccount.delete({ where: { id: adminId } });
       }
-      if (unknownAttemptId) await db.loginAttempt.delete({ where: { id: unknownAttemptId } });
+      await db.loginAttempt.deleteMany({ where: { id: { in: unknownAttemptIds } } });
       await db.authSession.deleteMany({ where: { user_id: userId } });
       await db.userAccount.deleteMany({ where: { id: userId } });
     } finally {
@@ -145,18 +145,19 @@ test('admin authentication through the built API and isolated PostgreSQL', { tim
     assert.deepEqual(await response.json(), genericError);
   }
 
-  await t.test('username and email issue digest-only admin sessions; credential errors are equivalent', async () => {
+  await t.test('only the username issues digest-only admin sessions; credential errors are equivalent', async () => {
     await session(await login(username));
-    await session(await login(email.toUpperCase()));
+    await session(await login(username.toUpperCase()));
     await rejected(await login(username, 'wrong'));
     const existingUnknown = await db.loginAttempt.findMany({ where: { domain: 'admin', admin_id: null }, select: { id: true } });
+    await rejected(await login(email));
     await rejected(await login('unknown-identifier'));
-    const unknown = await db.loginAttempt.findFirstOrThrow({
+    const unknown = await db.loginAttempt.findMany({
       where: { domain: 'admin', admin_id: null, id: { notIn: existingUnknown.map(row => row.id) } },
     });
-    unknownAttemptId = unknown.id;
-    assert.equal(unknown.user_id, null);
-    assert.equal(unknown.outcome, 'failure');
+    unknownAttemptIds.push(...unknown.map(row => row.id));
+    assert.equal(unknown.length, 2);
+    assert.ok(unknown.every(row => row.user_id === null && row.outcome === 'failure'));
     await session(await login(username));
   });
 
@@ -169,39 +170,39 @@ test('admin authentication through the built API and isolated PostgreSQL', { tim
     `;
   }
 
-  await t.test('fifth consecutive failure locks; success resets; lock expiry and alias sharing work', async () => {
-    for (let i = 0; i < 3; i++) await rejected(await login(email, 'wrong'));
+  await t.test('fifth consecutive failure locks; success resets; lock expiry and normalized username sharing work', async () => {
+    for (let i = 0; i < 3; i++) await rejected(await login(username.toUpperCase(), 'wrong'));
     await session(await login(username));
     for (let i = 0; i < 4; i++) {
-      await rejected(await login(i % 2 ? email : username, 'wrong'));
+      await rejected(await login(i % 2 ? username.toUpperCase() : username, 'wrong'));
       assert.equal((await loadAdmin()).login_locked_until, null);
     }
-    await rejected(await login(email, 'wrong'));
+    await rejected(await login(username.toUpperCase(), 'wrong'));
     const deadline = (await loadAdmin()).login_locked_until;
     const fifth = await db.loginAttempt.findFirstOrThrow({ where: { admin_id: adminId }, orderBy: { occurred_at: 'desc' } });
     assert.equal(deadline - fifth.occurred_at, 900_000);
     await rejected(await login(username));
-    await rejected(await login(email, 'wrong'));
+    await rejected(await login(username.toUpperCase(), 'wrong'));
     assert.deepEqual((await loadAdmin()).login_locked_until, deadline);
     await expireLock();
-    await rejected(await login(email, 'wrong'));
+    await rejected(await login(username.toUpperCase(), 'wrong'));
     assert.ok((await loadAdmin()).login_locked_until < new Date());
-    await session(await login(email));
+    await session(await login(username.toUpperCase()));
     assert.equal((await loadAdmin()).login_locked_until, null);
   });
 
-  await t.test('concurrent attempts serialize across aliases and cannot issue a session while locked', async () => {
-    const responses = await Promise.all(Array.from({ length: 6 }, (_, i) => login(i % 2 ? email : username, 'wrong')));
+  await t.test('concurrent attempts serialize across username spellings and cannot issue a session while locked', async () => {
+    const responses = await Promise.all(Array.from({ length: 6 }, (_, i) => login(i % 2 ? username.toUpperCase() : username, 'wrong')));
     for (const response of responses) await rejected(response);
     const lock = (await loadAdmin()).login_locked_until;
     assert.ok(lock > new Date());
-    await rejected(await login(email));
+    await rejected(await login(username.toUpperCase()));
     assert.deepEqual((await loadAdmin()).login_locked_until, lock);
     await expireLock();
     await session(await login(username));
 
     const before = await db.loginAttempt.count({ where: { admin_id: adminId } });
-    const mixed = await Promise.all([login(email), ...Array.from({ length: 5 }, () => login(username, 'wrong'))]);
+    const mixed = await Promise.all([login(username.toUpperCase()), ...Array.from({ length: 5 }, () => login(username, 'wrong'))]);
     if (mixed[0].status === 200) await session(mixed[0]);
     else await rejected(mixed[0]);
     for (const response of mixed.slice(1)) await rejected(response);
@@ -217,12 +218,12 @@ test('admin authentication through the built API and isolated PostgreSQL', { tim
 
   await t.test('logout revokes only the current session and rejects expired, revoked and ordinary sessions', async () => {
     const first = await session(await login(username));
-    const second = await session(await login(email));
+    const second = await session(await login(username.toUpperCase()));
     const third = await session(await login(username));
     await db.authSession.update({ where: { id: third.row.id }, data: { expires_at: new Date(0) } });
     await rejected(await logout(third.token));
     await db.userAccount.create({ data: {
-      id: userId, username_key: userId, mobile_key: userId, mobile_verified_at: new Date(), password_hash: 'test', status: 'active',
+      id: userId, username_key: userId, mobile_key: userId, registered_email_key: userId + '@example.test', mobile_verified_at: new Date(), password_hash: 'test', status: 'active',
     } });
     const userToken = randomBytes(32).toString('base64url');
     await db.authSession.create({ data: {
