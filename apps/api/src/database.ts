@@ -12,6 +12,13 @@ const reservedOptions = new Set([
   'host', 'database', 'dbname', 'user', 'password', 'connectionString', 'connectionTimeoutMillis', 'connect_timeout',
 ]);
 const sslModes = new Set(['disable', 'prefer', 'require', 'verify-ca', 'verify-full', 'no-verify']);
+const certificateLabels = new Set(['CERTIFICATE', 'X509 CERTIFICATE', 'TRUSTED CERTIFICATE']);
+const pemLabels = {
+  // Node accepts the same certificate labels for CA bundles and client chains.
+  ca: certificateLabels,
+  cert: certificateLabels,
+  key: new Set(['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY', 'DSA PRIVATE KEY']),
+};
 
 function validateDatabaseUrl(value: string | undefined): string {
   if (!value?.trim()) {
@@ -34,6 +41,9 @@ function validateDatabaseUrl(value: string | undefined): string {
 
   const seen = new Set<string>();
   for (const key of url.searchParams.keys()) {
+    if (key !== 'ssl' && key.toLowerCase() === 'ssl') {
+      throw new DatabaseConfigurationError('DATABASE_URL must use the lowercase ssl query option.');
+    }
     if (seen.has(key) || reservedOptions.has(key)) {
       throw new DatabaseConfigurationError('DATABASE_URL contains a duplicate or unsupported connection option.');
     }
@@ -90,28 +100,102 @@ function validateTlsOptions(options: URLSearchParams): void {
   if (options.get('uselibpqcompat') === 'true' && sslMode === 'verify-ca' && !ca) throw invalid();
   if (!hasTlsMaterial) return;
 
-  // pg passes the key to Node without a passphrase.
-  if (key && /-----BEGIN ENCRYPTED PRIVATE KEY-----|^Proc-Type:\s*4,\s*ENCRYPTED\s*$/m.test(key)) {
-    throw new DatabaseConfigurationError(
-      'DATABASE_URL uses an encrypted PostgreSQL TLS private key. Configure an unencrypted PEM key.',
-    );
-  }
   try {
-    if (ca !== undefined) validatePemCertificates(ca);
-    if (cert !== undefined) validatePemCertificates(cert);
-    if (key !== undefined && !key.trim()) throw invalid();
+    if (ca !== undefined) validatePemCertificates(ca, 'ca');
+    if (cert !== undefined) validatePemCertificates(cert, 'cert');
+    if (key !== undefined && readPemBlocks(key, 'key').length !== 1) throw invalid();
     createSecureContext({ ca, cert, key });
-  } catch {
+  } catch (error) {
+    if (error instanceof DatabaseConfigurationError) throw error;
     throw invalid();
   }
 }
 
-function validatePemCertificates(pem: string): void {
-  const blocks = pem.match(/-----BEGIN (CERTIFICATE|TRUSTED CERTIFICATE|X509 CERTIFICATE)-----[^-]+-----END \1-----/g);
-  const markers = pem.match(/-----(?:BEGIN|END) (?:CERTIFICATE|TRUSTED CERTIFICATE|X509 CERTIFICATE)-----/g);
+function validatePemCertificates(pem: string, role: 'ca' | 'cert'): void {
   // Node's TLS context can silently ignore malformed CA blocks. Parse every certificate explicitly.
-  if (!blocks || markers?.length !== blocks.length * 2) throw new Error('Invalid certificate bundle.');
-  for (const block of blocks) new X509Certificate(block);
+  for (const block of readPemBlocks(pem, role)) new X509Certificate(block);
+}
+
+function readPemBlocks(pem: string, role: keyof typeof pemLabels): string[] {
+  const allowedLabels = pemLabels[role];
+  const blocks: string[] = [];
+  let label: string | undefined;
+  let body: string[] = [];
+  for (const line of pem.split(/\r?\n/)) {
+    if (/^[ \t]*$/.test(line)) continue;
+    if (label === undefined) {
+      label = /^-----BEGIN ([A-Z0-9 ]+)-----[ \t]*$/.exec(line)?.[1];
+      if (role === 'key' && label === 'ENCRYPTED PRIVATE KEY') throw encryptedKeyError();
+      if (label === undefined || !allowedLabels.has(label)) throw new Error('Unexpected PEM block.');
+      body = [];
+    } else if (line.replace(/[ \t]+$/, '') === `-----END ${label}-----`) {
+      const base64 = body.join('');
+      const der = Buffer.from(base64, 'base64');
+      if (der.toString('base64') !== base64) throw new Error('Invalid PEM encoding.');
+
+      // Reject data OpenSSL might ignore after the first ASN.1 object. Trusted CA files may
+      // append OpenSSL X509_AUX trust metadata as a second SEQUENCE in the same PEM block.
+      const end = asn1SequenceEnd(der, 0);
+      const materialEnd = label === 'TRUSTED CERTIFICATE' && end < der.length ? asn1SequenceEnd(der, end) : end;
+      if (materialEnd !== der.length) throw new Error('Unexpected data in PEM block.');
+      blocks.push(`-----BEGIN ${label}-----\n${body.join('\n')}\n-----END ${label}-----`);
+      label = undefined;
+    } else {
+      if (role === 'key' && /^Proc-Type:[ \t]*4,[ \t]*ENCRYPTED[ \t]*$/.test(line)) {
+        throw encryptedKeyError();
+      }
+      if (!/^[A-Za-z0-9+/= \t]+$/.test(line)) throw new Error('Invalid PEM body.');
+      body.push(line.replace(/[ \t]/g, ''));
+    }
+  }
+  if (label !== undefined || blocks.length === 0) throw new Error('Incomplete or empty PEM file.');
+  return blocks;
+}
+
+function asn1SequenceEnd(bytes: Buffer, start: number): number {
+  if (bytes[start] !== 0x30) throw new Error('Invalid PEM sequence.');
+  let cursor = start;
+  let depth = 0;
+  do {
+    const tag = bytes[cursor++];
+    if (tag === undefined) throw new Error('Incomplete PEM sequence.');
+    if (tag === 0) {
+      if (!depth || bytes[cursor++] !== 0) throw new Error('Invalid PEM sequence terminator.');
+      depth--;
+      continue;
+    }
+    if ((tag & 0x1f) === 0x1f) {
+      while (cursor < bytes.length && (bytes[cursor++] & 0x80)) { /* Skip extended tag bytes. */ }
+    }
+    const size = bytes[cursor++];
+    if (size === undefined || size === 0xff) throw new Error('Invalid PEM length.');
+    if (size === 0x80) {
+      // OpenSSL also accepts BER sequences with an end-of-contents marker instead of a length.
+      if (!(tag & 0x20)) throw new Error('Invalid indefinite PEM length.');
+      depth++;
+      continue;
+    }
+    let length = size;
+    if (size > 0x80) {
+      const lengthEnd = cursor + (size & 0x7f);
+      if (lengthEnd > bytes.length) throw new Error('Incomplete PEM length.');
+      length = 0;
+      while (cursor < lengthEnd) {
+        length = length * 256 + bytes[cursor++];
+        if (length > bytes.length) throw new Error('Invalid PEM size.');
+      }
+    }
+    cursor += length;
+    if (cursor > bytes.length) throw new Error('Incomplete PEM data.');
+  } while (depth > 0);
+  return cursor;
+}
+
+function encryptedKeyError(): DatabaseConfigurationError {
+  // pg passes the key to Node without a passphrase.
+  return new DatabaseConfigurationError(
+    'DATABASE_URL uses an encrypted PostgreSQL TLS private key. Configure an unencrypted PEM key.',
+  );
 }
 
 class TransactionAwarePrismaPg extends PrismaPg {
