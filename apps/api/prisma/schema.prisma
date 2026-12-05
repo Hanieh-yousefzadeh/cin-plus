@@ -26,6 +26,16 @@ model UserAccount {
   loginAttempts        LoginAttempt[]
   authChallenges       AuthChallenge[]
   passwordResetTokens  PasswordResetToken[]
+  profile              UserProfile?
+}
+
+model UserProfile {
+  account_id String      @id @db.Uuid
+  first_name String?
+  last_name  String?
+  birth_date DateTime?   @db.Date
+  gender     String?
+  account    UserAccount @relation(fields: [account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 }
 
 model AdminAccount {

@@ -1,5 +1,6 @@
 import { registrationPaths } from './registration/openapi.js';
 import { userAuthPaths } from './user-auth/openapi.js';
+import { userProfilePaths } from './user-profile/openapi.js';
 
 export const openApiDocument = {
   openapi: '3.0.3',
@@ -28,6 +29,7 @@ export const openApiDocument = {
   paths: {
     ...registrationPaths,
     ...userAuthPaths,
+    ...userProfilePaths,
     '/admin/auth/login': {
       post: {
         summary: 'ورود مدیر مستقل فقط با نام کاربری و رمز عبور',
