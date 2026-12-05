@@ -1,6 +1,6 @@
 import { X509Certificate } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { createSecureContext } from 'node:tls';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { createSecureContext, type ConnectionOptions } from 'node:tls';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { DatabaseConfigurationError, DatabaseUnavailableError } from './database-error.js';
 import { Prisma, PrismaClient } from './generated/prisma/client.js';
@@ -12,6 +12,7 @@ const reservedOptions = new Set([
   'host', 'database', 'dbname', 'user', 'password', 'connectionString', 'connectionTimeoutMillis', 'connect_timeout',
 ]);
 const sslModes = new Set(['disable', 'prefer', 'require', 'verify-ca', 'verify-full', 'no-verify']);
+const tlsOptionNames = new Set(['ssl', 'sslmode', 'sslnegotiation', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat']);
 const certificateLabels = new Set(['CERTIFICATE', 'X509 CERTIFICATE', 'TRUSTED CERTIFICATE']);
 const pemLabels = {
   // Node accepts the same certificate labels for CA bundles and client chains.
@@ -20,7 +21,7 @@ const pemLabels = {
   key: new Set(['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY', 'DSA PRIVATE KEY']),
 };
 
-function validateDatabaseUrl(value: string | undefined): string {
+function validateDatabaseUrl(value: string | undefined) {
   if (!value?.trim()) {
     throw new DatabaseConfigurationError('DATABASE_URL is required.');
   }
@@ -39,11 +40,16 @@ function validateDatabaseUrl(value: string | undefined): string {
     throw new DatabaseConfigurationError('DATABASE_URL contains invalid URL encoding.');
   }
 
+  for (const field of url.search.slice(1).split('&')) {
+    const rawName = field.split('=', 1)[0];
+    const name = decodeURIComponent(rawName.replace(/\+/g, ' ')).toLowerCase();
+    if (tlsOptionNames.has(name) && rawName !== name) {
+      throw new DatabaseConfigurationError('DATABASE_URL must use lowercase, unencoded PostgreSQL SSL option names.');
+    }
+  }
+
   const seen = new Set<string>();
   for (const key of url.searchParams.keys()) {
-    if (key !== 'ssl' && key.toLowerCase() === 'ssl') {
-      throw new DatabaseConfigurationError('DATABASE_URL must use the lowercase ssl query option.');
-    }
     if (seen.has(key) || reservedOptions.has(key)) {
       throw new DatabaseConfigurationError('DATABASE_URL contains a duplicate or unsupported connection option.');
     }
@@ -59,11 +65,14 @@ function validateDatabaseUrl(value: string | undefined): string {
   url.port = String(Number(port));
   if (queryPort !== null) url.searchParams.delete('port');
 
-  validateTlsOptions(url.searchParams);
-  return url.toString();
+  const tlsConfig = validateTlsOptions(url.searchParams);
+  return { connectionString: url.toString(), ...tlsConfig };
 }
 
-function validateTlsOptions(options: URLSearchParams): void {
+function validateTlsOptions(options: URLSearchParams): {
+  ssl: ConnectionOptions;
+  sslnegotiation: 'direct' | 'postgres' | undefined;
+} | undefined {
   const invalid = () => new DatabaseConfigurationError('DATABASE_URL contains invalid PostgreSQL SSL options.');
   const sslMode = options.get('sslmode');
   // The pinned parser recognizes "0" as boolean false, but leaves "false" as a string.
@@ -71,43 +80,74 @@ function validateTlsOptions(options: URLSearchParams): void {
   const ssl = options.get('ssl');
   const requestedNegotiation = options.get('sslnegotiation');
   const effectiveNegotiation = requestedNegotiation ?? (process.env.PGSSLNEGOTIATION || null);
+  const libpqCompat = options.get('uselibpqcompat') === 'true';
   if ((sslMode !== null && !sslModes.has(sslMode))
       || (ssl !== null && !['0', '1', 'true'].includes(ssl))
       || (effectiveNegotiation !== null && !['postgres', 'direct'].includes(effectiveNegotiation))) {
     throw invalid();
   }
 
-  const files = ['sslrootcert', 'sslcert', 'sslkey'].map((option) => options.get(option));
-  const hasTlsMaterial = files.some(Boolean);
+  const caPath = options.get('sslrootcert');
+  const certPath = options.get('sslcert');
+  const keyPath = options.get('sslkey');
+  const hasTlsMaterial = Boolean(caPath || certPath || keyPath);
 
   // Explicit direct negotiation enables TLS by default. pg's environment fallback does not.
   const envMode = process.env.PGSSLMODE;
   const envEnablesTls = envMode !== undefined && envMode !== 'disable' && sslModes.has(envMode);
   const tlsEnabled = sslMode !== 'disable' && (sslMode !== null || hasTlsMaterial
     || (ssl !== null ? ssl !== '0' : requestedNegotiation === 'direct' || envEnablesTls));
-  if ((ssl === '0' && tlsEnabled) || (effectiveNegotiation === 'direct' && !tlsEnabled)) throw invalid();
-
-  let material: (string | undefined)[];
-  try {
-    // pg loads these three options as UTF-8 PEM strings.
-    material = files.map((path) => path ? readFileSync(path, 'utf8') : undefined);
-  } catch {
-    throw invalid();
-  }
-  const [ca, cert, key] = material;
+  if ((ssl === '0' && tlsEnabled) || (sslMode === 'disable' && (hasTlsMaterial || ssl === '1' || ssl === 'true'))
+      || (effectiveNegotiation === 'direct' && !tlsEnabled)) throw invalid();
 
   // pg-connection-string 2.14.1 requires a nonempty CA only for libpq verify-ca.
-  if (options.get('uselibpqcompat') === 'true' && sslMode === 'verify-ca' && !ca) throw invalid();
+  if (libpqCompat && sslMode === 'verify-ca' && !caPath) throw invalid();
   if (!hasTlsMaterial) return;
 
+  let tls: ConnectionOptions;
   try {
+    const ca = caPath ? readTlsFile(caPath, 1024 * 1024) : undefined;
+    const cert = certPath ? readTlsFile(certPath, 256 * 1024) : undefined;
+    const key = keyPath ? readTlsFile(keyPath, 64 * 1024) : undefined;
     if (ca !== undefined) validatePemCertificates(ca, 'ca');
     if (cert !== undefined) validatePemCertificates(cert, 'cert');
     if (key !== undefined && readPemBlocks(key, 'key').length !== 1) throw invalid();
-    createSecureContext({ ca, cert, key });
+    tls = { ca, cert, key };
+    createSecureContext(tls);
   } catch (error) {
     if (error instanceof DatabaseConfigurationError) throw error;
     throw invalid();
+  }
+
+  // Give pg the checked PEM strings so it cannot reopen unchecked paths. Match
+  // the pinned parser's trust and hostname defaults for file-based SSL.
+  for (const name of tlsOptionNames) options.delete(name);
+  if (libpqCompat) {
+    if (sslMode === 'prefer' || (sslMode === 'require' && !tls.ca)) tls.rejectUnauthorized = false;
+    if (sslMode === 'verify-ca' || (sslMode === 'require' && tls.ca)) tls.checkServerIdentity = () => undefined;
+  } else if (sslMode === 'no-verify') {
+    tls.rejectUnauthorized = false;
+  }
+  const sslnegotiation = requestedNegotiation === 'direct' || requestedNegotiation === 'postgres'
+    ? requestedNegotiation : undefined;
+  return { ssl: tls, sslnegotiation };
+}
+
+function readTlsFile(path: string, limit: number): string {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > limit) throw new Error('Invalid TLS file type or size.');
+    const bytes = Buffer.allocUnsafe(limit + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = readSync(fd, bytes, offset, bytes.length - offset, null);
+      if (count === 0) return bytes.toString('utf8', 0, offset);
+      offset += count;
+    }
+    throw new Error('TLS file exceeds its size limit.');
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -128,7 +168,7 @@ function readPemBlocks(pem: string, role: keyof typeof pemLabels): string[] {
       if (role === 'key' && label === 'ENCRYPTED PRIVATE KEY') throw encryptedKeyError();
       if (label === undefined || !allowedLabels.has(label)) throw new Error('Unexpected PEM block.');
       body = [];
-    } else if (line.replace(/[ \t]+$/, '') === `-----END ${label}-----`) {
+    } else if (/^-----END ([A-Z0-9 ]+)-----[ \t]*$/.exec(line)?.[1] === label) {
       const base64 = body.join('');
       const der = Buffer.from(base64, 'base64');
       if (der.toString('base64') !== base64) throw new Error('Invalid PEM encoding.');
@@ -177,13 +217,16 @@ function asn1SequenceEnd(bytes: Buffer, start: number): number {
     }
     let length = size;
     if (size > 0x80) {
-      const lengthEnd = cursor + (size & 0x7f);
-      if (lengthEnd > bytes.length) throw new Error('Incomplete PEM length.');
+      const width = size & 0x7f;
+      const lengthEnd = cursor + width;
+      // TLS material is bounded well below the maximum length representable in four bytes.
+      if (width > 4 || lengthEnd > bytes.length || bytes[cursor] === 0) throw new Error('Invalid PEM length.');
       length = 0;
       while (cursor < lengthEnd) {
         length = length * 256 + bytes[cursor++];
         if (length > bytes.length) throw new Error('Invalid PEM size.');
       }
+      if (length < 0x80) throw new Error('Non-minimal PEM length.');
     }
     cursor += length;
     if (cursor > bytes.length) throw new Error('Incomplete PEM data.');
@@ -216,7 +259,7 @@ class TransactionAwarePrismaPg extends PrismaPg {
 
 function createDatabase(value: string | undefined) {
   const adapter = new TransactionAwarePrismaPg({
-    connectionString: validateDatabaseUrl(value),
+    ...validateDatabaseUrl(value),
     connectionTimeoutMillis: 5_000,
   });
   return new PrismaClient({ adapter }).$extends({
