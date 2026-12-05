@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { fork, spawn, spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -91,11 +92,100 @@ test('startup rejects invalid effective TLS options before listening', (t) => {
   }
 });
 
+test('startup rejects explicit SSL false with direct negotiation', async (t) => {
+  for (const ssl of ['false', '0']) {
+    await t.test(`ssl=${ssl}`, () => {
+      const result = spawnSync(process.execPath, [entry], {
+        env: { ...process.env, HOST: '127.0.0.1', PORT: '0',
+          DATABASE_URL: `postgresql://role:private-test-password@127.0.0.1/db?ssl=${ssl}&sslnegotiation=direct` },
+        encoding: 'utf8', timeout: 2_500,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr.trim(), 'DATABASE_URL contains invalid PostgreSQL SSL options.');
+    });
+  }
+});
+
+test('real pg starts plaintext or direct TLS according to the URL', { timeout: 10_000 }, async (t) => {
+  let firstBytes;
+  const sockets = new Set();
+  const peer = createTcpServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    let received = Buffer.alloc(0);
+    socket.on('data', (data) => {
+      received = Buffer.concat([received, data]);
+      if (received.length < 8) return;
+      firstBytes = received;
+      socket.end();
+    });
+  });
+  const port = await listen(peer);
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    return new Promise((resolve) => peer.close(resolve));
+  });
+
+  for (const query of ['ssl=false&sslnegotiation=postgres', 'sslnegotiation=direct']) {
+    firstBytes = undefined;
+    const database = getDatabase(`postgresql://role:dummy@127.0.0.1:${port}/db?${query}`);
+    try {
+      await assert.rejects(database.$queryRaw`SELECT 1`);
+      assert.ok(firstBytes);
+      if (query.startsWith('ssl=false')) {
+        assert.equal(firstBytes.readUInt32BE(4), 196608, 'plaintext PostgreSQL protocol 3.0 startup');
+      } else {
+        assert.equal(firstBytes[0], 22, 'direct negotiation starts with a TLS handshake record');
+      }
+    } finally {
+      await disconnectDatabase();
+    }
+  }
+});
+
+test('startup rejects malformed or encrypted TLS material without disclosing it', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'cin-plus-tls-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const invalid = '-----BEGIN CERTIFICATE-----\nnot-valid-PEM\n-----END CERTIFICATE-----\n';
+  const encryption = { format: 'pem', cipher: 'aes-256-cbc', passphrase: 'fixture-only' };
+  const encryptedError = 'DATABASE_URL uses an encrypted PostgreSQL TLS private key. Configure an unencrypted PEM key.';
+  const cases = [
+    ['invalid key', 'sslkey', 'private-fixture-garbage', 'DATABASE_URL contains invalid PostgreSQL SSL options.'],
+    ['malformed CA in a bundle', 'sslrootcert', rootCertificates[0] + '\n' + invalid, 'DATABASE_URL contains invalid PostgreSQL SSL options.'],
+    ['malformed client cert', 'sslcert', invalid, 'DATABASE_URL contains invalid PostgreSQL SSL options.'],
+    ['encrypted PKCS#8 key', 'sslkey', privateKey.export({ ...encryption, type: 'pkcs8' }), encryptedError],
+    ['encrypted traditional PEM key', 'sslkey', privateKey.export({ ...encryption, type: 'sec1' }), encryptedError],
+  ];
+  for (const [name, option, material, message] of cases) {
+    await t.test(name, () => {
+      const path = join(directory, 'private fixture ' + option + '.pem');
+      writeFileSync(path, material, { mode: 0o600 });
+      const result = spawnSync(process.execPath, [entry], {
+        env: { ...process.env, HOST: '127.0.0.1', PORT: '0',
+          DATABASE_URL: `postgresql://role:private-test-password@127.0.0.1/db?sslmode=verify-full&${option}=${encodeURIComponent(path)}` },
+        encoding: 'utf8', timeout: 2_500,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr.trim(), message);
+    });
+  }
+});
+
 test('pinned pg TLS modes accept valid CA and default-trust configurations', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'cin-plus-tls-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const ca = join(directory, 'root ca.pem');
-  writeFileSync(ca, rootCertificates[0]);
+  writeFileSync(ca, rootCertificates.slice(0, 2).join('\n'));
+  const cert = join(directory, 'certificate.pem');
+  writeFileSync(cert, rootCertificates[0]);
+  const key = join(directory, 'key.pem');
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  writeFileSync(key, privateKey.export({ type: 'sec1', format: 'pem' }), { mode: 0o600 });
   const peer = createTcpServer();
   const port = await listen(peer);
   await new Promise((resolve) => peer.close(resolve));
@@ -105,6 +195,8 @@ test('pinned pg TLS modes accept valid CA and default-trust configurations', asy
     'sslmode=verify-ca',
     'uselibpqcompat=true&sslmode=require',
     'sslnegotiation=direct',
+    `sslmode=verify-full&sslcert=${encodeURIComponent(cert)}`,
+    `sslmode=verify-full&sslkey=${encodeURIComponent(key)}`,
   ]) {
     const database = getDatabase(`postgresql://role:dummy@127.0.0.1:${port}/db?${query}`);
     try {

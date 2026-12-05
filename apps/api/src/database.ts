@@ -1,4 +1,6 @@
+import { X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createSecureContext } from 'node:tls';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { DatabaseConfigurationError, DatabaseUnavailableError } from './database-error.js';
 import { Prisma, PrismaClient } from './generated/prisma/client.js';
@@ -54,40 +56,62 @@ function validateDatabaseUrl(value: string | undefined): string {
 function validateTlsOptions(options: URLSearchParams): void {
   const invalid = () => new DatabaseConfigurationError('DATABASE_URL contains invalid PostgreSQL SSL options.');
   const sslMode = options.get('sslmode');
+  // The pinned parser recognizes "0" as boolean false, but leaves "false" as a string.
+  if (options.get('ssl') === 'false') options.set('ssl', '0');
   const ssl = options.get('ssl');
   const requestedNegotiation = options.get('sslnegotiation');
   const effectiveNegotiation = requestedNegotiation ?? (process.env.PGSSLNEGOTIATION || null);
   if ((sslMode !== null && !sslModes.has(sslMode))
-      || (ssl !== null && !['0', '1', 'true', 'false'].includes(ssl))
+      || (ssl !== null && !['0', '1', 'true'].includes(ssl))
       || (effectiveNegotiation !== null && !['postgres', 'direct'].includes(effectiveNegotiation))) {
     throw invalid();
   }
 
-  let hasTlsMaterial = false;
-  let hasRootCa = false;
-  for (const option of ['sslcert', 'sslkey', 'sslrootcert']) {
-    const path = options.get(option);
-    if (!path) continue;
-    hasTlsMaterial = true;
-    try {
-      const material = readFileSync(path);
-      if (option === 'sslrootcert') hasRootCa = material.length > 0;
-    } catch {
-      throw invalid();
-    }
-  }
-
-  // pg-connection-string 2.14.1 requires a nonempty CA only for libpq verify-ca.
-  if (options.get('uselibpqcompat') === 'true' && sslMode === 'verify-ca' && !hasRootCa) {
-    throw invalid();
-  }
+  const files = ['sslrootcert', 'sslcert', 'sslkey'].map((option) => options.get(option));
+  const hasTlsMaterial = files.some(Boolean);
 
   // Explicit direct negotiation enables TLS by default. pg's environment fallback does not.
   const envMode = process.env.PGSSLMODE;
   const envEnablesTls = envMode !== undefined && envMode !== 'disable' && sslModes.has(envMode);
   const tlsEnabled = sslMode !== 'disable' && (sslMode !== null || hasTlsMaterial
     || (ssl !== null ? ssl !== '0' : requestedNegotiation === 'direct' || envEnablesTls));
-  if (effectiveNegotiation === 'direct' && !tlsEnabled) throw invalid();
+  if ((ssl === '0' && tlsEnabled) || (effectiveNegotiation === 'direct' && !tlsEnabled)) throw invalid();
+
+  let material: (string | undefined)[];
+  try {
+    // pg loads these three options as UTF-8 PEM strings.
+    material = files.map((path) => path ? readFileSync(path, 'utf8') : undefined);
+  } catch {
+    throw invalid();
+  }
+  const [ca, cert, key] = material;
+
+  // pg-connection-string 2.14.1 requires a nonempty CA only for libpq verify-ca.
+  if (options.get('uselibpqcompat') === 'true' && sslMode === 'verify-ca' && !ca) throw invalid();
+  if (!hasTlsMaterial) return;
+
+  // pg passes the key to Node without a passphrase.
+  if (key && /-----BEGIN ENCRYPTED PRIVATE KEY-----|^Proc-Type:\s*4,\s*ENCRYPTED\s*$/m.test(key)) {
+    throw new DatabaseConfigurationError(
+      'DATABASE_URL uses an encrypted PostgreSQL TLS private key. Configure an unencrypted PEM key.',
+    );
+  }
+  try {
+    if (ca !== undefined) validatePemCertificates(ca);
+    if (cert !== undefined) validatePemCertificates(cert);
+    if (key !== undefined && !key.trim()) throw invalid();
+    createSecureContext({ ca, cert, key });
+  } catch {
+    throw invalid();
+  }
+}
+
+function validatePemCertificates(pem: string): void {
+  const blocks = pem.match(/-----BEGIN (CERTIFICATE|TRUSTED CERTIFICATE|X509 CERTIFICATE)-----[^-]+-----END \1-----/g);
+  const markers = pem.match(/-----(?:BEGIN|END) (?:CERTIFICATE|TRUSTED CERTIFICATE|X509 CERTIFICATE)-----/g);
+  // Node's TLS context can silently ignore malformed CA blocks. Parse every certificate explicitly.
+  if (!blocks || markers?.length !== blocks.length * 2) throw new Error('Invalid certificate bundle.');
+  for (const block of blocks) new X509Certificate(block);
 }
 
 class TransactionAwarePrismaPg extends PrismaPg {
