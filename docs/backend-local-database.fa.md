@@ -57,6 +57,14 @@ pnpm --filter @cin-plus/api db:provision-admin admin-name admin@example.test
 
 `ADMIN_LOGIN_FAILURE_THRESHOLD`، `ADMIN_LOGIN_LOCK_SECONDS` و `ADMIN_SESSION_TTL_SECONDS` به‌ترتیب پیش‌فرض‌های ۵، ۹۰۰ و ۳۶۰۰ دارند. API در شروع، صحیح و مثبت بودن این مقادیر را بررسی می‌کند.
 
+## ثبت‌نام و تأیید موبایل
+
+`POST /auth/registration` نام کاربری، موبایل، رمز، تأیید رمز و ایمیل اختیاری را می‌گیرد. پس از دریافت `registrationId`، کد شش‌رقمی را با `POST /auth/registration/{registrationId}/verify` و بدنهٔ `{"code":"123456"}` بفرستید. مسیر `POST /auth/registration/{registrationId}/resend` برای درخواست کد تازه است. حساب فقط پس از تأیید ساخته می‌شود و ایمیل اختیاری در انتظار تأیید می‌ماند.
+
+هر کد ۵ دقیقه اعتبار و ۵ فرصت تأیید دارد. فاصلهٔ ارسال برای هر شماره ۶۰ ثانیه و سقف آن ۳ بار در پنجرهٔ متحرک ۱۵ دقیقه‌ای است. شناسهٔ تلاش تا ۳۰ دقیقه پس از آخرین رزرو ارسال معتبر است. اگر فرستنده خطا بدهد، API شناسهٔ تلاش را با پاسخ `503` برمی‌گرداند تا مشتری پس از رعایت فاصله، همان تلاش را دوباره استفاده کند. ارسال ناموفق هم در سقف منظور می‌شود، چون ممکن است پیام پیش از گزارش خطا تحویل شده باشد.
+
+برنامهٔ عادی تا انتخاب سرویس پیامک با `503` پاسخ می‌دهد. آزمون یکپارچه با `createApp`، فرستندهٔ آزمایشی و کلید OTP را تزریق می‌کند. پیاده‌سازی فرستنده باید `AbortSignal` را برای پایان مهلت ارسال رعایت کند.
+
 ## بررسی اتصال و آزمون‌ها
 
 ```sh
@@ -82,6 +90,12 @@ node --env-file=.env --test apps/api/tests/database-runtime.integration.mjs
 
 ```sh
 node --env-file=.env --test apps/api/tests/admin-auth.integration.mjs
+```
+
+آزمون ثبت‌نام به همان پایگاه آزمون با مهاجرت‌های اعمال‌شده نیاز دارد و از پیامک واقعی استفاده نمی‌کند.
+
+```sh
+node --env-file=.env --test apps/api/tests/registration.integration.mjs
 ```
 
 ## توقف

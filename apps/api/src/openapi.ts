@@ -1,3 +1,5 @@
+import { registrationPaths } from './registration/openapi.js';
+
 export const openApiDocument = {
   openapi: '3.0.3',
   info: {
@@ -22,6 +24,7 @@ export const openApiDocument = {
     },
   },
   paths: {
+    ...registrationPaths,
     '/admin/auth/login': {
       post: {
         summary: 'ورود مدیر مستقل با نام کاربری یا ایمیل و رمز عبور',
