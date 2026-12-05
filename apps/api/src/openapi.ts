@@ -1,4 +1,5 @@
 import { registrationPaths } from './registration/openapi.js';
+import { userAuthPaths } from './user-auth/openapi.js';
 
 export const openApiDocument = {
   openapi: '3.0.3',
@@ -10,6 +11,7 @@ export const openApiDocument = {
   components: {
     securitySchemes: {
       adminBearer: { type: 'http', scheme: 'bearer' },
+      userBearer: { type: 'http', scheme: 'bearer' },
     },
     schemas: {
       AuthError: {
@@ -25,6 +27,7 @@ export const openApiDocument = {
   },
   paths: {
     ...registrationPaths,
+    ...userAuthPaths,
     '/admin/auth/login': {
       post: {
         summary: 'ورود مدیر مستقل با نام کاربری یا ایمیل و رمز عبور',

@@ -1,4 +1,4 @@
-import { AdminAuthConfigurationError } from './admin-auth/config.js';
+import { AuthConfigurationError } from './auth-config.js';
 import { DatabaseConfigurationError } from './database-error.js';
 import { installShutdownHandlers, startServer } from './server.js';
 
@@ -21,7 +21,7 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  console.error(error instanceof DatabaseConfigurationError || error instanceof AdminAuthConfigurationError
+  console.error(error instanceof DatabaseConfigurationError || error instanceof AuthConfigurationError
     ? error.message : 'CIN+ API failed to start.');
   process.exitCode = 1;
 }

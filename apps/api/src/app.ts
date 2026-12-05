@@ -5,6 +5,7 @@ import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
 import { createRegistrationRouter } from './registration/routes.js';
 import type { RegistrationDelivery } from './registration/sms.js';
+import { userAuthRouter } from './user-auth/routes.js';
 
 export function createApp(registrationDelivery?: RegistrationDelivery) {
   const app = express();
@@ -31,6 +32,7 @@ export function createApp(registrationDelivery?: RegistrationDelivery) {
   );
 
   app.use('/admin/auth', adminAuthRouter);
+  app.use('/auth', userAuthRouter);
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use(handleHttpError);
   return app;

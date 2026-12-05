@@ -65,6 +65,12 @@ pnpm --filter @cin-plus/api db:provision-admin admin-name admin@example.test
 
 برنامهٔ عادی تا انتخاب سرویس پیامک با `503` پاسخ می‌دهد. آزمون یکپارچه با `createApp`، فرستندهٔ آزمایشی و کلید OTP را تزریق می‌کند. پیاده‌سازی فرستنده باید `AbortSignal` را برای پایان مهلت ارسال رعایت کند.
 
+## ورود و نشست کاربر عادی
+
+`POST /auth/login` بدنهٔ JSON شامل `username`، `mobile` ثبت‌شده و `password` می‌گیرد. `email` اختیاری است و مقدار غیرخالی آن باید با ایمیل تأییدشدهٔ همان حساب مطابق باشد. ورود عادی مرحلهٔ OTP ندارد. پاسخ موفق، `token` و `expiresAt` را برمی‌گرداند. توکن را روی HTTPS با سرآیند `Authorization: Bearer <token>` بفرستید. `POST /auth/logout` فقط نشست جاری کاربر را باطل می‌کند.
+
+`USER_LOGIN_FAILURE_THRESHOLD`، `USER_LOGIN_LOCK_SECONDS` و `USER_SESSION_TTL_SECONDS` به‌ترتیب پیش‌فرض‌های ۵، ۹۰۰ و ۳۶۰۰ دارند. مسدودی یا حذف حساب دسترسی با نشست موجود را هم قطع می‌کند. هنگام پیاده‌سازی عملیات مدیریتی مسدودسازی یا حذف، تغییر وضعیت و ابطال نشست‌های حساب باید در یک تراکنش انجام شوند.
+
 ## بررسی اتصال و آزمون‌ها
 
 ```sh
@@ -96,6 +102,12 @@ node --env-file=.env --test apps/api/tests/admin-auth.integration.mjs
 
 ```sh
 node --env-file=.env --test apps/api/tests/registration.integration.mjs
+```
+
+آزمون ورود و نشست کاربر نیز با مهاجرت‌های موجود روی همان پایگاه ایزوله اجرا می‌شود.
+
+```sh
+node --env-file=.env --test apps/api/tests/user-auth.integration.mjs
 ```
 
 ## توقف

@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import { readAdminAuthConfig } from './admin-auth/config.js';
 import { app } from './app.js';
+import { readAuthConfig } from './auth-config.js';
 import { createShutdown } from './shutdown.js';
 
 export async function startHttpServer(
@@ -30,6 +31,7 @@ export async function startHttpServer(
 
 export async function startServer(host: string, port: number, databaseUrl?: string) {
   readAdminAuthConfig();
+  readAuthConfig('USER');
   const { getDatabase, disconnectDatabase } = await import('./database.js');
   const database = getDatabase(databaseUrl);
   try {

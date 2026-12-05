@@ -1,14 +1,11 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { getDatabase } from '../database.js';
 import { dummyPasswordHash, hashPassword, verifyPassword } from '../password.js';
+import { createSessionToken, tokenDigest } from '../session-token.js';
 import type { AdminAuthConfig } from './config.js';
 
 type Database = ReturnType<typeof getDatabase>;
 type LockedAdmin = { username_key: string; email_key: string | null; password_hash: string; lock_deadline: string | null };
-
-function tokenDigest(token: string): Buffer {
-  return createHash('sha256').update(token).digest();
-}
 
 export async function loginAdmin(db: Database, config: AdminAuthConfig, identifier: string, password: string) {
   const admin = await db.adminAccount.findFirst({
@@ -80,7 +77,7 @@ export async function loginAdmin(db: Database, config: AdminAuthConfig, identifi
     if (current.lock_deadline) {
       await tx.adminAccount.update({ where: { id: admin.id }, data: { login_locked_until: null } });
     }
-    const token = randomBytes(32).toString('base64url');
+    const token = createSessionToken();
     const [{ expires_at: expiresAt }] = await tx.$queryRaw<{ expires_at: Date }[]>`
       INSERT INTO "AuthSession" (id, admin_id, domain, token_digest, created_at, expires_at)
       SELECT ${randomUUID()}::uuid, ${admin.id}::uuid, 'admin', ${tokenDigest(token)}, instant,
