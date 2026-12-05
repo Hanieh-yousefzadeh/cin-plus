@@ -1,5 +1,6 @@
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
+import { adminAuthRouter } from './admin-auth/routes.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
 
@@ -26,4 +27,5 @@ app.use(
   }),
 );
 
+app.use('/admin/auth', adminAuthRouter);
 app.use(handleHttpError);
