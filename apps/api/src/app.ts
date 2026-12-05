@@ -8,6 +8,7 @@ import type { RecoveryDelivery } from './password-recovery/service.js';
 import { createRegistrationRouter } from './registration/routes.js';
 import type { RegistrationDelivery } from './registration/sms.js';
 import { createUserAuthRouter } from './user-auth/routes.js';
+import { userProfileRouter } from './user-profile/routes.js';
 
 export function createApp(registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery) {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp(registrationDelivery?: RegistrationDelivery, recoveryD
   app.use('/auth', createUserAuthRouter(registrationDelivery));
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));
+  app.use('/me/profile', userProfileRouter);
   app.use(handleHttpError);
   return app;
 }

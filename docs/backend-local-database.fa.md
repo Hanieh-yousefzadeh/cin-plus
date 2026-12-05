@@ -79,6 +79,14 @@ pnpm --filter @cin-plus/api db:provision-admin admin-name admin@example.test
 
 راه‌اندازی معمول API تا اتصال فرستندهٔ ایمیل و تأییدکنندهٔ CAPTCHA، بازیابی را با `503` غیرفعال نگه می‌دارد. برای OTP ورود و ثبت‌نام هم ارائه‌دهندهٔ واقعی پیامک هنوز وصل نیست. [اصلاحیهٔ الزامات احراز هویت](authentication-requirements-amendment.fa.md)
 
+## پروفایل خصوصی کاربر
+
+`GET /me/profile` و `PATCH /me/profile` فقط نشست کاربر عادی را می‌پذیرند. مالک پروفایل از نشست به دست می‌آید. خواندن حسابی که هنوز پروفایل ندارد، همهٔ فیلدها را با `null` برمی‌گرداند. نخستین ویرایش ردیف پروفایل را می‌سازد. فیلدهای ارسال‌نشده حفظ می‌شوند و `null` مقدار فیلد را پاک می‌کند. تکمیل پروفایل شرط ثبت‌نام، ورود یا استفاده از پلتفرم نیست.
+
+پاسخ فقط `firstName`، `lastName`، `birthDate` و `gender` دارد. تاریخ تولد میلادی و به شکل `YYYY-MM-DD` است و بعد از امروز به وقت تهران پذیرفته نمی‌شود. طبق تصمیم فعلی، فیلد `gender` فقط `null` را در ویرایش می‌پذیرد و در پاسخ خالی است.
+
+تغییر تصویر پروفایل و بازگشت به تصویر پیش‌فرض از الزامات پروژه‌اند و به تعیین سازوکار ذخیره‌سازی تصویر وابسته‌اند. این نسخه ورودی یا مسیری برای بارگذاری یا بازنشانی تصویر ندارد.
+
 ## بررسی اتصال و آزمون‌ها
 
 ```sh
@@ -116,6 +124,12 @@ node --env-file=.env --test apps/api/tests/registration.integration.mjs
 
 ```sh
 node --env-file=.env --test --test-concurrency=1 apps/api/tests/{user-auth,auth-otp-recovery}.integration.mjs
+```
+
+آزمون پروفایل نیز روی همان پایگاه آزمون با migrationهای اعمال‌شده اجرا می‌شود.
+
+```sh
+node --env-file=.env --test apps/api/tests/user-profile.integration.mjs
 ```
 
 ## توقف
