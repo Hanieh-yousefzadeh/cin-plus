@@ -62,6 +62,6 @@ publicCatalogRouter.get(['/movies/:item', '/series/:item', '/series/:item/season
     return { path: `${seasonPath}/episodes/${urlSegment(episode.urls[0].slug_key)}`, data: { ...publicItem(episode), ...await publicRelations(tx, episode.id, root.id) } };
   }, { isolationLevel: 'RepeatableRead' });
 
-  if (request.originalUrl.split('?')[0] !== result.path) response.redirect(301, result.path);
+  if (request.originalUrl.split('?')[0] !== result.path) response.set('Cache-Control', 'no-store').redirect(301, result.path);
   else response.json({ ...result.data, path: result.path });
 }));

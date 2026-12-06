@@ -121,7 +121,9 @@ export const publicDetailPaths = Object.fromEntries([
   parameters: (parameters as string[]).map(name => ({ name, in: 'path', required: true, schema: slugInput })),
   responses: { ...errors, '200': jsonResponse('جزئیات کاتالوگ', (parameters as string[]).length === 2
     ? { type: 'object', properties: { ...seasonSummary.properties, episodes: { type: 'array', items: publicItemSchema } } } : publicWorkDetail),
-  '301': { description: 'هدایت به مسیر جاری', headers: { Location: { schema: { type: 'string' } } } } },
+  '301': { description: 'هدایت به مسیر جاری', headers: {
+    Location: { schema: { type: 'string' } }, 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } },
+  } } },
 } }]));
 
 const nameInput = { type: 'string', maxLength: 120 };
@@ -176,7 +178,7 @@ export const metadataPaths = {
 
 const query = (name: string, schema: object, required = false) => ({ name, in: 'query', required, schema });
 const filters = [
-  query('type', itemSchema.properties.kind), query('genre', id), query('category', id), query('country', nameInput),
+  query('genre', id), query('category', id), query('country', nameInput),
   query('year', { type: 'integer', minimum: 1, maximum: 9999 }), query('ageRating', nameInput), query('language', nameInput),
   query('offset', { type: 'integer', minimum: 0, maximum: 100000, default: 0 }),
   query('limit', { type: 'integer', minimum: 1, maximum: 100, default: 20 }),
@@ -186,10 +188,11 @@ const discoveryResponse = jsonResponse('نتایج به ترتیب نام و ش�
 } });
 export const discoveryPaths = {
   '/catalog/items': { get: { summary: 'فهرست آثار منتشرشده با فیلترهای کاتالوگ',
-    parameters: filters, responses: { ...errors, '200': discoveryResponse } } },
+    parameters: [query('type', itemSchema.properties.kind), ...filters], responses: { ...errors, '200': discoveryResponse } } },
   '/catalog/search': { get: { summary: 'جست‌وجوی عنوان فیلم و سریال و نام اشخاص',
     description: 'فیلترهای محتوا نتایج را به آثار محدود می‌کنند. محدودیت و شروع صفحه برای هر گروه نتایج مستقل‌اند.',
-    parameters: [query('q', { type: 'string', minLength: 1, maxLength: 160 }, true), ...filters],
+    parameters: [query('q', { type: 'string', minLength: 1, maxLength: 160 }, true),
+      query('type', { type: 'string', enum: ['movie', 'series'] }), ...filters],
     responses: { ...errors, '200': discoveryResponse } } },
   '/catalog/people/{id}': { get: { summary: 'پروفایل شخص و آثار قابل نمایش', parameters: [pathId()],
     responses: { ...errors, '200': jsonResponse('پروفایل', { type: 'object', properties: {

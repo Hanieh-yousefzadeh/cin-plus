@@ -38,7 +38,8 @@ test('episode drafts require their own valid access setting and number', () => {
 test('OpenAPI documents guarded publication and public historical redirects', () => {
   const paths = openApiDocument.paths;
   assert.ok(paths['/admin/catalog/items/{id}/publish'].post.responses[409]);
-  assert.ok(paths['/catalog/series/{item}/seasons/{season}/episodes/{episode}'].get.responses[301]);
+  const redirect = paths['/catalog/series/{item}/seasons/{season}/episodes/{episode}'].get.responses[301];
+  assert.deepEqual(redirect.headers['Cache-Control'].schema.enum, ['no-store']);
 });
 
 test('media metadata accepts only opaque file references and role assignments are unique', () => {
@@ -55,6 +56,9 @@ test('all six approved filters are documented and validated without widening pub
   const { get } = openApiDocument.paths['/catalog/search'];
   const parameters = get.parameters.map(parameter => parameter.name);
   for (const field of ['type', 'genre', 'country', 'year', 'ageRating', 'language']) assert.ok(parameters.includes(field));
+  assert.deepEqual(get.parameters.find(parameter => parameter.name === 'type').schema.enum, ['movie', 'series']);
+  const listing = openApiDocument.paths['/catalog/items'].get.parameters;
+  assert.deepEqual(listing.find(parameter => parameter.name === 'type').schema.enum, ['movie', 'series', 'episode']);
   assert.equal(discoveryQuery({ country: 'IR', language: 'FA', year: '2024' }, false).year, 2024);
   assert.throws(() => discoveryQuery({ year: '2024.5' }, false), { status: 400 });
   assert.throws(() => discoveryQuery({ q: 'Episode' }, false), { status: 400 });

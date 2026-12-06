@@ -10,6 +10,16 @@ export interface CatalogMediaReadiness {
 
 export type CatalogAction = 'publish' | 'unpublish' | 'delete' | 'restore';
 
+async function requireHealthyHls(tx: Transaction, readiness: CatalogMediaReadiness | undefined, id: string) {
+  let result: unknown;
+  try {
+    result = await readiness?.hasHealthyHls(tx, id);
+  } catch {
+    // A failed health check must also abort the publication transaction.
+  }
+  if (result !== true) throw new CatalogError(409, 'A healthy HLS output is required for publication.');
+}
+
 async function lockTarget(tx: Transaction, target: 'item' | 'season', id: string) {
   if (target === 'season') {
     const { season, series } = await lockSeason(tx, id);
@@ -29,9 +39,7 @@ export async function changeLifecycle(
   if (action === 'publish') {
     for (const parent of ancestors) rejectDeleted(parent);
     rejectDeleted(record);
-    if (playable && !await readiness?.hasHealthyHls(tx, id)) {
-      throw new CatalogError(409, 'A healthy HLS output is required for publication.');
-    }
+    if (playable) await requireHealthyHls(tx, readiness, id);
   }
   const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
   const data = action === 'publish' ? { published_at: record.published_at ?? now }

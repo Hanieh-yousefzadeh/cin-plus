@@ -51,8 +51,10 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     id: sessionId, admin_id: adminId, domain: 'admin', token_digest: createHash('sha256').update(token).digest(),
     created_at: new Date(), expires_at: new Date(Date.now() + 300_000),
   } });
-  const healthy = new Set();
-  const app = createApp(undefined, undefined, undefined, { async hasHealthyHls(_tx, id) { return healthy.has(id); } });
+  const healthChecks = new Map();
+  const app = createApp(undefined, undefined, undefined, {
+    async hasHealthyHls(tx, id) { return healthChecks.get(id)?.(tx); },
+  });
   const api = await startHttpServer('127.0.0.1', 0, app, disconnectDatabase);
   shutdown = api.shutdown;
   const base = `http://127.0.0.1:${api.server.address().port}`;
@@ -70,6 +72,7 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
   let series;
   let season;
   let episode;
+  let secondEpisode;
 
   await t.test('only an admin can manage unpublished drafts and concurrent slug writes are atomic', async () => {
     assert.equal((await call(admin + '/movies', 'GET', undefined, null)).status, 401);
@@ -133,12 +136,47 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     ids.push(episode.id);
     const second = await call(url, 'POST', { ...input, episodeNumber: 2, slug: 'second', access: 'subscription' });
     assert.equal(second.status, 201);
-    ids.push(second.data.id);
+    secondEpisode = second.data;
+    ids.push(secondEpisode.id);
     assert.equal((await call(url, 'POST', { ...input, slug: 'duplicate' })).status, 409);
     assert.deepEqual((await call(url)).data.map(row => row.playable.access_level), ['free', 'subscription']);
     assert.equal((await call(admin + '/items/' + episode.id, 'PATCH', { episodeNumber: 2 })).status, 409);
     assert.equal((await call(admin + '/items/' + movie.id, 'PATCH', { episodeNumber: 4 })).status, 400);
     assert.equal((await call(admin + '/seasons/' + season.id, 'PATCH', { seasonNumber: 3 })).data.season_number, 3);
+  });
+
+  await t.test('publication requires exact true and rolls back an unsuccessful Media check', async () => {
+    const path = `${admin}/items/${movie.id}/publish`;
+    const state = () => db.catalogItem.findUniqueOrThrow({ where: { id: movie.id }, select: {
+      published_at: true, playable: { select: { republish_required: true } },
+    } });
+    await db.playableItem.update({ where: { catalog_item_id: movie.id }, data: { republish_required: true } });
+    const before = await state();
+    const rejected = async () => {
+      const result = await call(path, 'POST');
+      assert.equal(result.status, 409);
+      assert.deepEqual(result.data, { error: 'A healthy HLS output is required for publication.' });
+      assert.deepEqual(await state(), before);
+    };
+
+    await rejected();
+    for (const value of [false, { healthy: false }, { healthy: true }, undefined, null, 'true', 1]) {
+      healthChecks.set(movie.id, () => value);
+      await rejected();
+    }
+    healthChecks.set(movie.id, async tx => {
+      await tx.playableItem.update({ where: { catalog_item_id: movie.id }, data: { republish_required: false } });
+      throw new Error('Private Media failure');
+    });
+    await rejected();
+
+    healthChecks.set(movie.id, () => true);
+    assert.equal((await call(path, 'POST')).status, 204);
+    const published = await state();
+    assert.ok(published.published_at);
+    assert.equal(published.playable.republish_required, false);
+    assert.equal((await call(`${admin}/items/${movie.id}/unpublish`, 'POST')).status, 204);
+    healthChecks.delete(movie.id);
   });
 
   await t.test('publication checks HLS, historical parent URLs resolve and hidden records never redirect', async () => {
@@ -150,7 +188,7 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal((await call(oldPath)).status, 404);
     assert.equal((await call(item(series.id) + '/publish', 'POST')).status, 204);
     assert.equal((await call(seasonRoute + '/publish', 'POST')).status, 204);
-    healthy.add(episode.id);
+    healthChecks.set(episode.id, () => true);
     assert.equal((await call(item(episode.id) + '/publish', 'POST')).status, 204);
     assert.equal((await call(oldPath)).data.access, 'free');
 
@@ -162,6 +200,7 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     const redirected = await call(oldPath);
     assert.equal(redirected.status, 301);
     assert.equal(redirected.headers.get('location'), canonical);
+    assert.equal(redirected.headers.get('cache-control'), 'no-store');
     assert.equal((await call(canonical)).data.id, episode.id);
     const taken = await call(admin + '/series', 'POST', { title: 'Collision', slug: seriesSlug });
     if (taken.status === 201) ids.push(taken.data.id);
@@ -179,6 +218,36 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal((await call(canonical)).status, 404);
     assert.ok((await db.catalogItem.findUniqueOrThrow({ where: { id: episode.id } })).published_at);
     assert.equal((await call(item(series.id) + '/publish', 'POST')).status, 204);
+  });
+
+  await t.test('concurrent slug changes preserve aliases and a historical slug can become current again', async () => {
+    const slugPath = `${admin}/items/${series.id}/slug`;
+    const currentSlug = `${seriesSlug}-new`;
+    const candidates = [`${seriesSlug}-a`, `${seriesSlug}-b`];
+    const updates = await Promise.all(candidates.map(slug => call(slugPath, 'PATCH', { slug })));
+    assert.deepEqual(updates.map(result => result.status), [204, 204]);
+    const urls = await db.urlRecord.findMany({ where: { catalog_item_id: series.id } });
+    const current = urls.filter(row => row.is_current);
+    assert.equal(current.length, 1);
+    assert.ok(candidates.includes(current[0].slug_key));
+    const original = `/catalog/series/${seriesSlug}`;
+    const latest = `/catalog/series/${current[0].slug_key}`;
+    for (const row of urls.filter(row => !row.is_current)) {
+      const redirect = await call(`/catalog/series/${row.slug_key}`);
+      assert.equal(redirect.status, 301);
+      assert.equal(redirect.headers.get('location'), latest);
+      assert.equal(redirect.headers.get('cache-control'), 'no-store');
+    }
+
+    assert.equal((await call(slugPath, 'PATCH', { slug: seriesSlug })).status, 204);
+    const restored = await call(original);
+    assert.equal(restored.status, 200);
+    assert.equal(restored.data.id, series.id);
+    const formerCurrent = await call(latest);
+    assert.equal(formerCurrent.status, 301);
+    assert.equal(formerCurrent.headers.get('location'), original);
+    assert.equal(formerCurrent.headers.get('cache-control'), 'no-store');
+    assert.equal((await call(slugPath, 'PATCH', { slug: currentSlug })).status, 204);
   });
 
   let genre;
@@ -253,8 +322,14 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.deepEqual(episodeDetail.credits.map(row => row.role), ['actor', 'director']);
     assert.deepEqual(episodeDetail.guestCredits.map(row => row.id), [person.id]);
 
-    // A guest role alone still links back to the series without repeating it.
     assert.equal((await call(seriesAdmin + '/credits', 'PUT', { credits: [] })).status, 204);
+    assert.equal((await call(`${admin}/items/${secondEpisode.id}/credits`, 'PUT',
+      { credits: [{ personId: person.id, role: 'actor' }] })).status, 204);
+    healthChecks.set(secondEpisode.id, () => true);
+    assert.equal((await call(`${admin}/items/${secondEpisode.id}/publish`, 'POST')).status, 204);
+    const listedEpisodes = await call(common + 'type=episode');
+    assert.ok(listedEpisodes.data.items.some(row => row.id === episode.id));
+    assert.ok(listedEpisodes.data.items.some(row => row.id === secondEpisode.id));
     const personUrl = '/catalog/people/' + person.id;
     assert.deepEqual((await call(personUrl)).data.works.map(row => row.id), [series.id]);
     assert.equal((await call(seriesAdmin + '/delete', 'POST')).status, 204);
@@ -262,6 +337,25 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.deepEqual((await call('/catalog/search?q=Test%20Series')).data.items, []);
     assert.deepEqual((await call(personUrl)).data.works, []);
     assert.equal((await call(episodePath)).status, 404);
+  });
+
+  await t.test('pagination uses the item ID to order duplicate titles', async () => {
+    const title = `Pagination ${adminId}`;
+    const matching = [];
+    for (const slug of [`page-a-${adminId}`, `page-b-${adminId}`]) {
+      const created = await call(`${admin}/series`, 'POST', { title, slug });
+      assert.equal(created.status, 201);
+      matching.push(created.data.id);
+      ids.push(created.data.id);
+      assert.equal((await call(`${admin}/items/${created.data.id}/publish`, 'POST')).status, 204);
+    }
+    const query = `/catalog/search?q=${encodeURIComponent(title)}&type=series&limit=1`;
+    matching.sort();
+    for (const offset of [0, 1, 0]) {
+      const page = await call(`${query}&offset=${offset}`);
+      assert.equal(page.status, 200);
+      assert.deepEqual(page.data.items.map(row => row.id), [matching[offset]]);
+    }
   });
 
 });
