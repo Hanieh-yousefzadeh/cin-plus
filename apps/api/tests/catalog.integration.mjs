@@ -21,12 +21,19 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
   assert.deepEqual(target, { db: 'cin_plus_test', role: 'cin_plus_test' });
   const ids = [];
   const seasons = [];
+  const genreIds = [];
+  const categoryIds = [];
+  const personIds = [];
   const adminId = randomUUID();
   const sessionId = randomUUID();
   const token = randomBytes(32).toString('base64url');
   let shutdown;
   t.after(async () => {
     try {
+      await db.genre.deleteMany({ where: { id: { in: genreIds } } });
+      await db.category.deleteMany({ where: { id: { in: categoryIds } } });
+      await db.person.deleteMany({ where: { id: { in: personIds } } });
+      await db.trailer.deleteMany({ where: { catalog_item_id: { in: ids } } });
       await db.urlRecord.deleteMany({ where: { OR: [{ catalog_item_id: { in: ids } }, { season_id: { in: seasons } }] } });
       await db.playableItem.deleteMany({ where: { catalog_item_id: { in: ids } } });
       await db.season.deleteMany({ where: { id: { in: seasons } } });
@@ -172,6 +179,44 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal((await call(canonical)).status, 404);
     assert.ok((await db.catalogItem.findUniqueOrThrow({ where: { id: episode.id } })).published_at);
     assert.equal((await call(item(series.id) + '/publish', 'POST')).status, 204);
+  });
+
+  let genre;
+  let person;
+  await t.test('classification and ordered role assignments are scoped, atomic and removable', async () => {
+    const create = async (resource, input, list) => {
+      const response = await call(admin + '/' + resource, 'POST', input);
+      assert.equal(response.status, 201);
+      list.push(response.data.id);
+      return response.data;
+    };
+    genre = await create('genres', { name: 'Drama' }, genreIds);
+    const category = await create('categories', { name: 'Drama' }, categoryIds);
+    person = await create('people', { firstName: 'Casey', lastName: 'Catalog Test', imageKey: 'images/casey' }, personIds);
+    const other = await create('people', { firstName: 'Casey', lastName: 'Catalog Test', imageKey: 'images/other' }, personIds);
+    const itemUrl = admin + '/items/' + series.id;
+    assert.equal((await call(itemUrl + '/genres', 'PUT', { ids: [genre.id] })).status, 204);
+    assert.equal((await call(itemUrl + '/categories', 'PUT', { ids: [category.id] })).status, 204);
+    assert.equal((await call(itemUrl + '/genres', 'PUT', { ids: [randomUUID()] })).status, 409);
+    const credits = [{ personId: other.id, role: 'actor' }, { personId: person.id, role: 'actor' }, { personId: person.id, role: 'director' }];
+    assert.equal((await call(itemUrl + '/credits', 'PUT', { credits })).status, 204);
+    assert.equal((await call(admin + '/items/' + episode.id + '/credits', 'PUT',
+      { credits: [{ personId: person.id, role: 'actor' }] })).status, 204);
+    assert.equal((await call(itemUrl + '/trailer', 'PUT', { mediaKey: 'trailers/test' })).status, 204);
+    assert.equal((await call(admin + '/items/' + episode.id + '/trailer', 'PUT', { mediaKey: 'trailers/test' })).status, 400);
+    await assert.rejects(db.$executeRaw`INSERT INTO "Trailer" (catalog_item_id, owner_kind, media_key)
+      VALUES (${episode.id}::uuid, 'episode', 'trailers/test')`, /Trailer_owner_kind_check/);
+    const relations = (await call(itemUrl + '/relationships')).data;
+    assert.equal(relations.genres[0].genre.id, genre.id);
+    assert.equal(relations.categories[0].category.id, category.id);
+    assert.deepEqual(relations.credits.map(row => [row.person_id, row.role]), credits.map(row => [row.personId, row.role]));
+    assert.equal(relations.trailer.media_key, 'trailers/test');
+    assert.equal((await call(admin + '/people/' + other.id, 'DELETE')).status, 400);
+    assert.equal((await call(admin + '/people/' + other.id + '?confirm=true', 'DELETE')).status, 204);
+    assert.equal(await db.credit.count({ where: { person_id: other.id } }), 0);
+    assert.equal((await call(admin + '/categories/' + category.id + '?confirm=true', 'DELETE')).status, 204);
+    assert.equal(await db.categoryAssignment.count({ where: { category_id: category.id } }), 0);
+    assert.equal(await db.catalogItem.count({ where: { id: series.id } }), 1);
   });
 
 });

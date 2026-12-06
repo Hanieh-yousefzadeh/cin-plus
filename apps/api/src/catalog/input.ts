@@ -59,7 +59,7 @@ export function metadata(body: Record<string, unknown>) {
     languages: body.language === undefined ? undefined : keys(body.language),
     release_year: body.year === undefined ? undefined : body.year === null ? null : number(body.year, 1, 9999),
     age_rating: body.ageRating === undefined ? undefined : body.ageRating === null ? null : key(body.ageRating),
-    image_key: body.imageKey === undefined ? undefined : body.imageKey === null ? null : text(body.imageKey, 512),
+    image_key: body.imageKey === undefined ? undefined : body.imageKey === null ? null : opaqueFileKey(body.imageKey),
   };
 }
 
@@ -72,4 +72,39 @@ export function draft(body: unknown, kind: 'movie' | 'series' | 'episode') {
     access: kind === 'series' ? undefined : access(input.access),
     episodeNumber: kind === 'episode' ? number(input.episodeNumber) : undefined,
   };
+}
+
+export function opaqueFileKey(value: unknown) {
+  // A storage reference is a key, never an absolute URL or a local file path.
+  const result = text(value, 512);
+  if (!/^[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*$/u.test(result)
+      || result.split('/').some(segment => segment === '.' || segment === '..')) invalid();
+  return result;
+}
+
+export function personInput(body: unknown) {
+  const input = fields(body, ['firstName', 'lastName', 'imageKey']);
+  return { first_name: text(input.firstName, 120), last_name: text(input.lastName, 120), image_key: opaqueFileKey(input.imageKey) };
+}
+
+export function creditInput(body: unknown) {
+  const { credits } = fields(body, ['credits']);
+  if (!Array.isArray(credits) || credits.length > 200) invalid();
+  const unique = new Set<string>();
+  return credits.map((value, display_order) => {
+    const input = fields(value, ['personId', 'role']);
+    const person_id = uuid(input.personId);
+    const role = input.role;
+    if (role !== 'actor' && role !== 'director') invalid();
+    const id = person_id + ':' + role;
+    if (unique.has(id)) invalid();
+    unique.add(id);
+    return { person_id, role, display_order };
+  });
+}
+
+export function classifications(body: unknown) {
+  const { ids } = fields(body, ['ids']);
+  if (!Array.isArray(ids) || ids.length > 100) invalid();
+  return [...new Set(ids.map(uuid))];
 }

@@ -107,3 +107,52 @@ export const publicDetailPaths = Object.fromEntries([
     ? { type: 'object', properties: { id, seasonNumber: sequence, path: publicPath } } : publicItemSchema),
   '301': { description: 'هدایت به مسیر جاری', headers: { Location: { schema: { type: 'string' } } } } },
 } }]));
+
+const nameInput = { type: 'string', maxLength: 120 };
+const storageKey = { type: 'string', maxLength: 512 };
+const relationList = { type: 'array', maxItems: 100, items: id };
+const personFields = { firstName: nameInput, lastName: nameInput, imageKey: storageKey };
+const person = { type: 'object', properties: { id, first_name: nameInput, last_name: nameInput, image_key: storageKey } };
+const classification = { type: 'object', properties: { id, name: nameInput } };
+const credit = { type: 'object', required: ['personId', 'role'], additionalProperties: false,
+  properties: { personId: id, role: { type: 'string', enum: ['actor', 'director'] } } };
+const put = (summary: string, properties: object, required: string[]) => ({
+  put: transition(summary, jsonBody(properties, required)),
+});
+const taxonomyPaths = Object.fromEntries(['genres', 'categories', 'people'].flatMap(resource => {
+  const people = resource === 'people';
+  const body = jsonBody(people ? personFields : { name: nameInput }, people ? Object.keys(personFields) : ['name']);
+  const model = people ? person : classification;
+  return [[`/admin/catalog/${resource}`, {
+    get: { summary: 'فهرست مدیریتی', security: adminSecurity, responses: {
+      ...errors, '200': jsonResponse('فهرست', { type: 'array', items: model }),
+    } },
+    post: { summary: 'ایجاد رکورد', security: adminSecurity, requestBody: body, responses: {
+      ...errors, '201': jsonResponse('رکورد ایجاد شد.', model),
+    } },
+  }], [`/admin/catalog/${resource}/{id}`, {
+    put: transition('ویرایش رکورد', body),
+    delete: { ...transition('حذف تأییدشده'), parameters: [pathId(),
+      { name: 'confirm', in: 'query', required: true, schema: { type: 'string', enum: ['true'] } }] },
+  }]];
+}));
+
+export const metadataPaths = {
+  ...taxonomyPaths,
+  '/admin/catalog/items/{id}/genres': put('جایگزینی ژانرهای اثر', { ids: relationList }, ['ids']),
+  '/admin/catalog/items/{id}/categories': put('جایگزینی دسته‌بندی‌های اثر', { ids: relationList }, ['ids']),
+  '/admin/catalog/items/{id}/credits': put('جایگزینی عوامل اثر به ترتیب ارسالی',
+    { credits: { type: 'array', maxItems: 200, items: credit } }, ['credits']),
+  '/admin/catalog/items/{id}/trailer': put('ثبت مرجع تریلر فیلم یا سریال؛ null مرجع را برمی‌دارد',
+    { mediaKey: { ...storageKey, nullable: true } }, ['mediaKey']),
+  '/admin/catalog/items/{id}/relationships': {
+    get: { summary: 'خواندن روابط و مرجع تریلر اثر در پنل', parameters: [pathId()], security: adminSecurity,
+      responses: { ...errors, '200': jsonResponse('روابط اثر', { type: 'object', properties: {
+        genres: { type: 'array', items: { type: 'object', properties: { genre: classification } } },
+        categories: { type: 'array', items: { type: 'object', properties: { category: classification } } },
+        credits: { type: 'array', items: { type: 'object', properties: { person, role: credit.properties.role,
+          display_order: sequence } } },
+        trailer: { type: 'object', nullable: true, properties: { media_key: storageKey } },
+      } }) } },
+  },
+};

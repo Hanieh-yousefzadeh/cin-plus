@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { draft, slug } from '../dist/catalog/input.js';
+import { creditInput, draft, opaqueFileKey, slug } from '../dist/catalog/input.js';
 import { openApiDocument } from '../dist/openapi.js';
 
 test('catalog drafts normalize metadata and require access only for playable content', () => {
@@ -35,4 +35,14 @@ test('OpenAPI documents guarded publication and public historical redirects', ()
   const paths = openApiDocument.paths;
   assert.ok(paths['/admin/catalog/items/{id}/publish'].post.responses[409]);
   assert.ok(paths['/catalog/series/{item}/seasons/{season}/episodes/{episode}'].get.responses[301]);
+});
+
+test('media metadata accepts only opaque file references and role assignments are unique', () => {
+  assert.equal(opaqueFileKey('images/person.png'), 'images/person.png');
+  for (const invalid of ['https://example.test/file', '../secret', '/tmp/file']) {
+    assert.throws(() => opaqueFileKey(invalid), { status: 400 });
+  }
+  const personId = '00000000-0000-0000-0000-000000000001';
+  assert.throws(() => creditInput({ credits: [{ personId, role: 'writer' }] }), { status: 400 });
+  assert.throws(() => creditInput({ credits: Array(2).fill({ personId, role: 'actor' }) }), { status: 400 });
 });

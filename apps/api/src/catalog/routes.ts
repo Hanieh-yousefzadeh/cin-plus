@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import type { Database } from '../user-auth/service.js';
-import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid } from './input.js';
+import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text } from './input.js';
 import { changeLifecycle, replaceSlug, type CatalogMediaReadiness } from './lifecycle.js';
 import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted } from './service.js';
 
@@ -13,7 +13,7 @@ export function endpoint(handler: (db: Database, request: Request, response: Res
       await handler(getDatabase(), request, response);
     } catch (error) {
       if (error instanceof CatalogError) response.status(error.status).json({ error: error.message });
-      else if (error instanceof Error && 'code' in error && error.code === 'P2002') {
+      else if (error instanceof Error && 'code' in error && (error.code === 'P2002' || error.code === 'P2003')) {
         response.status(409).json({ error: 'Catalog record conflicts with existing data.' });
       } else next(error);
     }
@@ -135,6 +135,104 @@ export function createAdminCatalogRouter(readiness?: CatalogMediaReadiness) {
       response.status(204).end();
     }));
   }
+
+  for (const resource of ['genres', 'categories', 'people'] as const) {
+    const list = '/' + resource;
+    const record = list + '/:id';
+    adminCatalogRouter.get(list, endpoint(async (db, _request, response) => {
+      if (resource === 'genres') response.json(await db.genre.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }));
+      else if (resource === 'categories') response.json(await db.category.findMany({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }));
+      else response.json(await db.person.findMany({ orderBy: [{ last_name: 'asc' }, { first_name: 'asc' }, { id: 'asc' }] }));
+    }));
+    adminCatalogRouter.post(list, json, endpoint(async (db, request, response) => {
+      const id = randomUUID();
+      const value = await catalogWrite(db, response.locals.adminSession, async tx => {
+        if (resource === 'people') return tx.person.create({ data: { id, ...personInput(request.body) } });
+        const data = { id, name: text(fields(request.body, ['name']).name, 120) };
+        return resource === 'genres' ? tx.genre.create({ data }) : tx.category.create({ data });
+      });
+      response.status(201).json(value);
+    }));
+    adminCatalogRouter.put(record, json, endpoint(async (db, request, response) => {
+      const id = uuid(request.params.id);
+      await catalogWrite(db, response.locals.adminSession, async tx => {
+        if (resource === 'people') {
+          if (!(await tx.person.updateMany({ where: { id }, data: personInput(request.body) })).count) missing();
+          return;
+        }
+        const data = { name: text(fields(request.body, ['name']).name, 120) };
+        const result = resource === 'genres' ? await tx.genre.updateMany({ where: { id }, data })
+          : await tx.category.updateMany({ where: { id }, data });
+        if (!result.count) missing();
+      });
+      response.status(204).end();
+    }));
+    adminCatalogRouter.delete(record, endpoint(async (db, request, response) => {
+      const id = uuid(request.params.id);
+      if (request.query.confirm !== 'true') invalid();
+      await catalogWrite(db, response.locals.adminSession, async tx => {
+        const result = resource === 'genres' ? await tx.genre.deleteMany({ where: { id } })
+          : resource === 'categories' ? await tx.category.deleteMany({ where: { id } })
+          : await tx.person.deleteMany({ where: { id } });
+        if (!result.count) missing();
+      });
+      response.status(204).end();
+    }));
+  }
+
+  for (const resource of ['genres', 'categories'] as const) {
+    adminCatalogRouter.put(`/items/:id/${resource}`, json, endpoint(async (db, request, response) => {
+      const id = uuid(request.params.id);
+      const ids = classifications(request.body);
+      await catalogWrite(db, response.locals.adminSession, async tx => {
+        rejectDeleted(await lockItem(tx, id));
+        if (resource === 'genres') {
+          await tx.genreAssignment.deleteMany({ where: { catalog_item_id: id } });
+          await tx.genreAssignment.createMany({ data: ids.map(genre_id => ({ catalog_item_id: id, genre_id })) });
+        } else {
+          await tx.categoryAssignment.deleteMany({ where: { catalog_item_id: id } });
+          await tx.categoryAssignment.createMany({ data: ids.map(category_id => ({ catalog_item_id: id, category_id })) });
+        }
+      });
+      response.status(204).end();
+    }));
+  }
+
+  adminCatalogRouter.put('/items/:id/credits', json, endpoint(async (db, request, response) => {
+    const id = uuid(request.params.id);
+    const credits = creditInput(request.body);
+    await catalogWrite(db, response.locals.adminSession, async tx => {
+      rejectDeleted(await lockItem(tx, id));
+      await tx.credit.deleteMany({ where: { catalog_item_id: id } });
+      await tx.credit.createMany({ data: credits.map(row => ({ ...row, catalog_item_id: id })) });
+    });
+    response.status(204).end();
+  }));
+
+  adminCatalogRouter.get('/items/:id/relationships', endpoint(async (db, request, response) => {
+    const id = uuid(request.params.id);
+    const item = await db.catalogItem.findUnique({ where: { id }, select: {
+      genres: { include: { genre: true } }, categories: { include: { category: true } },
+      credits: { orderBy: { display_order: 'asc' }, include: { person: true } }, trailer: true,
+    } });
+    if (!item) missing();
+    response.json(item);
+  }));
+
+  adminCatalogRouter.put('/items/:id/trailer', json, endpoint(async (db, request, response) => {
+    const id = uuid(request.params.id);
+    const mediaKey = fields(request.body, ['mediaKey']).mediaKey;
+    const media_key = mediaKey === null ? null : opaqueFileKey(mediaKey);
+    await catalogWrite(db, response.locals.adminSession, async tx => {
+      const item = await lockItem(tx, id);
+      rejectDeleted(item);
+      if (item.kind === 'episode') invalid();
+      if (media_key === null) await tx.trailer.deleteMany({ where: { catalog_item_id: id } });
+      else await tx.trailer.upsert({ where: { catalog_item_id: id },
+        create: { catalog_item_id: id, owner_kind: item.kind, media_key }, update: { media_key } });
+    });
+    response.status(204).end();
+  }));
 
   const handleBodyError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
     if (typeof error === 'object' && error && 'type' in error) {
