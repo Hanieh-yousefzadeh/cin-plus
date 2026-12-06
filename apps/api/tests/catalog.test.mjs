@@ -22,3 +22,11 @@ test('catalog drafts declare admin-only operations and complete movie creation i
   assert.deepEqual(paths['/admin/catalog/movies'].post.requestBody.content['application/json'].schema.required,
     ['title', 'slug', 'access']);
 });
+
+test('episode drafts require their own valid access setting and number', () => {
+  const body = { title: 'Episode', slug: 'episode', episodeNumber: 1, access: 'subscription' };
+  assert.equal(draft(body, 'episode').access, 'subscription');
+  assert.throws(() => draft({ ...body, episodeNumber: -1 }, 'episode'), { status: 400 });
+  assert.throws(() => draft({ ...body, access: undefined }, 'episode'), { status: 400 });
+  assert.deepEqual(openApiDocument.paths['/admin/catalog/seasons/{id}/episodes'].post.security, [{ adminBearer: [] }]);
+});

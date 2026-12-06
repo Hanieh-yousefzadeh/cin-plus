@@ -58,6 +58,8 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
   const seriesSlug = 'series-' + adminId;
   let movie;
   let series;
+  let season;
+  let episode;
 
   await t.test('only an admin can manage unpublished drafts and concurrent slug writes are atomic', async () => {
     assert.equal((await call(admin + '/movies', 'GET', undefined, null)).status, 401);
@@ -106,4 +108,27 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     await assert.rejects(db.$executeRaw`INSERT INTO "UrlRecord" (id, scope_key, slug_key, is_current)
       VALUES (${randomUUID()}::uuid, 'bad', 'bad', true)`, /UrlRecord_owner_check/);
   });
+  await t.test('seasons require a series and episodes keep independent access and unique numbers', async () => {
+    assert.equal((await call(admin + '/series/' + movie.id + '/seasons', 'POST', { seasonNumber: 1, slug: 'first' })).status, 404);
+    const results = await Promise.all(['first', 'other'].map(slug =>
+      call(admin + '/series/' + series.id + '/seasons', 'POST', { seasonNumber: 1, slug })));
+    assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
+    season = results.find(result => result.status === 201).data;
+    seasons.push(season.id);
+    const url = admin + '/seasons/' + season.id + '/episodes';
+    const input = { title: 'Episode', slug: 'first', episodeNumber: 1, access: 'free' };
+    const first = await call(url, 'POST', input);
+    assert.equal(first.status, 201);
+    episode = first.data;
+    ids.push(episode.id);
+    const second = await call(url, 'POST', { ...input, episodeNumber: 2, slug: 'second', access: 'subscription' });
+    assert.equal(second.status, 201);
+    ids.push(second.data.id);
+    assert.equal((await call(url, 'POST', { ...input, slug: 'duplicate' })).status, 409);
+    assert.deepEqual((await call(url)).data.map(row => row.playable.access_level), ['free', 'subscription']);
+    assert.equal((await call(admin + '/items/' + episode.id, 'PATCH', { episodeNumber: 2 })).status, 409);
+    assert.equal((await call(admin + '/items/' + movie.id, 'PATCH', { episodeNumber: 4 })).status, 400);
+    assert.equal((await call(admin + '/seasons/' + season.id, 'PATCH', { seasonNumber: 3 })).data.season_number, 3);
+  });
+
 });

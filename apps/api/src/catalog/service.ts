@@ -43,3 +43,17 @@ export async function lockItem(tx: Transaction, id: string) {
   if (!row) missing();
   return tx.catalogItem.findUniqueOrThrow({ where: { id }, include: { playable: true, urls: { where: { is_current: true } } } });
 }
+
+export async function lockSeason(tx: Transaction, id: string) {
+  const owner = await tx.season.findUnique({ where: { id }, select: { series_id: true } });
+  if (!owner) missing();
+  const series = await lockItem(tx, owner.series_id);
+  const [row] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Season" WHERE id = ${id}::uuid FOR UPDATE`;
+  if (!row) missing();
+  const season = await tx.season.findUniqueOrThrow({ where: { id }, include: { urls: { where: { is_current: true } } } });
+  return { season, series };
+}
+
+export function rejectDeleted(value: { deleted_at: Date | null }) {
+  if (value.deleted_at) throw new CatalogError(409, 'Catalog record is deleted.');
+}

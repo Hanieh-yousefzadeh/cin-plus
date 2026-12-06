@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import type { Database } from '../user-auth/service.js';
-import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, uuid } from './input.js';
-import { catalogWrite, createItem, lockItem, missing } from './service.js';
+import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid } from './input.js';
+import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted } from './service.js';
 
 export function endpoint(handler: (db: Database, request: Request, response: Response) => Promise<void>): RequestHandler {
   return async (request, response, next) => {
@@ -38,16 +39,18 @@ for (const [path, kind] of [['movies', 'movie'], ['series', 'series']] as const)
 }
 adminCatalogRouter.patch('/items/:id', json, endpoint(async (db, request, response) => {
   const id = uuid(request.params.id);
-  const input = fields(request.body, [...metadataFields, 'access']);
+  const input = fields(request.body, [...metadataFields, 'access', 'episodeNumber']);
   if (Object.keys(input).length === 0) invalid();
   const data = metadata(input);
+  const episodeNumber = input.episodeNumber === undefined ? undefined : number(input.episodeNumber);
   const accessLevel = input.access === undefined ? undefined : access(input.access);
   response.json(await catalogWrite(db, response.locals.adminSession, async tx => {
     const item = await lockItem(tx, id);
-    if (item.deleted_at) throw new CatalogError(409, 'Catalog record is deleted.');
-    if (accessLevel !== undefined) {
-      if (!item.playable) invalid();
-      await tx.playableItem.update({ where: { catalog_item_id: id }, data: { access_level: accessLevel } });
+    rejectDeleted(item);
+    if (accessLevel !== undefined || episodeNumber !== undefined) {
+      if (!item.playable || (episodeNumber !== undefined && item.kind !== 'episode')) invalid();
+      await tx.playableItem.update({ where: { catalog_item_id: id },
+        data: { access_level: accessLevel, episode_number: episodeNumber } });
     }
     return tx.catalogItem.update({ where: { id }, data,
       include: { playable: true, urls: { where: { is_current: true } } } });
@@ -58,6 +61,61 @@ adminCatalogRouter.get('/items/:id', endpoint(async (db, request, response) => {
     include: { playable: true, urls: { where: { is_current: true } } } });
   if (!item) missing();
   response.json(item);
+}));
+
+adminCatalogRouter.get('/series/:seriesId/seasons', endpoint(async (db, request, response) => {
+  const seriesId = uuid(request.params.seriesId);
+  if (!await db.seriesDetail.findUnique({ where: { catalog_item_id: seriesId }, select: { catalog_item_id: true } })) missing();
+  response.json(await db.season.findMany({ where: { series_id: seriesId }, orderBy: { season_number: 'asc' },
+    include: { urls: { where: { is_current: true } } } }));
+}));
+
+adminCatalogRouter.post('/series/:seriesId/seasons', json, endpoint(async (db, request, response) => {
+  const seriesId = uuid(request.params.seriesId);
+  const input = fields(request.body, ['seasonNumber', 'slug']);
+  const seasonNumber = number(input.seasonNumber);
+  const slugKey = slug(input.slug);
+  response.status(201).json(await catalogWrite(db, response.locals.adminSession, async tx => {
+    const series = await lockItem(tx, seriesId);
+    if (series.kind !== 'series') missing();
+    rejectDeleted(series);
+    return tx.season.create({ data: {
+      id: randomUUID(), series_id: seriesId, season_number: seasonNumber,
+      urls: { create: { id: randomUUID(), scope_key: `series:${seriesId}`, slug_key: slugKey, is_current: true } },
+    }, include: { urls: true } });
+  }));
+}));
+
+adminCatalogRouter.patch('/seasons/:id', json, endpoint(async (db, request, response) => {
+  const id = uuid(request.params.id);
+  const seasonNumber = number(fields(request.body, ['seasonNumber']).seasonNumber);
+  response.json(await catalogWrite(db, response.locals.adminSession, async tx => {
+    const { season, series } = await lockSeason(tx, id);
+    rejectDeleted(series);
+    rejectDeleted(season);
+    return tx.season.update({ where: { id }, data: { season_number: seasonNumber },
+      include: { urls: { where: { is_current: true } } } });
+  }));
+}));
+
+adminCatalogRouter.get('/seasons/:id/episodes', endpoint(async (db, request, response) => {
+  const id = uuid(request.params.id);
+  if (!await db.season.findUnique({ where: { id }, select: { id: true } })) missing();
+  response.json(await db.catalogItem.findMany({
+    where: { playable: { season_id: id } }, orderBy: { playable: { episode_number: 'asc' } },
+    include: { playable: true, urls: { where: { is_current: true } } },
+  }));
+}));
+
+adminCatalogRouter.post('/seasons/:id/episodes', json, endpoint(async (db, request, response) => {
+  const id = uuid(request.params.id);
+  const input = draft(request.body, 'episode');
+  response.status(201).json(await catalogWrite(db, response.locals.adminSession, async tx => {
+    const { season, series } = await lockSeason(tx, id);
+    rejectDeleted(series);
+    rejectDeleted(season);
+    return createItem(tx, 'episode', input, id);
+  }));
 }));
 
 const handleBodyError: ErrorRequestHandler = (error: unknown, _request, response, next) => {

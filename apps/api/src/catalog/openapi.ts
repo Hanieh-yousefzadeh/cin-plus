@@ -5,6 +5,8 @@ export const errors = { '400': error, '401': error, '404': error, '409': error, 
 const jsonContent = (schema: object) => ({ 'application/json': { schema } });
 const date = { type: 'string', format: 'date-time', nullable: true };
 const id = { type: 'string', format: 'uuid' };
+const sequence = { type: 'integer', minimum: 0, maximum: 2147483647 };
+const slugInput = { type: 'string', maxLength: 100 };
 const access = { type: 'string', enum: ['free', 'subscription'] };
 export const metadata = {
   title: { type: 'string', maxLength: 250 },
@@ -37,6 +39,9 @@ function drafts(kind: 'movie' | 'series') {
       responses: { ...errors, '201': jsonResponse('پیش‌نویس ایجاد شد.', itemSchema) } },
   };
 }
+export const seasonSchema = { type: 'object', required: ['id', 'series_id', 'season_number'], properties: {
+  id, series_id: id, season_number: sequence, published_at: date, deleted_at: date, urls: itemSchema.properties.urls,
+} };
 export const catalogPaths = {
   '/admin/catalog/movies': drafts('movie'),
   '/admin/catalog/series': drafts('series'),
@@ -44,7 +49,27 @@ export const catalogPaths = {
     get: { summary: 'خواندن رکورد کاتالوگ در پنل', security: adminSecurity, parameters: [pathId()],
       responses: { ...errors, '200': jsonResponse('رکورد کاتالوگ', itemSchema) } },
     patch: { summary: 'ویرایش اطلاعات رکورد کاتالوگ', security: adminSecurity, parameters: [pathId()],
-      requestBody: jsonBody({ ...metadata, access }),
+      requestBody: jsonBody({ ...metadata, access, episodeNumber: sequence }),
       responses: { ...errors, '200': jsonResponse('رکورد به‌روز شد.', itemSchema) } },
+  },
+  '/admin/catalog/series/{seriesId}/seasons': {
+    get: { summary: 'فهرست فصل‌های سریال', security: adminSecurity, parameters: [pathId('seriesId')],
+      responses: { ...errors, '200': jsonResponse('فصل‌ها', { type: 'array', items: seasonSchema }) } },
+    post: { summary: 'افزودن فصل به سریال', security: adminSecurity, parameters: [pathId('seriesId')],
+      requestBody: jsonBody({ seasonNumber: sequence, slug: slugInput }, ['seasonNumber', 'slug']),
+      responses: { ...errors, '201': jsonResponse('فصل ایجاد شد.', seasonSchema) } },
+  },
+  '/admin/catalog/seasons/{id}': {
+    patch: { summary: 'ویرایش شمارهٔ فصل', security: adminSecurity, parameters: [pathId()],
+      requestBody: jsonBody({ seasonNumber: sequence }, ['seasonNumber']),
+      responses: { ...errors, '200': jsonResponse('فصل به‌روز شد.', seasonSchema) } },
+  },
+  '/admin/catalog/seasons/{id}/episodes': {
+    get: { summary: 'فهرست قسمت‌های فصل', security: adminSecurity, parameters: [pathId()],
+      responses: { ...errors, '200': jsonResponse('قسمت‌ها', { type: 'array', items: itemSchema }) } },
+    post: { summary: 'افزودن قسمت با سطح دسترسی مستقل', security: adminSecurity, parameters: [pathId()],
+      requestBody: jsonBody({ ...metadata, slug: slugInput, access, episodeNumber: sequence },
+        ['title', 'slug', 'access', 'episodeNumber']),
+      responses: { ...errors, '201': jsonResponse('قسمت ایجاد شد.', itemSchema) } },
   },
 };
