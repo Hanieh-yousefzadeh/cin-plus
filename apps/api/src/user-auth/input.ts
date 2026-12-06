@@ -42,3 +42,18 @@ export function mobileChangeVerification(body: unknown) {
 }
 
 export type MobileChangeVerification = NonNullable<ReturnType<typeof mobileChangeVerification>>;
+
+export function emailChangeInput(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 2) return;
+  const { email, currentPassword } = body as Record<string, unknown>;
+  const normalized = accountEmail(email);
+  if (normalized && validPassword(currentPassword)) return { email: normalized, currentPassword };
+}
+
+export type EmailChangeInput = NonNullable<ReturnType<typeof emailChangeInput>>;
+
+export function emailChangeToken(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1) return;
+  const { token } = body as Record<string, unknown>;
+  if (typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token)) return token;
+}

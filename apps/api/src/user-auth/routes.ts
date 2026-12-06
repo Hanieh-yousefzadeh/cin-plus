@@ -2,7 +2,8 @@ import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
 import { readAuthConfig } from '../auth-config.js';
 import { bearerToken } from '../session-token.js';
 import type { RegistrationDelivery } from '../registration/sms.js';
-import { mobileChangeInput, mobileChangeVerification, passwordChangeInput, userIdentity, userLoginInput } from './input.js';
+import { emailChangeInput, emailChangeToken, mobileChangeInput, mobileChangeVerification, passwordChangeInput, userIdentity, userLoginInput } from './input.js';
+import { startEmailChange, verifyEmailChange, type EmailChangeDelivery } from './email-change.js';
 import { startMobileChange, verifyMobileChange } from './mobile-change.js';
 import { reserveLoginOtp, verifyLoginOtp } from './otp.js';
 import { changeUserPassword } from './password-change.js';
@@ -10,6 +11,7 @@ import { findUserSession, loginUser, revokeUserSession } from './service.js';
 
 const unauthorized = { error: 'Authentication failed.' };
 const invalid = { error: 'Invalid authentication request.' };
+const emailChangeUnavailable = { error: 'Email change is temporarily unavailable.' };
 const mobileChangeUnavailable = { error: 'Mobile change is temporarily unavailable.' };
 
 async function database() {
@@ -51,7 +53,7 @@ const handleBodyError: ErrorRequestHandler = (error: unknown, _request, response
   next(error);
 };
 
-export function createUserAuthRouter(delivery?: RegistrationDelivery) {
+export function createUserAuthRouter(delivery?: RegistrationDelivery, emailDelivery?: EmailChangeDelivery) {
   const router = express.Router();
   const json = express.json({ limit: '8kb', inflate: false });
 
@@ -142,6 +144,38 @@ export function createUserAuthRouter(delivery?: RegistrationDelivery) {
       return;
     }
     if (!await verifyMobileChange(await database(), delivery.otpKey, response.locals.userSession, input)) {
+      response.status(401).json(unauthorized);
+      return;
+    }
+    response.status(204).end();
+  });
+
+  router.post('/email/change', noStore, requireUserSession, json, async (request, response) => {
+    const input = emailChangeInput(request.body);
+    if (!input || Object.keys(request.query).length) {
+      response.status(400).json(invalid);
+      return;
+    }
+    if (!emailDelivery) {
+      response.status(503).json(emailChangeUnavailable);
+      return;
+    }
+    const result = await startEmailChange(await database(), emailDelivery, response.locals.userSession, input);
+    if (result.status === 'unavailable') response.status(503).json(emailChangeUnavailable);
+    else if (result.status === 'unauthorized') response.status(401).json(unauthorized);
+    else if (result.status === 'invalid') response.status(400).json(invalid);
+    else if (result.status === 'limited') {
+      response.set('Retry-After', String(result.retryAfter)).status(429).json({ error: 'Please try again later.' });
+    } else response.status(202).json({ status: 'accepted' });
+  });
+
+  router.post('/email/change/verify', noStore, requireUserSession, json, async (request, response) => {
+    const token = emailChangeToken(request.body);
+    if (!token || Object.keys(request.query).length) {
+      response.status(400).json(invalid);
+      return;
+    }
+    if (!await verifyEmailChange(await database(), response.locals.userSession, token)) {
       response.status(401).json(unauthorized);
       return;
     }

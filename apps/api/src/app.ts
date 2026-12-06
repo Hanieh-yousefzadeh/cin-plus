@@ -7,10 +7,13 @@ import { createRecoveryRouter } from './password-recovery/routes.js';
 import type { RecoveryDelivery } from './password-recovery/service.js';
 import { createRegistrationRouter } from './registration/routes.js';
 import type { RegistrationDelivery } from './registration/sms.js';
+import type { EmailChangeDelivery } from './user-auth/email-change.js';
 import { createUserAuthRouter } from './user-auth/routes.js';
 import { userProfileRouter } from './user-profile/routes.js';
 
-export function createApp(registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery) {
+export function createApp(
+  registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery,
+) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -35,7 +38,7 @@ export function createApp(registrationDelivery?: RegistrationDelivery, recoveryD
   );
 
   app.use('/admin/auth', adminAuthRouter);
-  app.use('/auth', createUserAuthRouter(registrationDelivery));
+  app.use('/auth', createUserAuthRouter(registrationDelivery, emailChangeDelivery));
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));
   app.use('/me/profile', userProfileRouter);

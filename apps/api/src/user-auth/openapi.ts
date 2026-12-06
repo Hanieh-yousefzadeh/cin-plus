@@ -141,6 +141,37 @@ export const userAuthPaths = {
       },
     },
   },
+  '/auth/email/change': {
+    post: {
+      summary: 'درخواست تغییر ایمیل با رمز فعلی',
+      description: 'ایمیل فعلی تا تأیید آدرس جدید فعال است. لینک ۳۰ دقیقه اعتبار دارد. فاصلهٔ ارسال ۶۰ ثانیه و سقف آن ۳ ارسال در ۱۵ دقیقهٔ متحرک برای هر حساب است.',
+      security: [{ userBearer: [] }],
+      requestBody: requestBody(['email', 'currentPassword'], {
+        email: { type: 'string', format: 'email', maxLength: 254 },
+        currentPassword: { type: 'string', format: 'password', minLength: 1, description: 'حداکثر ۱۰۲۴ بایت.' },
+      }, false),
+      responses: {
+        '202': { ...accepted, description: 'فرستنده درخواست ارسال لینک را پذیرفت.' },
+        '429': {
+          description: 'سقف یا فاصلهٔ زمانی ارسال رعایت نشده است.',
+          headers: { ...noStore, 'Retry-After': { schema: { type: 'integer', minimum: 1 } } },
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/AuthError' } } },
+        },
+        '400': authError, '401': authError, '413': authError, '415': authError, '500': authError, '503': authError,
+      },
+    },
+  },
+  '/auth/email/change/verify': {
+    post: {
+      summary: 'تأیید لینک یک‌بارمصرف و فعال‌سازی ایمیل جدید',
+      security: [{ userBearer: [] }],
+      requestBody: requestBody(['token'], { token: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } }, false),
+      responses: {
+        '204': { description: 'ایمیل ثبت‌شده تغییر کرد.', headers: noStore },
+        '400': authError, '401': authError, '413': authError, '415': authError, '500': authError, '503': authError,
+      },
+    },
+  },
   '/auth/password-recovery': {
     post: {
       summary: 'درخواست بازیابی رمز حساب عادی از طریق ایمیل ثبت‌شده',
