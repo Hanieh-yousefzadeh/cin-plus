@@ -1,4 +1,4 @@
-import { accountEmail, accountIdentifier, validPassword } from '../account-input.js';
+import { accountEmail, accountIdentifier, mobileKey, validPassword } from '../account-input.js';
 
 export function userIdentity(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return;
@@ -26,3 +26,19 @@ export function passwordChangeInput(body: unknown) {
 }
 
 export type PasswordChangeInput = NonNullable<ReturnType<typeof passwordChangeInput>>;
+
+export function mobileChangeInput(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 1) return;
+  return mobileKey((body as Record<string, unknown>).mobile);
+}
+
+export function mobileChangeVerification(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 2) return;
+  const { challengeId, code } = body as Record<string, unknown>;
+  if (typeof challengeId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(challengeId)
+      && typeof code === 'string' && /^[0-9]{6}$/.test(code)) {
+    return { challengeId: challengeId.toLowerCase(), code };
+  }
+}
+
+export type MobileChangeVerification = NonNullable<ReturnType<typeof mobileChangeVerification>>;
