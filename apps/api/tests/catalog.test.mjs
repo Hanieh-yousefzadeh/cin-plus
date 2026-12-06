@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { creditInput, draft, opaqueFileKey, slug } from '../dist/catalog/input.js';
+import { discoveryQuery } from '../dist/catalog/discovery.js';
 import { openApiDocument } from '../dist/openapi.js';
 
 test('catalog drafts normalize metadata and require access only for playable content', () => {
@@ -45,4 +46,14 @@ test('media metadata accepts only opaque file references and role assignments ar
   const personId = '00000000-0000-0000-0000-000000000001';
   assert.throws(() => creditInput({ credits: [{ personId, role: 'writer' }] }), { status: 400 });
   assert.throws(() => creditInput({ credits: Array(2).fill({ personId, role: 'actor' }) }), { status: 400 });
+});
+
+test('all six approved filters are documented and validated without widening public search', () => {
+  const { get } = openApiDocument.paths['/catalog/search'];
+  const parameters = get.parameters.map(parameter => parameter.name);
+  for (const field of ['type', 'genre', 'country', 'year', 'ageRating', 'language']) assert.ok(parameters.includes(field));
+  assert.equal(discoveryQuery({ country: 'IR', language: 'FA', year: '2024' }, false).year, 2024);
+  assert.throws(() => discoveryQuery({ year: '2024.5' }, false), { status: 400 });
+  assert.throws(() => discoveryQuery({ q: 'Episode' }, false), { status: 400 });
+  assert.throws(() => discoveryQuery({ type: ['series', 'movie'] }, false), { status: 400 });
 });

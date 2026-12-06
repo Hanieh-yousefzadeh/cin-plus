@@ -93,7 +93,21 @@ export const lifecyclePaths = Object.fromEntries(['items', 'seasons'].flatMap(re
 export const publicPath = { type: 'string' };
 export const publicItemSchema = { type: 'object', properties: {
   id, kind: itemSchema.properties.kind, title: metadata.title, country: metadata.country, language: metadata.language,
-  year: metadata.year, ageRating: metadata.ageRating, access, path: publicPath,
+  year: metadata.year, ageRating: metadata.ageRating, imageKey: metadata.imageKey, access, path: publicPath,
+  hasTrailer: { type: 'boolean' },
+} };
+const personSummary = { type: 'object', properties: {
+  id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: publicPath,
+} };
+const publicCredit = { type: 'object', properties: { ...personSummary.properties,
+  role: { type: 'string', enum: ['actor', 'director'] },
+} };
+const publicClassification = { type: 'array', items: { type: 'object', properties: { id, name: { type: 'string' } } } };
+const seasonSummary = { type: 'object', properties: { id, seasonNumber: sequence, path: publicPath } };
+const publicWorkDetail = { type: 'object', properties: {
+  ...publicItemSchema.properties, genres: publicClassification, categories: publicClassification,
+  credits: { type: 'array', items: publicCredit }, guestCredits: { type: 'array', items: publicCredit },
+  seasons: { type: 'array', items: seasonSummary },
 } };
 export const publicDetailPaths = Object.fromEntries([
   ['/catalog/movies/{item}', ['item']],
@@ -104,7 +118,7 @@ export const publicDetailPaths = Object.fromEntries([
   summary: 'خواندن کاتالوگ منتشرشده از مسیر جاری یا تاریخی',
   parameters: (parameters as string[]).map(name => ({ name, in: 'path', required: true, schema: slugInput })),
   responses: { ...errors, '200': jsonResponse('جزئیات کاتالوگ', (parameters as string[]).length === 2
-    ? { type: 'object', properties: { id, seasonNumber: sequence, path: publicPath } } : publicItemSchema),
+    ? { type: 'object', properties: { ...seasonSummary.properties, episodes: { type: 'array', items: publicItemSchema } } } : publicWorkDetail),
   '301': { description: 'هدایت به مسیر جاری', headers: { Location: { schema: { type: 'string' } } } } },
 } }]));
 
@@ -155,4 +169,28 @@ export const metadataPaths = {
         trailer: { type: 'object', nullable: true, properties: { media_key: storageKey } },
       } }) } },
   },
+};
+
+
+const query = (name: string, schema: object, required = false) => ({ name, in: 'query', required, schema });
+const filters = [
+  query('type', itemSchema.properties.kind), query('genre', id), query('category', id), query('country', nameInput),
+  query('year', { type: 'integer', minimum: 1, maximum: 9999 }), query('ageRating', nameInput), query('language', nameInput),
+  query('offset', { type: 'integer', minimum: 0, maximum: 100000, default: 0 }),
+  query('limit', { type: 'integer', minimum: 1, maximum: 100, default: 20 }),
+];
+const discoveryResponse = jsonResponse('نتایج به ترتیب نام و شناسه', { type: 'object', required: ['items', 'people'], properties: {
+  items: { type: 'array', items: publicItemSchema }, people: { type: 'array', items: personSummary },
+} });
+export const discoveryPaths = {
+  '/catalog/items': { get: { summary: 'فهرست آثار منتشرشده با فیلترهای کاتالوگ',
+    parameters: filters, responses: { ...errors, '200': discoveryResponse } } },
+  '/catalog/search': { get: { summary: 'جست‌وجوی عنوان فیلم و سریال و نام اشخاص',
+    description: 'فیلترهای محتوا نتایج را به آثار محدود می‌کنند. محدودیت و شروع صفحه برای هر گروه نتایج مستقل‌اند.',
+    parameters: [query('q', { type: 'string', minLength: 1, maxLength: 160 }, true), ...filters],
+    responses: { ...errors, '200': discoveryResponse } } },
+  '/catalog/people/{id}': { get: { summary: 'پروفایل شخص و آثار قابل نمایش', parameters: [pathId()],
+    responses: { ...errors, '200': jsonResponse('پروفایل', { type: 'object', properties: {
+      ...personSummary.properties, works: { type: 'array', items: publicItemSchema },
+    } }) } } },
 };

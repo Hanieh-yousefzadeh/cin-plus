@@ -1,5 +1,5 @@
 import { adminUsersPaths } from './admin-users/openapi.js';
-import { catalogPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.js';
+import { catalogPaths, discoveryPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.js';
 import { registrationPaths } from './registration/openapi.js';
 import { userAuthPaths } from './user-auth/openapi.js';
 import { userProfilePaths } from './user-profile/openapi.js';
@@ -34,6 +34,7 @@ export const openApiDocument = {
     ...lifecyclePaths,
     ...metadataPaths,
     ...publicDetailPaths,
+    ...discoveryPaths,
     ...registrationPaths,
     ...userAuthPaths,
     ...userProfilePaths,

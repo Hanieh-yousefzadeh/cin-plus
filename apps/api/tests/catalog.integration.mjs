@@ -219,4 +219,49 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal(await db.catalogItem.count({ where: { id: series.id } }), 1);
   });
 
+  await t.test('all approved filters, public metadata and guest credits respect visibility', async () => {
+    const common = '/catalog/items?';
+    const seriesAdmin = admin + '/items/' + series.id;
+    const publicSeries = '/catalog/series/' + seriesSlug + '-new';
+    assert.equal((await call(seriesAdmin, 'PATCH', {
+      country: ['IR', 'FR'], year: 2024, ageRating: 'PG-13', language: ['FA', 'FR'],
+    })).status, 200);
+    const target = 'type=series&genre=' + genre.id + '&country=IR&year=2024&ageRating=PG-13&language=FA';
+    assert.deepEqual((await call(common + target)).data.items.map(row => row.id), [series.id]);
+    for (const [field, wrong] of Object.entries({
+      type: 'movie', genre: randomUUID(), country: 'xx', year: '2025', ageRating: 'g', language: 'en',
+    })) {
+      const filter = new URLSearchParams(target);
+      filter.set(field, wrong);
+      assert.deepEqual((await call(common + filter)).data.items, []);
+    }
+    assert.equal((await call(common + 'type=unknown')).status, 400);
+    assert.equal((await call(common + 'year=invalid')).status, 400);
+    assert.equal((await call('/catalog/search?q=Test%20Series&' + target)).data.items[0].id, series.id);
+    assert.deepEqual((await call('/catalog/search?q=Episode')).data.items, []);
+    assert.deepEqual((await call('/catalog/search?q=Drama')).data.items, []);
+    assert.ok((await call('/catalog/search?q=Casey%20Catalog')).data.people.some(row => row.id === person.id));
+
+    const detail = (await call(publicSeries)).data;
+    assert.equal(detail.hasTrailer, true);
+    assert.equal(detail.mediaKey, undefined);
+    assert.deepEqual(detail.credits.map(row => row.role), ['actor', 'director']);
+    const seasonDetails = (await call(detail.seasons[0].path)).data;
+    assert.equal(seasonDetails.episodes.length, 1);
+    const episodePath = seasonDetails.episodes[0].path;
+    const episodeDetail = (await call(episodePath)).data;
+    assert.deepEqual(episodeDetail.credits.map(row => row.role), ['actor', 'director']);
+    assert.deepEqual(episodeDetail.guestCredits.map(row => row.id), [person.id]);
+
+    // A guest role alone still links back to the series without repeating it.
+    assert.equal((await call(seriesAdmin + '/credits', 'PUT', { credits: [] })).status, 204);
+    const personUrl = '/catalog/people/' + person.id;
+    assert.deepEqual((await call(personUrl)).data.works.map(row => row.id), [series.id]);
+    assert.equal((await call(seriesAdmin + '/delete', 'POST')).status, 204);
+    assert.deepEqual((await call(common + 'type=episode')).data.items, []);
+    assert.deepEqual((await call('/catalog/search?q=Test%20Series')).data.items, []);
+    assert.deepEqual((await call(personUrl)).data.works, []);
+    assert.equal((await call(episodePath)).status, 404);
+  });
+
 });
