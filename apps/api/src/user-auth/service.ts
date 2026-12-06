@@ -6,7 +6,7 @@ import { createSessionToken, tokenDigest } from '../session-token.js';
 import type { UserLoginInput } from './input.js';
 
 export type Database = ReturnType<typeof getDatabase>;
-type Transaction = Parameters<Parameters<Database['$transaction']>[0]>[0];
+export type Transaction = Parameters<Parameters<Database['$transaction']>[0]>[0];
 type UserRow = {
   id: string;
   username_key: string;
