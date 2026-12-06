@@ -22,6 +22,9 @@ test('catalog drafts declare admin-only operations and complete movie creation i
   }
   assert.deepEqual(paths['/admin/catalog/movies'].post.requestBody.content['application/json'].schema.required,
     ['title', 'slug', 'access']);
+  const patch = paths['/admin/catalog/items/{id}'].patch.requestBody.content['application/json'].schema;
+  assert.equal(patch.required, undefined);
+  assert.equal(patch.minProperties, 1);
 });
 
 test('episode drafts require their own valid access setting and number', () => {

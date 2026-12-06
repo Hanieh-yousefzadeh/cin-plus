@@ -25,7 +25,9 @@ export const itemSchema = { type: 'object', required: ['id', 'kind', 'title'], p
   urls: { type: 'array', items: { type: 'object', properties: { slug_key: { type: 'string' } } } },
 } };
 export const jsonBody = (properties: object, required: string[] = []) => ({
-  required: true, content: jsonContent({ type: 'object', properties, required, additionalProperties: false }),
+  required: true, content: jsonContent({
+    type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : { minProperties: 1 }),
+  }),
 });
 export const jsonResponse = (description: string, schema: object) => ({ description, content: jsonContent(schema) });
 function drafts(kind: 'movie' | 'series') {
