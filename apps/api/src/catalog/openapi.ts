@@ -73,3 +73,37 @@ export const catalogPaths = {
       responses: { ...errors, '201': jsonResponse('قسمت ایجاد شد.', itemSchema) } },
   },
 };
+
+const transition = (summary: string, requestBody?: ReturnType<typeof jsonBody>) => ({
+  summary, parameters: [pathId()], security: adminSecurity, ...(requestBody && { requestBody }),
+  responses: { ...errors, '204': { description: 'عملیات ثبت شد.' } },
+});
+const lifecycleActions = {
+  publish: 'انتشار دستی. فیلم و قسمت به HLS سالم نیاز دارند.',
+  unpublish: 'خارج کردن از انتشار',
+  delete: 'حذف نرم',
+  restore: 'بازیابی از حذف نرم',
+};
+export const lifecyclePaths = Object.fromEntries(['items', 'seasons'].flatMap(resource => [
+  ...Object.entries(lifecycleActions).map(([action, summary]) =>
+    [`/admin/catalog/${resource}/{id}/${action}`, { post: transition(summary) }]),
+  [`/admin/catalog/${resource}/{id}/slug`, { patch: transition('تغییر مسیر جاری', jsonBody({ slug: slugInput }, ['slug'])) }],
+]));
+
+export const publicPath = { type: 'string' };
+export const publicItemSchema = { type: 'object', properties: {
+  id, kind: itemSchema.properties.kind, title: metadata.title, country: metadata.country, language: metadata.language,
+  year: metadata.year, ageRating: metadata.ageRating, access, path: publicPath,
+} };
+export const publicDetailPaths = Object.fromEntries([
+  ['/catalog/movies/{item}', ['item']],
+  ['/catalog/series/{item}', ['item']],
+  ['/catalog/series/{item}/seasons/{season}', ['item', 'season']],
+  ['/catalog/series/{item}/seasons/{season}/episodes/{episode}', ['item', 'season', 'episode']],
+].map(([path, parameters]) => [String(path), { get: {
+  summary: 'خواندن کاتالوگ منتشرشده از مسیر جاری یا تاریخی',
+  parameters: (parameters as string[]).map(name => ({ name, in: 'path', required: true, schema: slugInput })),
+  responses: { ...errors, '200': jsonResponse('جزئیات کاتالوگ', (parameters as string[]).length === 2
+    ? { type: 'object', properties: { id, seasonNumber: sequence, path: publicPath } } : publicItemSchema),
+  '301': { description: 'هدایت به مسیر جاری', headers: { Location: { schema: { type: 'string' } } } } },
+} }]));

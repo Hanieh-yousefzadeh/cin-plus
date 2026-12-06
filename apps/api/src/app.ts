@@ -2,7 +2,9 @@ import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
 import { adminUsersRouter } from './admin-users/routes.js';
-import { adminCatalogRouter } from './catalog/routes.js';
+import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
+import { publicCatalogRouter } from './catalog/public.js';
+import { createAdminCatalogRouter } from './catalog/routes.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
 import { createRecoveryRouter } from './password-recovery/routes.js';
@@ -14,7 +16,7 @@ import { createUserAuthRouter } from './user-auth/routes.js';
 import { userProfileRouter } from './user-profile/routes.js';
 
 export function createApp(
-  registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery,
+  registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery, catalogMedia?: CatalogMediaReadiness,
 ) {
   const app = express();
 
@@ -41,7 +43,8 @@ export function createApp(
 
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
-  app.use('/admin/catalog', adminCatalogRouter);
+  app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));
+  app.use('/catalog', publicCatalogRouter);
   app.use('/auth', createUserAuthRouter(registrationDelivery, emailChangeDelivery));
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));

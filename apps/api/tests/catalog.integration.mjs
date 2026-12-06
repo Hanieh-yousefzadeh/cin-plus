@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { getDatabase, disconnectDatabase } from '../dist/database.js';
-import { startServer } from '../dist/server.js';
+import { createApp } from '../dist/app.js';
+import { startHttpServer } from '../dist/server.js';
 
 function isolatedUrl() {
   const value = process.env.TEST_DATABASE_URL;
@@ -43,7 +44,9 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     id: sessionId, admin_id: adminId, domain: 'admin', token_digest: createHash('sha256').update(token).digest(),
     created_at: new Date(), expires_at: new Date(Date.now() + 300_000),
   } });
-  const api = await startServer('127.0.0.1', 0, url);
+  const healthy = new Set();
+  const app = createApp(undefined, undefined, undefined, { async hasHealthyHls(_tx, id) { return healthy.has(id); } });
+  const api = await startHttpServer('127.0.0.1', 0, app, disconnectDatabase);
   shutdown = api.shutdown;
   const base = `http://127.0.0.1:${api.server.address().port}`;
   async function call(path, method = 'GET', body, bearer = token) {
@@ -129,6 +132,46 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal((await call(admin + '/items/' + episode.id, 'PATCH', { episodeNumber: 2 })).status, 409);
     assert.equal((await call(admin + '/items/' + movie.id, 'PATCH', { episodeNumber: 4 })).status, 400);
     assert.equal((await call(admin + '/seasons/' + season.id, 'PATCH', { seasonNumber: 3 })).data.season_number, 3);
+  });
+
+  await t.test('publication checks HLS, historical parent URLs resolve and hidden records never redirect', async () => {
+    const item = id => admin + '/items/' + id;
+    const seasonRoute = admin + '/seasons/' + season.id;
+    const oldPath = `/catalog/series/${seriesSlug}/seasons/first/episodes/first`;
+    assert.equal((await call(item(movie.id) + '/publish', 'POST')).status, 409);
+    assert.equal((await call(item(episode.id) + '/publish', 'POST')).status, 409);
+    assert.equal((await call(oldPath)).status, 404);
+    assert.equal((await call(item(series.id) + '/publish', 'POST')).status, 204);
+    assert.equal((await call(seasonRoute + '/publish', 'POST')).status, 204);
+    healthy.add(episode.id);
+    assert.equal((await call(item(episode.id) + '/publish', 'POST')).status, 204);
+    assert.equal((await call(oldPath)).data.access, 'free');
+
+    const newSeries = seriesSlug + '-new';
+    assert.equal((await call(item(series.id) + '/slug', 'PATCH', { slug: newSeries })).status, 204);
+    assert.equal((await call(seasonRoute + '/slug', 'PATCH', { slug: 'changed' })).status, 204);
+    assert.equal((await call(item(episode.id) + '/slug', 'PATCH', { slug: 'result' })).status, 204);
+    const canonical = `/catalog/series/${newSeries}/seasons/changed/episodes/result`;
+    const redirected = await call(oldPath);
+    assert.equal(redirected.status, 301);
+    assert.equal(redirected.headers.get('location'), canonical);
+    assert.equal((await call(canonical)).data.id, episode.id);
+    const taken = await call(admin + '/series', 'POST', { title: 'Collision', slug: seriesSlug });
+    if (taken.status === 201) ids.push(taken.data.id);
+    assert.equal(taken.status, 409);
+
+    assert.equal((await call(seasonRoute + '/delete', 'POST')).status, 204);
+    assert.equal((await call(oldPath)).status, 404);
+    assert.equal((await call(item(episode.id) + '/slug', 'PATCH', { slug: 'forbidden' })).status, 409);
+    assert.equal((await call(item(episode.id) + '/delete', 'POST')).status, 204);
+    assert.equal((await call(seasonRoute + '/restore', 'POST')).status, 204);
+    assert.equal((await call(canonical)).status, 404);
+    assert.equal((await call(item(episode.id) + '/restore', 'POST')).status, 204);
+    assert.equal((await call(canonical)).status, 200);
+    assert.equal((await call(item(series.id) + '/unpublish', 'POST')).status, 204);
+    assert.equal((await call(canonical)).status, 404);
+    assert.ok((await db.catalogItem.findUniqueOrThrow({ where: { id: episode.id } })).published_at);
+    assert.equal((await call(item(series.id) + '/publish', 'POST')).status, 204);
   });
 
 });

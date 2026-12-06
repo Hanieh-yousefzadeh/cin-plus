@@ -30,3 +30,9 @@ test('episode drafts require their own valid access setting and number', () => {
   assert.throws(() => draft({ ...body, access: undefined }, 'episode'), { status: 400 });
   assert.deepEqual(openApiDocument.paths['/admin/catalog/seasons/{id}/episodes'].post.security, [{ adminBearer: [] }]);
 });
+
+test('OpenAPI documents guarded publication and public historical redirects', () => {
+  const paths = openApiDocument.paths;
+  assert.ok(paths['/admin/catalog/items/{id}/publish'].post.responses[409]);
+  assert.ok(paths['/catalog/series/{item}/seasons/{season}/episodes/{episode}'].get.responses[301]);
+});
