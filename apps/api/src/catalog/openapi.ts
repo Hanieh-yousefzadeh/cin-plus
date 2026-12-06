@@ -1,0 +1,201 @@
+const error = { $ref: '#/components/responses/AuthError' };
+export const adminSecurity = [{ adminBearer: [] }];
+export const pathId = (name = 'id') => ({ name, in: 'path', required: true, schema: { type: 'string', format: 'uuid' } });
+export const errors = { '400': error, '401': error, '404': error, '409': error, '413': error, '415': error, '500': error, '503': error };
+const jsonContent = (schema: object) => ({ 'application/json': { schema } });
+const date = { type: 'string', format: 'date-time', nullable: true };
+const id = { type: 'string', format: 'uuid' };
+const sequence = { type: 'integer', minimum: 0, maximum: 2147483647 };
+const slugInput = { type: 'string', maxLength: 100 };
+const access = { type: 'string', enum: ['free', 'subscription'] };
+export const metadata = {
+  title: { type: 'string', maxLength: 250 },
+  country: { type: 'array', maxItems: 32, items: { type: 'string' } },
+  language: { type: 'array', maxItems: 32, items: { type: 'string' } },
+  year: { type: 'integer', minimum: 1, maximum: 9999, nullable: true },
+  ageRating: { type: 'string', nullable: true },
+  imageKey: { type: 'string', nullable: true },
+};
+export const itemSchema = { type: 'object', required: ['id', 'kind', 'title'], properties: {
+  id, kind: { type: 'string', enum: ['movie', 'series', 'episode'] }, title: metadata.title,
+  countries: metadata.country, languages: metadata.language, release_year: metadata.year, age_rating: metadata.ageRating,
+  image_key: metadata.imageKey, published_at: date, deleted_at: date,
+  playable: { type: 'object', nullable: true, properties: { access_level: access, season_id: { ...id, nullable: true },
+    episode_number: { type: 'integer', nullable: true } } },
+  urls: { type: 'array', items: { type: 'object', properties: { slug_key: { type: 'string' } } } },
+} };
+export const jsonBody = (properties: object, required: string[] = []) => ({
+  required: true, content: jsonContent({
+    type: 'object', properties, additionalProperties: false, ...(required.length ? { required } : { minProperties: 1 }),
+  }),
+});
+export const jsonResponse = (description: string, schema: object) => ({ description, content: jsonContent(schema) });
+function drafts(kind: 'movie' | 'series') {
+  const movie = kind === 'movie';
+  return {
+    get: { summary: movie ? 'فهرست مدیریتی فیلم‌ها' : 'فهرست مدیریتی سریال‌ها', security: adminSecurity,
+      responses: { ...errors, '200': jsonResponse('فهرست آثار', { type: 'array', items: itemSchema }) } },
+    post: { summary: movie ? 'ساخت پیش‌نویس فیلم' : 'ساخت پیش‌نویس سریال', security: adminSecurity,
+      requestBody: jsonBody({ ...metadata, slug: { type: 'string' }, ...(movie ? { access } : {}) },
+        movie ? ['title', 'slug', 'access'] : ['title', 'slug']),
+      responses: { ...errors, '201': jsonResponse('پیش‌نویس ایجاد شد.', itemSchema) } },
+  };
+}
+export const seasonSchema = { type: 'object', required: ['id', 'series_id', 'season_number'], properties: {
+  id, series_id: id, season_number: sequence, published_at: date, deleted_at: date, urls: itemSchema.properties.urls,
+} };
+export const catalogPaths = {
+  '/admin/catalog/movies': drafts('movie'),
+  '/admin/catalog/series': drafts('series'),
+  '/admin/catalog/items/{id}': {
+    get: { summary: 'خواندن رکورد کاتالوگ در پنل', security: adminSecurity, parameters: [pathId()],
+      responses: { ...errors, '200': jsonResponse('رکورد کاتالوگ', itemSchema) } },
+    patch: { summary: 'ویرایش اطلاعات رکورد کاتالوگ', security: adminSecurity, parameters: [pathId()],
+      requestBody: jsonBody({ ...metadata, access, episodeNumber: sequence }),
+      responses: { ...errors, '200': jsonResponse('رکورد به‌روز شد.', itemSchema) } },
+  },
+  '/admin/catalog/series/{seriesId}/seasons': {
+    get: { summary: 'فهرست فصل‌های سریال', security: adminSecurity, parameters: [pathId('seriesId')],
+      responses: { ...errors, '200': jsonResponse('فصل‌ها', { type: 'array', items: seasonSchema }) } },
+    post: { summary: 'افزودن فصل به سریال', security: adminSecurity, parameters: [pathId('seriesId')],
+      requestBody: jsonBody({ seasonNumber: sequence, slug: slugInput }, ['seasonNumber', 'slug']),
+      responses: { ...errors, '201': jsonResponse('فصل ایجاد شد.', seasonSchema) } },
+  },
+  '/admin/catalog/seasons/{id}': {
+    patch: { summary: 'ویرایش شمارهٔ فصل', security: adminSecurity, parameters: [pathId()],
+      requestBody: jsonBody({ seasonNumber: sequence }, ['seasonNumber']),
+      responses: { ...errors, '200': jsonResponse('فصل به‌روز شد.', seasonSchema) } },
+  },
+  '/admin/catalog/seasons/{id}/episodes': {
+    get: { summary: 'فهرست قسمت‌های فصل', security: adminSecurity, parameters: [pathId()],
+      responses: { ...errors, '200': jsonResponse('قسمت‌ها', { type: 'array', items: itemSchema }) } },
+    post: { summary: 'افزودن قسمت با سطح دسترسی مستقل', security: adminSecurity, parameters: [pathId()],
+      requestBody: jsonBody({ ...metadata, slug: slugInput, access, episodeNumber: sequence },
+        ['title', 'slug', 'access', 'episodeNumber']),
+      responses: { ...errors, '201': jsonResponse('قسمت ایجاد شد.', itemSchema) } },
+  },
+};
+
+const transition = (summary: string, requestBody?: ReturnType<typeof jsonBody>) => ({
+  summary, parameters: [pathId()], security: adminSecurity, ...(requestBody && { requestBody }),
+  responses: { ...errors, '204': { description: 'عملیات ثبت شد.' } },
+});
+const lifecycleActions = {
+  publish: 'انتشار دستی. فیلم و قسمت به HLS سالم نیاز دارند.',
+  unpublish: 'خارج کردن از انتشار',
+  delete: 'حذف نرم',
+  restore: 'بازیابی از حذف نرم',
+};
+export const lifecyclePaths = Object.fromEntries(['items', 'seasons'].flatMap(resource => [
+  ...Object.entries(lifecycleActions).map(([action, summary]) =>
+    [`/admin/catalog/${resource}/{id}/${action}`, { post: transition(summary) }]),
+  [`/admin/catalog/${resource}/{id}/slug`, { patch: transition('تغییر مسیر جاری', jsonBody({ slug: slugInput }, ['slug'])) }],
+]));
+
+export const publicPath = { type: 'string' };
+export const publicItemSchema = { type: 'object', properties: {
+  id, kind: itemSchema.properties.kind, title: metadata.title, country: metadata.country, language: metadata.language,
+  year: metadata.year, ageRating: metadata.ageRating, imageKey: metadata.imageKey, access, path: publicPath,
+  hasTrailer: { type: 'boolean' },
+} };
+const personSummary = { type: 'object', properties: {
+  id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: publicPath,
+} };
+const publicCredit = { type: 'object', properties: { ...personSummary.properties,
+  role: { type: 'string', enum: ['actor', 'director'] },
+} };
+const publicClassification = { type: 'array', items: { type: 'object', properties: { id, name: { type: 'string' } } } };
+const seasonSummary = { type: 'object', properties: { id, seasonNumber: sequence, path: publicPath } };
+const publicWorkDetail = { type: 'object', properties: {
+  ...publicItemSchema.properties, genres: publicClassification, categories: publicClassification,
+  credits: { type: 'array', items: publicCredit }, guestCredits: { type: 'array', items: publicCredit },
+  seasons: { type: 'array', items: seasonSummary },
+} };
+export const publicDetailPaths = Object.fromEntries([
+  ['/catalog/movies/{item}', ['item']],
+  ['/catalog/series/{item}', ['item']],
+  ['/catalog/series/{item}/seasons/{season}', ['item', 'season']],
+  ['/catalog/series/{item}/seasons/{season}/episodes/{episode}', ['item', 'season', 'episode']],
+].map(([path, parameters]) => [String(path), { get: {
+  summary: 'خواندن کاتالوگ منتشرشده از مسیر جاری یا تاریخی',
+  parameters: (parameters as string[]).map(name => ({ name, in: 'path', required: true, schema: slugInput })),
+  responses: { ...errors, '200': jsonResponse('جزئیات کاتالوگ', (parameters as string[]).length === 2
+    ? { type: 'object', properties: { ...seasonSummary.properties, episodes: { type: 'array', items: publicItemSchema } } } : publicWorkDetail),
+  '301': { description: 'هدایت به مسیر جاری', headers: {
+    Location: { schema: { type: 'string' } }, 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } },
+  } } },
+} }]));
+
+const nameInput = { type: 'string', maxLength: 120 };
+const storageKey = { type: 'string', maxLength: 512 };
+const relationList = { type: 'array', maxItems: 100, items: id };
+const personFields = { firstName: nameInput, lastName: nameInput, imageKey: storageKey };
+const person = { type: 'object', properties: { id, first_name: nameInput, last_name: nameInput, image_key: storageKey } };
+const classification = { type: 'object', properties: { id, name: nameInput } };
+const credit = { type: 'object', required: ['personId', 'role'], additionalProperties: false,
+  properties: { personId: id, role: { type: 'string', enum: ['actor', 'director'] } } };
+const put = (summary: string, properties: object, required: string[]) => ({
+  put: transition(summary, jsonBody(properties, required)),
+});
+const taxonomyPaths = Object.fromEntries(['genres', 'categories', 'people'].flatMap(resource => {
+  const people = resource === 'people';
+  const body = jsonBody(people ? personFields : { name: nameInput }, people ? Object.keys(personFields) : ['name']);
+  const model = people ? person : classification;
+  return [[`/admin/catalog/${resource}`, {
+    get: { summary: 'فهرست مدیریتی', security: adminSecurity, responses: {
+      ...errors, '200': jsonResponse('فهرست', { type: 'array', items: model }),
+    } },
+    post: { summary: 'ایجاد رکورد', security: adminSecurity, requestBody: body, responses: {
+      ...errors, '201': jsonResponse('رکورد ایجاد شد.', model),
+    } },
+  }], [`/admin/catalog/${resource}/{id}`, {
+    put: transition('ویرایش رکورد', body),
+    delete: { ...transition('حذف تأییدشده'), parameters: [pathId(),
+      { name: 'confirm', in: 'query', required: true, schema: { type: 'string', enum: ['true'] } }] },
+  }]];
+}));
+
+export const metadataPaths = {
+  ...taxonomyPaths,
+  '/admin/catalog/items/{id}/genres': put('جایگزینی ژانرهای اثر', { ids: relationList }, ['ids']),
+  '/admin/catalog/items/{id}/categories': put('جایگزینی دسته‌بندی‌های اثر', { ids: relationList }, ['ids']),
+  '/admin/catalog/items/{id}/credits': put('جایگزینی عوامل اثر به ترتیب ارسالی',
+    { credits: { type: 'array', maxItems: 200, items: credit } }, ['credits']),
+  '/admin/catalog/items/{id}/trailer': put('ثبت مرجع تریلر فیلم یا سریال؛ null مرجع را برمی‌دارد',
+    { mediaKey: { ...storageKey, nullable: true } }, ['mediaKey']),
+  '/admin/catalog/items/{id}/relationships': {
+    get: { summary: 'خواندن روابط و مرجع تریلر اثر در پنل', parameters: [pathId()], security: adminSecurity,
+      responses: { ...errors, '200': jsonResponse('روابط اثر', { type: 'object', properties: {
+        genres: { type: 'array', items: { type: 'object', properties: { genre: classification } } },
+        categories: { type: 'array', items: { type: 'object', properties: { category: classification } } },
+        credits: { type: 'array', items: { type: 'object', properties: { person, role: credit.properties.role,
+          display_order: sequence } } },
+        trailer: { type: 'object', nullable: true, properties: { media_key: storageKey } },
+      } }) } },
+  },
+};
+
+
+const query = (name: string, schema: object, required = false) => ({ name, in: 'query', required, schema });
+const filters = [
+  query('genre', id), query('category', id), query('country', nameInput),
+  query('year', { type: 'integer', minimum: 1, maximum: 9999 }), query('ageRating', nameInput), query('language', nameInput),
+  query('offset', { type: 'integer', minimum: 0, maximum: 100000, default: 0 }),
+  query('limit', { type: 'integer', minimum: 1, maximum: 100, default: 20 }),
+];
+const discoveryResponse = jsonResponse('نتایج به ترتیب نام و شناسه', { type: 'object', required: ['items', 'people'], properties: {
+  items: { type: 'array', items: publicItemSchema }, people: { type: 'array', items: personSummary },
+} });
+export const discoveryPaths = {
+  '/catalog/items': { get: { summary: 'فهرست آثار منتشرشده با فیلترهای کاتالوگ',
+    parameters: [query('type', itemSchema.properties.kind), ...filters], responses: { ...errors, '200': discoveryResponse } } },
+  '/catalog/search': { get: { summary: 'جست‌وجوی عنوان فیلم و سریال و نام اشخاص',
+    description: 'فیلترهای محتوا نتایج را به آثار محدود می‌کنند. محدودیت و شروع صفحه برای هر گروه نتایج مستقل‌اند.',
+    parameters: [query('q', { type: 'string', minLength: 1, maxLength: 160 }, true),
+      query('type', { type: 'string', enum: ['movie', 'series'] }), ...filters],
+    responses: { ...errors, '200': discoveryResponse } } },
+  '/catalog/people/{id}': { get: { summary: 'پروفایل شخص و آثار قابل نمایش', parameters: [pathId()],
+    responses: { ...errors, '200': jsonResponse('پروفایل', { type: 'object', properties: {
+      ...personSummary.properties, works: { type: 'array', items: publicItemSchema },
+    } }) } } },
+};

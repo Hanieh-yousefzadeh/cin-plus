@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { creditInput, draft, opaqueFileKey, slug } from '../dist/catalog/input.js';
+import { discoveryQuery } from '../dist/catalog/discovery.js';
+import { openApiDocument } from '../dist/openapi.js';
+
+test('catalog drafts normalize metadata and require access only for playable content', () => {
+  const input = { title: ' فیلم ', slug: ' فیلم-یک ', access: 'free', country: [' IR ', 'ir'], language: [' FA '], year: 2026 };
+  assert.deepEqual(draft(input, 'movie').data, {
+    title: 'فیلم', countries: ['ir'], languages: ['fa'], release_year: 2026, age_rating: undefined, image_key: undefined,
+  });
+  assert.equal(draft(input, 'movie').slug, 'فیلم-یک');
+  assert.throws(() => draft(input, 'series'), { status: 400 });
+  assert.throws(() => draft({ ...input, year: 10000 }, 'movie'), { status: 400 });
+  assert.throws(() => slug('../other'), { status: 400 });
+});
+
+test('catalog drafts declare admin-only operations and complete movie creation input', () => {
+  const paths = openApiDocument.paths;
+  for (const route of ['movies', 'series']) {
+    assert.deepEqual(paths['/admin/catalog/' + route].post.security, [{ adminBearer: [] }]);
+  }
+  assert.deepEqual(paths['/admin/catalog/movies'].post.requestBody.content['application/json'].schema.required,
+    ['title', 'slug', 'access']);
+  const patch = paths['/admin/catalog/items/{id}'].patch.requestBody.content['application/json'].schema;
+  assert.equal(patch.required, undefined);
+  assert.equal(patch.minProperties, 1);
+});
+
+test('episode drafts require their own valid access setting and number', () => {
+  const body = { title: 'Episode', slug: 'episode', episodeNumber: 1, access: 'subscription' };
+  assert.equal(draft(body, 'episode').access, 'subscription');
+  assert.throws(() => draft({ ...body, episodeNumber: -1 }, 'episode'), { status: 400 });
+  assert.throws(() => draft({ ...body, access: undefined }, 'episode'), { status: 400 });
+  assert.deepEqual(openApiDocument.paths['/admin/catalog/seasons/{id}/episodes'].post.security, [{ adminBearer: [] }]);
+});
+
+test('OpenAPI documents guarded publication and public historical redirects', () => {
+  const paths = openApiDocument.paths;
+  assert.ok(paths['/admin/catalog/items/{id}/publish'].post.responses[409]);
+  const redirect = paths['/catalog/series/{item}/seasons/{season}/episodes/{episode}'].get.responses[301];
+  assert.deepEqual(redirect.headers['Cache-Control'].schema.enum, ['no-store']);
+});
+
+test('media metadata accepts only opaque file references and role assignments are unique', () => {
+  assert.equal(opaqueFileKey('images/person.png'), 'images/person.png');
+  for (const invalid of ['https://example.test/file', '../secret', '/tmp/file']) {
+    assert.throws(() => opaqueFileKey(invalid), { status: 400 });
+  }
+  const personId = '00000000-0000-0000-0000-000000000001';
+  assert.throws(() => creditInput({ credits: [{ personId, role: 'writer' }] }), { status: 400 });
+  assert.throws(() => creditInput({ credits: Array(2).fill({ personId, role: 'actor' }) }), { status: 400 });
+});
+
+test('all six approved filters are documented and validated without widening public search', () => {
+  const { get } = openApiDocument.paths['/catalog/search'];
+  const parameters = get.parameters.map(parameter => parameter.name);
+  for (const field of ['type', 'genre', 'country', 'year', 'ageRating', 'language']) assert.ok(parameters.includes(field));
+  assert.deepEqual(get.parameters.find(parameter => parameter.name === 'type').schema.enum, ['movie', 'series']);
+  const listing = openApiDocument.paths['/catalog/items'].get.parameters;
+  assert.deepEqual(listing.find(parameter => parameter.name === 'type').schema.enum, ['movie', 'series', 'episode']);
+  assert.equal(discoveryQuery({ country: 'IR', language: 'FA', year: '2024' }, false).year, 2024);
+  assert.throws(() => discoveryQuery({ year: '2024.5' }, false), { status: 400 });
+  assert.throws(() => discoveryQuery({ q: 'Episode' }, false), { status: 400 });
+  assert.throws(() => discoveryQuery({ type: ['series', 'movie'] }, false), { status: 400 });
+});
