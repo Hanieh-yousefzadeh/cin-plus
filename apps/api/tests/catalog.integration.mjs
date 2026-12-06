@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { getDatabase, disconnectDatabase } from '../dist/database.js';
+import { startServer } from '../dist/server.js';
+
+function isolatedUrl() {
+  const value = process.env.TEST_DATABASE_URL;
+  const url = URL.parse(value ?? '');
+  assert.ok(url && ['postgres:', 'postgresql:'].includes(url.protocol) && url.hostname === '127.0.0.1'
+    && url.port === '55433' && url.username === 'cin_plus_test' && url.pathname === '/cin_plus_test'
+    && !url.search && !url.hash, 'Requires the isolated Compose test database');
+  return value;
+}
+
+test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
+  const url = isolatedUrl();
+  const db = getDatabase(url);
+  const [target] = await db.$queryRaw`SELECT current_database() AS db, current_user AS role`;
+  assert.deepEqual(target, { db: 'cin_plus_test', role: 'cin_plus_test' });
+  const ids = [];
+  const seasons = [];
+  const adminId = randomUUID();
+  const sessionId = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  let shutdown;
+  t.after(async () => {
+    try {
+      await db.urlRecord.deleteMany({ where: { OR: [{ catalog_item_id: { in: ids } }, { season_id: { in: seasons } }] } });
+      await db.playableItem.deleteMany({ where: { catalog_item_id: { in: ids } } });
+      await db.season.deleteMany({ where: { id: { in: seasons } } });
+      await db.seriesDetail.deleteMany({ where: { catalog_item_id: { in: ids } } });
+      await db.catalogItem.deleteMany({ where: { id: { in: ids } } });
+      await db.authSession.deleteMany({ where: { admin_id: adminId } });
+      await db.adminAccount.deleteMany({ where: { id: adminId } });
+    } finally {
+      if (shutdown) await shutdown();
+      else await disconnectDatabase();
+    }
+  });
+  await db.adminAccount.create({ data: { id: adminId, username_key: 'catalog-fixture', password_hash: 'fixture' } });
+  await db.authSession.create({ data: {
+    id: sessionId, admin_id: adminId, domain: 'admin', token_digest: createHash('sha256').update(token).digest(),
+    created_at: new Date(), expires_at: new Date(Date.now() + 300_000),
+  } });
+  const api = await startServer('127.0.0.1', 0, url);
+  shutdown = api.shutdown;
+  const base = `http://127.0.0.1:${api.server.address().port}`;
+  async function call(path, method = 'GET', body, bearer = token) {
+    const response = await fetch(base + path, { method, redirect: 'manual', signal: AbortSignal.timeout(6000),
+      headers: { ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+    return { status: response.status, headers: response.headers,
+      data: response.headers.get('content-type')?.includes('application/json') ? await response.json() : null };
+  }
+  const admin = '/admin/catalog';
+  const movieSlug = 'movie-' + adminId;
+  const seriesSlug = 'series-' + adminId;
+  let movie;
+  let series;
+
+  await t.test('only an admin can manage unpublished drafts and concurrent slug writes are atomic', async () => {
+    assert.equal((await call(admin + '/movies', 'GET', undefined, null)).status, 401);
+    const userId = randomUUID();
+    const userToken = randomBytes(32).toString('base64url');
+    await db.userAccount.create({ data: {
+      id: userId, username_key: 'catalog-user-' + userId, registered_email_key: userId + '@example.test',
+      mobile_key: '+98910' + String(parseInt(userId.slice(0, 7), 16) % 10_000_000).padStart(7, '0'),
+      mobile_verified_at: new Date(), password_hash: 'fixture', status: 'active',
+    } });
+    try {
+      await db.authSession.create({ data: {
+        id: randomUUID(), user_id: userId, domain: 'user', token_digest: createHash('sha256').update(userToken).digest(),
+        created_at: new Date(), expires_at: new Date(Date.now() + 300_000),
+      } });
+      assert.equal((await call(admin + '/series', 'POST', { title: 'Test', slug: seriesSlug }, userToken)).status, 401);
+    } finally {
+      await db.authSession.deleteMany({ where: { user_id: userId } });
+      await db.userAccount.delete({ where: { id: userId } });
+    }
+    const results = await Promise.all(['Draft A', 'Draft B'].map(title =>
+      call(admin + '/movies', 'POST', { title, slug: movieSlug, access: 'free' })));
+    for (const result of results) if (result.status === 201) ids.push(result.data.id);
+    assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
+    movie = results.find(result => result.status === 201).data;
+    assert.equal(movie.published_at, null);
+    assert.equal(movie.playable.access_level, 'free');
+    assert.equal(await db.catalogItem.count({ where: { title: { in: ['Draft A', 'Draft B'] } } }), 1);
+    const created = await call(admin + '/series', 'POST', { title: 'Test Series', slug: seriesSlug });
+    assert.equal(created.status, 201);
+    series = created.data;
+    ids.push(series.id);
+    assert.equal(series.playable, null);
+    const updated = await call(admin + '/items/' + movie.id, 'PATCH', { access: 'subscription', ageRating: ' PG ', country: ['IR'] });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.playable.access_level, 'subscription');
+    assert.equal(updated.data.age_rating, 'pg');
+    assert.deepEqual(updated.data.countries, ['ir']);
+    assert.equal((await call(admin + '/items/' + series.id, 'PATCH', { access: 'free' })).status, 400);
+  });
+
+  await t.test('PostgreSQL rejects wrong subtypes, missing episode parents and invalid URL owners', async () => {
+    await assert.rejects(db.seriesDetail.create({ data: { catalog_item_id: movie.id, kind: 'series' } }), { code: 'P2003' });
+    await assert.rejects(db.$executeRaw`INSERT INTO "PlayableItem" (catalog_item_id, kind, access_level)
+      VALUES (${series.id}::uuid, 'episode', 'free')`, /PlayableItem_shape_check/);
+    await assert.rejects(db.$executeRaw`INSERT INTO "UrlRecord" (id, scope_key, slug_key, is_current)
+      VALUES (${randomUUID()}::uuid, 'bad', 'bad', true)`, /UrlRecord_owner_check/);
+  });
+});

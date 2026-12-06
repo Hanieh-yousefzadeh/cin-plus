@@ -143,3 +143,72 @@ model EmailVerificationToken {
   @@index([account_id, created_at])
   @@index([expires_at])
 }
+
+model CatalogItem {
+  id           String        @id @db.Uuid
+  kind         String
+  title        String
+  release_year Int?
+  age_rating   String?
+  countries    String[]      @default([])
+  languages    String[]      @default([])
+  image_key    String?
+  published_at DateTime?     @db.Timestamptz(6)
+  deleted_at   DateTime?     @db.Timestamptz(6)
+  series       SeriesDetail?
+  playable     PlayableItem?
+  urls         UrlRecord[]
+
+  @@unique([id, kind])
+}
+
+model SeriesDetail {
+  catalog_item_id String      @id @db.Uuid
+  kind            String
+  item            CatalogItem @relation(fields: [catalog_item_id, kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
+  seasons         Season[]
+
+  @@unique([catalog_item_id, kind])
+}
+
+model Season {
+  id            String         @id @db.Uuid
+  series_id     String         @db.Uuid
+  season_number Int
+  published_at  DateTime?      @db.Timestamptz(6)
+  deleted_at    DateTime?      @db.Timestamptz(6)
+  series        SeriesDetail   @relation(fields: [series_id], references: [catalog_item_id], onDelete: Restrict, onUpdate: NoAction)
+  episodes      PlayableItem[]
+  urls          UrlRecord[]
+
+  @@unique([series_id, season_number])
+}
+
+model PlayableItem {
+  catalog_item_id    String      @id @db.Uuid
+  kind               String
+  season_id          String?     @db.Uuid
+  episode_number     Int?
+  access_level       String
+  republish_required Boolean     @default(false)
+  item               CatalogItem @relation(fields: [catalog_item_id, kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
+  season             Season?     @relation(fields: [season_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([catalog_item_id, kind])
+  @@unique([season_id, episode_number])
+}
+
+model UrlRecord {
+  id              String       @id @db.Uuid
+  catalog_item_id String?      @db.Uuid
+  season_id       String?      @db.Uuid
+  scope_key       String
+  slug_key        String
+  is_current      Boolean
+  item            CatalogItem? @relation(fields: [catalog_item_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  season          Season?      @relation(fields: [season_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([scope_key, slug_key])
+  @@index([catalog_item_id])
+  @@index([season_id])
+}
