@@ -15,6 +15,7 @@ type UserRow = {
   registered_email_key: string;
   password_hash: string;
   eligible: boolean;
+  status: string;
   lock_deadline: string | null;
 };
 type LockedUser = UserRow & { locked: boolean; checked_at: string; now: Date };
@@ -33,7 +34,7 @@ export function withUserLock<T>(
 ) {
   return db.$transaction(async tx => {
     const [current] = await tx.$queryRaw<UserRow[]>`
-      SELECT id, username_key, mobile_key, mobile_verified_at, registered_email_key, password_hash,
+      SELECT id, username_key, mobile_key, mobile_verified_at, registered_email_key, password_hash, status,
         status = 'active' AND blocked_at IS NULL AND deleted_at IS NULL AS eligible,
         login_locked_until::text AS lock_deadline
       FROM "UserAccount" WHERE id = ${id}::uuid FOR UPDATE

@@ -12,7 +12,7 @@ async function database() {
   return getDatabase();
 }
 
-const requireAdminSession: RequestHandler = async (request, response, next) => {
+export const requireAdminSession: RequestHandler = async (request, response, next) => {
   const token = bearerToken(request.get('authorization'));
   if (!token) {
     response.status(401).json(unauthorized);

@@ -1,3 +1,4 @@
+import { adminUsersPaths } from './admin-users/openapi.js';
 import { registrationPaths } from './registration/openapi.js';
 import { userAuthPaths } from './user-auth/openapi.js';
 import { userProfilePaths } from './user-profile/openapi.js';
@@ -27,6 +28,7 @@ export const openApiDocument = {
     },
   },
   paths: {
+    ...adminUsersPaths,
     ...registrationPaths,
     ...userAuthPaths,
     ...userProfilePaths,

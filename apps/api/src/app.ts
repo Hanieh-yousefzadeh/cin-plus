@@ -1,6 +1,7 @@
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
+import { adminUsersRouter } from './admin-users/routes.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
 import { createRecoveryRouter } from './password-recovery/routes.js';
@@ -38,6 +39,7 @@ export function createApp(
   );
 
   app.use('/admin/auth', adminAuthRouter);
+  app.use('/admin/users', adminUsersRouter);
   app.use('/auth', createUserAuthRouter(registrationDelivery, emailChangeDelivery));
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));
