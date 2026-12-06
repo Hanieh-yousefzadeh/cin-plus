@@ -5,6 +5,7 @@ import { createSessionToken, tokenDigest } from '../session-token.js';
 import type { AdminAuthConfig } from './config.js';
 
 type Database = ReturnType<typeof getDatabase>;
+export type AdminSession = { id: string; admin_id: string };
 type LockedAdmin = { username_key: string; password_hash: string; lock_deadline: string | null };
 
 export async function loginAdmin(db: Database, config: AdminAuthConfig, identifier: string, password: string) {
@@ -90,7 +91,7 @@ export async function loginAdmin(db: Database, config: AdminAuthConfig, identifi
 }
 
 export async function findAdminSession(db: Database, token: string) {
-  const [session] = await db.$queryRaw<{ id: string; admin_id: string }[]>`
+  const [session] = await db.$queryRaw<AdminSession[]>`
     SELECT id, admin_id FROM "AuthSession" WHERE token_digest = ${tokenDigest(token)}
       AND domain = 'admin' AND admin_id IS NOT NULL AND user_id IS NULL
       AND revoked_at IS NULL AND expires_at > clock_timestamp()
@@ -98,7 +99,7 @@ export async function findAdminSession(db: Database, token: string) {
   return session;
 }
 
-export async function revokeAdminSession(db: Database, session: { id: string; admin_id: string }): Promise<boolean> {
+export async function revokeAdminSession(db: Database, session: AdminSession): Promise<boolean> {
   return (await db.$executeRaw`
     UPDATE "AuthSession" SET revoked_at = clock_timestamp()
     WHERE id = ${session.id}::uuid AND admin_id = ${session.admin_id}::uuid AND domain = 'admin'
