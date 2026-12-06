@@ -76,6 +76,32 @@ export const userAuthPaths = {
       },
     },
   },
+  '/auth/password/change': {
+    post: {
+      summary: 'تغییر رمز حساب کاربر عادی با رمز فعلی',
+      security: [{ userBearer: [] }],
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['currentPassword', 'newPassword'],
+              properties: {
+                currentPassword: { type: 'string', format: 'password', minLength: 1, description: 'حداکثر ۱۰۲۴ بایت.' },
+                newPassword: { type: 'string', format: 'password', minLength: 1, description: 'حداکثر ۱۰۲۴ بایت.' },
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        '204': { description: 'رمز تغییر کرد و همهٔ نشست‌های حساب باطل شدند. ورود مجدد لازم است.', headers: noStore },
+        '400': authError, '401': authError, '413': authError, '415': authError, '500': authError, '503': authError,
+      },
+    },
+  },
   '/auth/password-recovery': {
     post: {
       summary: 'درخواست بازیابی رمز حساب عادی از طریق ایمیل ثبت‌شده',

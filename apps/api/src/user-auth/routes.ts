@@ -2,8 +2,9 @@ import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
 import { readAuthConfig } from '../auth-config.js';
 import { bearerToken } from '../session-token.js';
 import type { RegistrationDelivery } from '../registration/sms.js';
-import { userIdentity, userLoginInput } from './input.js';
+import { passwordChangeInput, userIdentity, userLoginInput } from './input.js';
 import { reserveLoginOtp, verifyLoginOtp } from './otp.js';
+import { changeUserPassword } from './password-change.js';
 import { findUserSession, loginUser, revokeUserSession } from './service.js';
 
 const unauthorized = { error: 'Authentication failed.' };
@@ -98,6 +99,19 @@ export function createUserAuthRouter(delivery?: RegistrationDelivery) {
       return;
     }
     response.json(session);
+  });
+
+  router.post('/password/change', noStore, requireUserSession, json, async (request, response) => {
+    const input = passwordChangeInput(request.body);
+    if (!input || Object.keys(request.query).length) {
+      response.status(400).json(invalid);
+      return;
+    }
+    if (!await changeUserPassword(await database(), response.locals.userSession, input)) {
+      response.status(401).json(unauthorized);
+      return;
+    }
+    response.status(204).end();
   });
 
   router.post('/logout', noStore, requireUserSession, async (_request, response) => {
