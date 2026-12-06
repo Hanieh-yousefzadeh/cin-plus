@@ -2,6 +2,14 @@ import type { AdminSession } from '../admin-auth/service.js';
 import { withUserLock, type Database } from '../user-auth/service.js';
 
 export function setUserBlocked(db: Database, adminSession: AdminSession, userId: string, blocked: boolean) {
+  return changeUserStatus(db, adminSession, userId, blocked ? 'blocked' : 'active');
+}
+
+export function deleteUserAccount(db: Database, adminSession: AdminSession, userId: string) {
+  return changeUserStatus(db, adminSession, userId, 'deleted');
+}
+
+function changeUserStatus(db: Database, adminSession: AdminSession, userId: string, status: 'active' | 'blocked' | 'deleted') {
   return withUserLock(db, userId, async (tx, current) => {
     // Check again after waiting for the same account lock used by user session issuance.
     const [activeAdminSession] = await tx.$queryRaw<{ now: Date }[]>`
@@ -18,14 +26,14 @@ export function setUserBlocked(db: Database, adminSession: AdminSession, userId:
     if (current.status === 'deleted') return 'conflict';
 
     const { now } = activeAdminSession;
-    const status = blocked ? 'blocked' : 'active';
     if (current.status !== status) {
       await tx.userAccount.update({
         where: { id: userId },
-        data: { status, blocked_at: blocked ? now : null },
+        data: status === 'deleted' ? { status, deleted_at: now }
+          : { status, blocked_at: status === 'blocked' ? now : null },
       });
     }
-    if (blocked) {
+    if (status !== 'active') {
       await tx.authSession.updateMany({
         where: { user_id: userId, domain: 'user', revoked_at: null, expires_at: { gt: now } },
         data: { revoked_at: now },
