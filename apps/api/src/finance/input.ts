@@ -52,3 +52,8 @@ export function orderQuery(value: unknown) {
     paidUndelivered: option(input.paidUndelivered, ['true', 'false'] as const), from, to,
   };
 }
+
+export function actionInput(value: unknown, required: 'receiptId' | 'outcome') {
+  const { reason, ticketId, ...target } = fields(value, [required, 'reason', 'ticketId']);
+  return { target, reason: reason === undefined ? undefined : text(reason, 1000), ticketId: optionalId(ticketId) };
+}

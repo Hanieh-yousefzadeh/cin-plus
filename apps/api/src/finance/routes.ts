@@ -1,11 +1,14 @@
+import { resolveConflict } from './actions.js';
+import { FinancialConflictResolution } from '../generated/prisma/enums.js';
+import { subscriptionIdempotencyKey } from '../subscription-orders/input.js';
 import express from 'express';
-import { fields, uuid } from '../catalog/input.js';
+import { fields, invalid, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
 import { catalogWrite } from '../catalog/service.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
-import { noStore, rejectBody } from '../interactions/routes.js';
-import { option, optionalId, orderQuery, page, pageKeys } from './input.js';
-import { listConflicts, listOrders, orderActivity, orderExists, readConflict, readOrder } from './queries.js';
+import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
+import { actionInput, option, optionalId, orderQuery, page, pageKeys } from './input.js';
+import { listConflicts, listOrders, orderActions, orderActivity, readConflict, readOrder } from './queries.js';
 
 export const financeRouter = express.Router();
 financeRouter.use(noStore, requireAdminSession);
@@ -28,9 +31,8 @@ for (const kind of ['attempts', 'receipts', 'periods'] as const) {
 }
 financeRouter.get('/orders/:id/actions', endpoint(async (db, req, res) => {
   rejectBody(req);
-  page(fields(req.query, pageKeys));
-  await catalogWrite(db, res.locals.adminSession, tx => orderExists(tx, uuid(req.params.id)));
-  res.json({ items: [], nextCursor: null });
+  const paging = page(fields(req.query, pageKeys));
+  res.json(await catalogWrite(db, res.locals.adminSession, tx => orderActions(tx, uuid(req.params.id), paging)));
 }));
 financeRouter.get('/receipt-conflicts', endpoint(async (db, req, res) => {
   rejectBody(req);
@@ -44,3 +46,17 @@ financeRouter.get('/receipt-conflicts/:id', endpoint(async (db, req, res) => {
   fields(req.query, []);
   res.json(await catalogWrite(db, res.locals.adminSession, tx => readConflict(tx, uuid(req.params.id))));
 }));
+
+
+const json = express.json({ limit: '8kb', inflate: false });
+financeRouter.post('/receipt-conflicts/:id/resolutions', json, endpoint(async (db, req, res) => {
+  fields(req.query, []);
+  const { target, reason, ticketId } = actionInput(req.body, 'outcome');
+  const outcome = option(target.outcome, Object.values(FinancialConflictResolution));
+  if (!outcome) invalid();
+  const response = await resolveConflict(db, res.locals.adminSession, uuid(req.params.id), outcome, {
+    reason, ticketId, key: subscriptionIdempotencyKey(req.get('Idempotency-Key')),
+  });
+  res.status(response.status).json(response.body);
+}));
+financeRouter.use(handleBodyError);

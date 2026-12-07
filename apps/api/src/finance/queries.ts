@@ -22,7 +22,7 @@ const receiptSelect = {
 
 const conflictSelect = {
   id: true, existing_receipt_id: true, observed_order_id: true, observed_attempt_id: true, observed_amount: true,
-  observed_unit: true, observed_paid_at: true, first_verified_at: true, resolved_at: true,
+  observed_unit: true, observed_paid_at: true, first_verified_at: true, resolved_at: true, resolution: true,
   existingReceipt: { select: { order_id: true, receipt_ref: true, provider: true, merchant_scope: true } },
 } as const;
 
@@ -89,6 +89,17 @@ export async function orderExists(tx: Transaction, id: string) {
   if (!await tx.subscriptionOrder.findUnique({ where: { id }, select: { id: true } })) missing();
 }
 
+export async function orderActions(tx: Transaction, id: string, paging: ReturnType<typeof page>) {
+  await orderExists(tx, id);
+  const rows = await tx.financialAdminAction.findMany({
+    where: { OR: [{ order_id: id }, { conflict: { existingReceipt: { order_id: id } } }] },
+    select: { id: true, admin_id: true, operation: true, target_id: true, order_id: true, conflict_id: true,
+      period_id: true, ticket_id: true, reason: true, created_at: true, result: true, http_status: true },
+    orderBy: [...descending], ...paging,
+  });
+  return pageResult(rows, paging.take, row => row);
+}
+
 const pageSize = 51;
 export async function orderActivity(
   tx: Transaction, orderId: string, kind: 'attempts' | 'receipts' | 'periods', paging: ReturnType<typeof page>,
@@ -117,10 +128,10 @@ export async function readOrder(tx: Transaction, id: string) {
   const row = await tx.subscriptionOrder.findUnique({ where: { id }, select: orderSelect });
   if (!row) missing();
   const paging = { take: pageSize };
-  const [attempts, receipts, periods, conflicts] = await Promise.all([
+  const [attempts, receipts, periods, conflicts, actions] = await Promise.all([
     orderActivity(tx, id, 'attempts', paging), orderActivity(tx, id, 'receipts', paging),
-    orderActivity(tx, id, 'periods', paging), listConflicts(tx, paging, true, id),
+    orderActivity(tx, id, 'periods', paging), listConflicts(tx, paging, true, id), orderActions(tx, id, paging),
   ]);
   return { ...orderView(row, await tx.paymentReceipt.count({ where: { order_id: id } })), attempts, receipts, periods, conflicts, refunds: { items: [], nextCursor: null },
-    actions: { items: [], nextCursor: null } };
+    actions };
 }

@@ -30,6 +30,11 @@ async function fixture(t) {
       const orderIds = { in: orders.map(({ id }) => id) };
       await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
       await db.idempotencyRecord.deleteMany({ where: { scope_key: userIds } });
+      await db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        await tx.financialAdminAction.deleteMany({ where: { order_id: orderIds } });
+      });
+      await db.supportConversation.deleteMany({ where: { owner_user_id: userIds } });
       await db.mockPaymentSession.deleteMany({ where: { order_id: orderIds } });
       await db.paymentReceiptConflict.deleteMany({ where: { OR: [
         { observed_order_id: orderIds }, { existingReceipt: { order_id: orderIds } },
@@ -1175,4 +1180,56 @@ test('financial queries are private and paginate filtered orders with exact fina
   const conflicts = await read('/receipt-conflicts?open=true&orderId=' + orders[1].id);
   assert.equal(conflicts.body.items.length, 1);
   assert.equal((await read('/receipt-conflicts/' + conflicts.body.items[0].id)).body.evidence_digest, undefined);
+});
+
+async function financeConflict(f, user, planId) {
+  const original = await purchaseOrder(f, user, planId);
+  const observed = await purchaseOrder(f, user, planId);
+  const first = await dispatched(f, user, original);
+  const second = await dispatched(f, user, observed);
+  const proof = verifiedProof(first, { amount: maxPrice - 1n });
+  await verifyEvidence(f, user, first, proof);
+  await verifyEvidence(f, user, second, verifiedProof(second, { receiptReference: proof.receiptReference }));
+  return f.db.paymentReceiptConflict.findFirstOrThrow({ where: { observed_order_id: observed.id } });
+}
+
+test('financial conflict decisions are typed, append-only, idempotent and allow external follow-up', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const other = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const call = await f.start();
+  const ticketId = randomUUID();
+  const externalTicket = randomUUID();
+  await f.db.supportConversation.createMany({ data: [
+    { id: ticketId, owner_user_id: user.user_id }, { id: externalTicket, owner_user_id: other.user_id },
+  ] });
+  for (const outcome of ['duplicate_evidence', 'belongs_to_another_order', 'financial_mismatch']) {
+    const conflict = await financeConflict(f, user, planId);
+    const path = finance + '/receipt-conflicts/' + conflict.id + '/resolutions';
+    const request = (body, key = randomUUID(), token = admin.token) => call(path, token, body, key);
+    assert.equal((await request({ outcome }, randomUUID(), user.token)).status, 401);
+    assert.equal((await request({ outcome: 'close' })).status, 400);
+    assert.equal((await request({ outcome, ticketId: externalTicket })).status, 409);
+    const key = randomUUID();
+    const follow = await request({ outcome: 'external_follow_up_required' }, key);
+    assert.equal(follow.status, 200);
+    assert.equal(follow.body.resolved, false);
+    assert.deepEqual((await request({ outcome: 'external_follow_up_required' }, key)).body, follow.body);
+    assert.equal((await request({ outcome }, key)).status, 409);
+    assert.equal((await request({ outcome: 'external_follow_up_required' })).status, 409);
+    const resolved = await request({ outcome, reason: 'Reviewed externally', ticketId });
+    assert.equal(resolved.status, 200);
+    assert.equal(resolved.body.resolved, true);
+    assert.equal((await request({ outcome: 'external_follow_up_required' })).status, 409);
+    const history = await call(finance + '/orders/' + conflict.observed_order_id + '/actions', admin.token, undefined, undefined, 'GET');
+    assert.equal(history.body.items.length, 5);
+    const saved = history.body.items.find(item => item.id === resolved.body.actionId);
+    assert.equal(saved.ticket_id, ticketId);
+    assert.equal(saved.reason, 'Reviewed externally');
+    assert.equal(await f.db.paymentReceipt.count({ where: { order_id: conflict.observed_order_id } }), 0);
+    await assert.rejects(f.db.$executeRaw`DELETE FROM "FinancialAdminAction" WHERE id = ${saved.id}::uuid`);
+    await assert.rejects(f.db.$executeRaw`UPDATE "FinancialAdminAction" SET reason = 'changed' WHERE id = ${saved.id}::uuid`);
+  }
 });

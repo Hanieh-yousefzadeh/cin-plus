@@ -1,5 +1,5 @@
-import { adminSecurity, errors, jsonResponse, pathId } from '../catalog/openapi.js';
-import { PaymentReceiptDeliveryState, PaymentReceiptHoldReason, SubscriptionOrderStatus } from '../generated/prisma/enums.js';
+import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
+import { FinancialConflictResolution, PaymentReceiptDeliveryState, PaymentReceiptHoldReason, SubscriptionOrderStatus } from '../generated/prisma/enums.js';
 
 export const id = { type: 'string', format: 'uuid' };
 export const date = { type: 'string', format: 'date-time' };
@@ -24,7 +24,7 @@ const receipt = object({ id, order_id: id, attempt_id: id, provider: string, mer
 const period = object({ id, starts_at: nullable(date), ends_at: nullable(date), first_started_at: nullable(date),
   admin_approved_at: nullable(date), funding_receipt_id: id, funding_attempt_id: id });
 const conflict = object({ id, existing_receipt_id: id, observed_order_id: id, observed_attempt_id: id, observed_amount: amount,
-  observed_unit: string, observed_paid_at: nullable(date), first_verified_at: date, resolved_at: nullable(date),
+  observed_unit: string, observed_paid_at: nullable(date), first_verified_at: date, resolved_at: nullable(date), resolution: nullable({ type: 'string', enum: Object.values(FinancialConflictResolution) }),
   existingReceipt: object({ order_id: id, receipt_ref: string, provider: string, merchant_scope: string }) });
 const query = (name: string, schema: object) => ({ name, in: 'query', schema });
 const choices = (values: string[]) => ({ type: 'string', enum: values });
@@ -32,6 +32,20 @@ const boolQuery = choices(['true', 'false']);
 const pageParams = [query('limit', { type: 'integer', minimum: 1, maximum: 100, default: 25 }), query('cursor', id)];
 function get(summary: string, schema: object, parameters: object[]) {
   return { get: { summary, security: adminSecurity, parameters, responses: { ...errors, '200': jsonResponse(summary, schema) } } };
+}
+
+const action = object({
+  id, admin_id: id, operation: string, order_id: id, target_id: id, conflict_id: nullable(id), period_id: nullable(id),
+  ticket_id: nullable(id), reason: nullable(string), created_at: date, result: { type: 'object' }, http_status: { type: 'integer' },
+});
+export function mutation(summary: string, properties: object, required: string[], response: object) {
+  return { post: { summary, security: adminSecurity,
+    parameters: [pathId(), { name: 'Idempotency-Key', in: 'header', required: true, schema: id }],
+    requestBody: jsonBody({ ...properties, reason: { type: 'string', maxLength: 1000 }, ticketId: id }, required),
+    responses: { ...errors, '200': jsonResponse(summary, response),
+      '409': jsonResponse('Financial action rejected or idempotency conflict', { type: 'object',
+        properties: { actionId: id, error: string }, required: ['error'] }) },
+  } };
 }
 
 export const financePaths = {
@@ -44,11 +58,13 @@ export const financePaths = {
   ]),
   '/admin/finance/orders/{id}': get('Inspect financial order', object({ ...view.properties, attempts: paged(attempt),
     receipts: paged(receipt), periods: paged(period), conflicts: paged(conflict), refunds: paged({ type: 'object' }),
-    actions: paged({ type: 'object' }) }), [pathId()]),
+    actions: paged(action) }), [pathId()]),
   '/admin/finance/orders/{id}/attempts': get('List order attempts', paged(attempt), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/receipts': get('List order receipts', paged(receipt), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/periods': get('List order periods', paged(period), [pathId(), ...pageParams]),
-  '/admin/finance/orders/{id}/actions': get('List financial order actions', paged({ type: 'object' }), [pathId(), ...pageParams]),
+  '/admin/finance/orders/{id}/actions': get('List financial order actions', paged(action), [pathId(), ...pageParams]),
   '/admin/finance/receipt-conflicts': get('List receipt conflicts', paged(conflict), [...pageParams, query('open', boolQuery), query('orderId', id)]),
+  '/admin/finance/receipt-conflicts/{id}/resolutions': mutation('Record conflict resolution',
+    { outcome: choices(Object.values(FinancialConflictResolution)) }, ['outcome'], object({ outcome: string, resolved: bool, actionId: id })),
   '/admin/finance/receipt-conflicts/{id}': get('Inspect receipt conflict', conflict, [pathId()]),
 };
