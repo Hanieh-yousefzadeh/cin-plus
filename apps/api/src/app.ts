@@ -4,6 +4,7 @@ import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
 import { adminUsersRouter } from './admin-users/routes.js';
+import { adminSubscriptionPlanRouter } from './subscription-plans/routes.js';
 import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
 import { publicCatalogRouter } from './catalog/public.js';
 import { createAdminCatalogRouter } from './catalog/routes.js';
@@ -52,6 +53,7 @@ export function createApp(
 
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
+  app.use('/admin/subscription-plans', adminSubscriptionPlanRouter);
   app.use('/admin/comments', adminCommentRouter);
   app.use('/admin/content-requests', adminContentRequestRouter);
   app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));

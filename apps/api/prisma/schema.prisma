@@ -675,3 +675,19 @@ enum SupportDeliveryStatus {
   SENT
   FAILED
 }
+
+enum SubscriptionPlanTerm {
+  one_month
+  three_months
+  one_year
+}
+
+model SubscriptionPlan {
+  id          String               @id @db.Uuid
+  name        String
+  term        SubscriptionPlanTerm
+  price_toman BigInt
+  is_active   Boolean
+
+  @@index([is_active])
+}
