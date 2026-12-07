@@ -4,6 +4,7 @@ import { interactionPaths } from './interactions/openapi.js';
 import { adminUsersPaths } from './admin-users/openapi.js';
 import { subscriptionPlanPaths } from './subscription-plans/openapi.js';
 import { subscriptionOrderPaths } from './subscription-orders/openapi.js';
+import { subscriptionPaymentPaths } from './subscription-payments/openapi.js';
 import { catalogPaths, discoveryPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.js';
 import { contentRequestPaths } from './content-requests/openapi.js';
 import { mediaPaths } from './media/openapi.js';
@@ -39,6 +40,7 @@ export const openApiDocument = {
     ...adminUsersPaths,
     ...subscriptionPlanPaths,
     ...subscriptionOrderPaths,
+    ...subscriptionPaymentPaths,
     ...catalogPaths,
     ...lifecyclePaths,
     ...metadataPaths,

@@ -1,0 +1,212 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { CatalogError } from '../catalog/input.js';
+import type { PaymentAttempt, PaymentReceipt, PaymentReceiptHoldReason, SubscriptionOrder } from '../generated/prisma/client.js';
+import { planPurchasedPeriod, purchasedQueueCapacity } from '../subscription-periods/service.js';
+import { timestampFromUs } from '../subscription-periods/calendar.js';
+import { withUserLock, type Database, type Transaction } from '../user-auth/service.js';
+import { callGateway, type GatewayVerification, type PaymentGateway, type VerifiedPayment } from './gateway.js';
+
+type VerificationTarget = { userId: string; orderId: string; attemptId: string };
+type LockedAttempt = PaymentAttempt & { started_in_time: boolean };
+type LockedPayment = {
+  tx: Transaction; order: SubscriptionOrder; attempt: LockedAttempt;
+  planActive: boolean; account: { eligible: boolean; status: string };
+};
+type Hold = Exclude<PaymentReceiptHoldReason, 'account_blocked'>;
+
+function reference(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 512 && value.length > 0 &&
+    value.isWellFormed() && value.trim() === value && !/\p{Cc}/u.test(value);
+}
+
+function checkEvidence(result: GatewayVerification, attempt: PaymentAttempt) {
+  if (result.kind === 'pending') return;
+  const correlated = result.provider === attempt.provider && result.merchantScope === attempt.merchant_scope &&
+    result.attemptId === attempt.id && result.orderId === attempt.order_id && reference(result.sessionReference) &&
+    (attempt.gateway_ref === null || attempt.gateway_ref === result.sessionReference);
+  const knownOutcome = ['paid', 'failed', 'cancelled', 'expired'].includes(result.kind);
+  if (!correlated || !knownOutcome || (result.kind === 'paid' && (
+    !reference(result.receiptReference) || !reference(result.unit) || result.unit.length > 32 ||
+    typeof result.amount !== 'bigint' || result.amount <= 0n || result.amount > 9_223_372_036_854_775_807n ||
+    (result.paidAt !== null && (!(result.paidAt instanceof Date) || !Number.isFinite(result.paidAt.getTime())))
+  ))) throw new CatalogError(409, 'Payment evidence could not be matched.');
+}
+
+export async function verifySubscriptionPayment(db: Database, target: VerificationTarget, gateway?: PaymentGateway, leaseToken?: string) {
+  const known = await db.paymentAttempt.findFirst({ where: {
+    id: target.attemptId, order_id: target.orderId, order: { user_id: target.userId },
+  }, include: { order: { select: { plan_id: true } } } });
+  if (!known) throw new CatalogError(404, 'Payment attempt not found.');
+  if (!known.dispatch_claimed_at) throw new CatalogError(409, 'Payment attempt has no dispatch to verify.');
+  if (!gateway || gateway.provider !== known.provider || gateway.merchantScope !== known.merchant_scope) {
+    throw new CatalogError(503, 'Payment verification is unavailable.');
+  }
+  const result = await callGateway(signal => gateway.verifyPayment({
+    attemptId: known.id, orderId: known.order_id, sessionReference: known.gateway_ref, signal,
+  }));
+  if (!result || typeof result !== 'object') throw new CatalogError(503, 'Payment verification is unavailable.');
+
+  return withPaymentLock(db, target, known.order.plan_id, async context => {
+    const { tx, order, attempt } = context;
+    checkEvidence(result, attempt);
+    if (leaseToken && result.kind !== 'paid') {
+      // Paid evidence is immutable and remains valuable even if a worker lost its lease.
+      const [live] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "PaymentAttempt" WHERE id = ${attempt.id}::uuid
+          AND reconcile_lease_token = ${leaseToken}::uuid AND reconcile_lease_until > clock_timestamp()
+      `;
+      if (!live) return 'unverified';
+    }
+
+    const receipt = result.kind === 'paid' ? await persistReceipt(tx, order, attempt, result) :
+      await savedReceipt(tx, order, attempt);
+    if (!receipt) return recordUnpaid(tx, order, attempt, result);
+    if ('conflict' in receipt) return 'support_review';
+    if (!receipt.isNew && receipt.receipt.delivery_state !== 'waiting_for_unblock') return receipt.receipt.delivery_state;
+
+    return deliverReceipt(context, receipt.receipt, receipt.isNew);
+  });
+}
+
+export async function resumeBlockedReceipt(db: Database, receiptId: string) {
+  const candidate = await db.paymentReceipt.findUnique({ where: { id: receiptId }, select: {
+    order_id: true, attempt_id: true, delivery_state: true,
+    attempt: { select: { order: { select: { user_id: true, plan_id: true } } } },
+  } });
+  if (candidate?.delivery_state !== 'waiting_for_unblock') return;
+  const { user_id: userId, plan_id: planId } = candidate.attempt.order;
+  return withPaymentLock(db, { userId, orderId: candidate.order_id, attemptId: candidate.attempt_id }, planId, async context => {
+    if (!context.account.eligible) return;
+    const receipt = await context.tx.paymentReceipt.findUnique({ where: { id: receiptId } });
+    if (receipt?.delivery_state === 'waiting_for_unblock') return deliverReceipt(context, receipt, false);
+  });
+}
+
+function withPaymentLock<T>(
+  db: Database, target: VerificationTarget, planId: string, apply: (context: LockedPayment) => Promise<T>,
+) {
+  return withUserLock(db, target.userId, async (tx, account) => {
+    const [plan] = await tx.$queryRaw<{ is_active: boolean }[]>`
+      SELECT is_active FROM "SubscriptionPlan" WHERE id = ${planId}::uuid FOR SHARE
+    `;
+    const [order] = await tx.$queryRaw<SubscriptionOrder[]>`
+      SELECT * FROM "SubscriptionOrder"
+      WHERE id = ${target.orderId}::uuid AND user_id = ${target.userId}::uuid
+        AND plan_id = ${planId}::uuid
+      FOR UPDATE
+    `;
+    if (!account || !plan || !order) throw new CatalogError(404, 'Payment attempt not found.');
+    const [attempt] = await tx.$queryRaw<LockedAttempt[]>`
+      SELECT attempt.*, attempt.started_at < purchase.payment_start_deadline AS started_in_time
+      FROM "PaymentAttempt" AS attempt JOIN "SubscriptionOrder" AS purchase ON purchase.id = attempt.order_id
+      WHERE attempt.id = ${target.attemptId}::uuid AND attempt.order_id = ${order.id}::uuid
+      FOR UPDATE OF attempt
+    `;
+    if (!attempt?.dispatch_claimed_at) throw new CatalogError(409, 'Payment attempt has no dispatch to verify.');
+    return apply({ tx, order, attempt, planActive: plan.is_active, account });
+  });
+}
+
+async function savedReceipt(tx: Transaction, order: SubscriptionOrder, attempt: PaymentAttempt) {
+  const identity = { attempt_id: attempt.id, order_id: order.id };
+  const existing = await tx.paymentReceipt.findFirst({ where: {
+    ...identity, OR: [{ delivery_state: 'waiting_for_unblock' }, { id: { in: order.selected_receipt_id ? [order.selected_receipt_id] : [] } }],
+  }, orderBy: [{ verified_at: 'asc' }, { id: 'asc' }] });
+  if (existing) return { receipt: existing, isNew: false };
+  const held = await tx.paymentReceipt.findFirst({ where: identity, orderBy: [{ verified_at: 'asc' }, { id: 'asc' }] });
+  return held ? { receipt: held, isNew: false } : null;
+}
+
+async function recordUnpaid(tx: Transaction, order: SubscriptionOrder, attempt: PaymentAttempt, result: GatewayVerification) {
+  if (attempt.status === 'failed' || attempt.status === 'cancelled' || attempt.status === 'expired') return attempt.status;
+  if (result.kind === 'paid' || result.kind === 'pending') return 'unverified';
+  if (attempt.status !== 'in_progress' && attempt.status !== 'unknown') return 'unverified';
+  await tx.paymentAttempt.update({ where: { id: attempt.id }, data: { status: result.kind } });
+  if (order.status === 'pending' && (result.kind === 'cancelled' || result.kind === 'expired')) {
+    await tx.subscriptionOrder.update({ where: { id: order.id }, data: { status: result.kind } });
+  }
+  return result.kind;
+}
+
+async function persistReceipt(tx: Transaction, order: SubscriptionOrder, attempt: PaymentAttempt, proof: VerifiedPayment) {
+  const identity = { provider: proof.provider, merchant_scope: proof.merchantScope, receipt_ref: proof.receiptReference };
+  const id = randomUUID();
+  // A uniqueness conflict may involve another account, which is not covered by this account lock.
+  const inserted = proof.unit === 'toman' && (await tx.paymentReceipt.createMany({
+    data: {
+      id, ...identity, order_id: order.id, attempt_id: attempt.id,
+      amount: proof.amount, unit: proof.unit, gateway_paid_at: proof.paidAt, verified_at: new Date(),
+      delivery_state: 'support_review', hold_reason: 'other_review',
+    }, skipDuplicates: true,
+  })).count === 1;
+  const receipt = await tx.paymentReceipt.findUnique({ where: { provider_merchant_scope_receipt_ref: identity } });
+  if (!receipt) throw new CatalogError(409, 'Payment currency could not be matched.');
+  const same = receipt.order_id === order.id && receipt.attempt_id === attempt.id &&
+    receipt.amount === proof.amount && receipt.unit === proof.unit &&
+    receipt.gateway_paid_at?.getTime() === proof.paidAt?.getTime();
+  if (!same) {
+    const digest = createHash('sha256').update(JSON.stringify([
+      proof.provider, proof.merchantScope, proof.receiptReference, order.id, attempt.id,
+      proof.amount.toString(), proof.unit, proof.paidAt?.toISOString() ?? null,
+    ])).digest();
+    await tx.paymentReceiptConflict.createMany({ skipDuplicates: true, data: {
+      id: randomUUID(), existing_receipt_id: receipt.id, observed_order_id: order.id, observed_attempt_id: attempt.id,
+      observed_amount: proof.amount, observed_unit: proof.unit, observed_paid_at: proof.paidAt,
+      first_verified_at: new Date(), evidence_digest: digest,
+    } });
+    return { conflict: true } as const;
+  }
+  if (inserted && attempt.status !== 'confirmed') {
+    await tx.paymentAttempt.update({ where: { id: attempt.id }, data: {
+      status: 'confirmed', verified_amount: receipt.amount, verified_unit: receipt.unit,
+      verified_at: receipt.verified_at, gateway_paid_at: receipt.gateway_paid_at,
+    } });
+  }
+  return { receipt, isNew: inserted };
+}
+
+async function deliverReceipt(context: LockedPayment, receipt: PaymentReceipt, isNew: boolean) {
+  const { tx, order, attempt, planActive, account } = context;
+  const [locked] = await tx.$queryRaw<Pick<PaymentReceipt, 'delivery_state'>[]>`
+    SELECT delivery_state FROM "PaymentReceipt" WHERE id = ${receipt.id}::uuid FOR NO KEY UPDATE
+  `;
+  if (!isNew && locked.delivery_state !== 'waiting_for_unblock') return locked.delivery_state;
+  const [{ now_us: now }] = await tx.$queryRaw<{ now_us: bigint }[]>`
+    SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS now_us
+  `;
+  async function hold(reason: Hold | 'account_blocked') {
+    const delivery_state = reason === 'account_blocked' ? 'waiting_for_unblock' : 'support_review';
+    await tx.paymentReceipt.update({ where: { id: receipt.id }, data: { delivery_state, hold_reason: reason } });
+    if (order.status !== 'completed' && order.status !== 'refunded' && order.status !== 'paid_pending_activation') {
+      await tx.subscriptionOrder.update({ where: { id: order.id }, data: { status: 'paid_pending_activation' } });
+    }
+    return delivery_state;
+  }
+  if (!planActive || attempt.plan_review_required_at || order.nonpayable_reason === 'plan_deactivated') return hold('plan_deactivated');
+  if (receipt.amount !== order.amount_snapshot || receipt.unit !== order.unit_snapshot) return hold('payment_mismatch');
+  if (order.status === 'cancelled') return hold('order_cancelled');
+  if (order.status === 'expired' || !attempt.started_in_time) return hold('order_expired');
+  if (order.status === 'completed' || order.status === 'refunded' || order.selected_receipt_id ||
+      (isNew && await tx.paymentReceipt.count({ where: { order_id: order.id, id: { not: receipt.id } } }))) {
+    return hold('additional_receipt');
+  }
+  if (!account.eligible && account.status !== 'blocked') return hold('account_ineligible');
+  if (!account.eligible) {
+    if (await purchasedQueueCapacity(tx, order.user_id, now) === 'queue_full') return hold('queue_full');
+    return hold('account_blocked');
+  }
+  const slot = await planPurchasedPeriod(tx, order.user_id, now, order.term_snapshot);
+  if (slot.status !== 'scheduled') return hold(slot.status === 'ineligible' ? 'account_ineligible' : slot.status);
+  await tx.subscriptionOrder.update({ where: { id: order.id }, data: {
+    status: 'completed', selected_attempt_id: attempt.id, selected_receipt_id: receipt.id,
+  } });
+  await tx.$executeRaw`
+    INSERT INTO "SubscriptionPeriod" (id, user_id, origin, order_id, funding_attempt_id, funding_receipt_id,
+      starts_at, ends_at, duration_value, duration_unit, queue_position)
+    VALUES (${randomUUID()}::uuid, ${order.user_id}::uuid, 'purchased', ${order.id}::uuid, ${attempt.id}::uuid, ${receipt.id}::uuid,
+      ${slot.startsAt}::timestamptz, ${slot.endsAt}::timestamptz, ${slot.duration.value}::integer,
+      ${slot.duration.unit}::"SubscriptionDurationUnit", ${slot.position})
+  `;
+  await tx.paymentReceipt.update({ where: { id: receipt.id }, data: { delivery_state: 'delivered', hold_reason: null } });
+  return 'delivered';
+}
