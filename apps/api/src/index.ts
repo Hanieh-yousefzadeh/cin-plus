@@ -1,5 +1,6 @@
 import { AuthConfigurationError } from './auth-config.js';
 import { DatabaseConfigurationError } from './database-error.js';
+import { PaymentGatewayConfigurationError } from './subscription-payments/gateway.js';
 import { installShutdownHandlers, startServer } from './server.js';
 
 async function main(): Promise<void> {
@@ -21,7 +22,7 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  console.error(error instanceof DatabaseConfigurationError || error instanceof AuthConfigurationError
+  console.error(error instanceof DatabaseConfigurationError || error instanceof AuthConfigurationError || error instanceof PaymentGatewayConfigurationError
     ? error.message : 'CIN+ API failed to start.');
   process.exitCode = 1;
 }

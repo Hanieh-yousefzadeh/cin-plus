@@ -3,7 +3,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setUserBlocked } from '../dist/admin-users/service.js';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { startServer } from '../dist/server.js';
+import { createApp } from '../dist/app.js';
+import { startHttpServer, startServer } from '../dist/server.js';
+import { paymentGatewayFromEnvironment } from '../dist/subscription-payments/gateway.js';
+import { startSubscriptionPayment } from '../dist/subscription-payments/service.js';
 import { createSubscriptionOrder } from '../dist/subscription-orders/service.js';
 
 const maxPrice = 9_223_372_036_854_775_807n;
@@ -80,8 +83,11 @@ async function fixture(t) {
     plans.push(id);
     return id;
   }
-  async function start() {
-    const app = await startServer('127.0.0.1', 0, url.href);
+  async function start(gateway) {
+    const app = gateway
+      ? await startHttpServer('127.0.0.1', 0,
+        createApp(undefined, undefined, undefined, undefined, undefined, undefined, gateway), disconnectDatabase)
+      : await startServer('127.0.0.1', 0, url.href);
     shutdown = app.shutdown;
     return async function call(path, token, body, key, method = 'POST') {
       const response = await fetch('http://127.0.0.1:' + app.server.address().port + path, {
@@ -277,4 +283,334 @@ test('subscription order transaction revalidates the session and rolls back both
   assert.deepEqual(await f.counts(user.user_id), [0, 0, 0, 0]);
   assert.equal((await createSubscriptionOrder(f.db, user, { planId, key })).created, true);
   assert.deepEqual(await f.counts(user.user_id), [1, 1, 0, 0]);
+});
+
+const paymentsPath = orderId => ordersPath + '/' + orderId + '/payment-attempts';
+const mockGateway = () => paymentGatewayFromEnvironment({ NODE_ENV: 'test', SUBSCRIPTION_PAYMENT_GATEWAY: 'mock' });
+
+async function purchaseOrder(f, user, planId) {
+  const { order } = await createSubscriptionOrder(f.db, user, { planId, key: randomUUID() });
+  return order;
+}
+
+test('payment HTTP authenticates owners, validates input and replays a normalized key without another attempt', async t => {
+  const f = await fixture(t);
+  const gateway = mockGateway();
+  const calls = [];
+  const call = await f.start({ ...gateway, createSession(input) {
+    calls.push(input);
+    return gateway.createSession(input);
+  } });
+  const user = await f.user();
+  const outsider = await f.user();
+  const admin = await f.admin();
+  const expired = await f.session(user.user_id, 'user', { expires_at: new Date(Date.now() - 1000) });
+  const revoked = await f.session(user.user_id, 'user', { revoked_at: new Date() });
+  const planId = await f.plan();
+  const first = await purchaseOrder(f, user, planId);
+  const second = await purchaseOrder(f, user, planId);
+  const path = paymentsPath(first.id);
+  const key = randomUUID();
+
+  for (const token of [undefined, admin.token, expired.token, revoked.token]) {
+    assert.equal((await call(path, token, undefined, key)).status, 401);
+  }
+  assert.equal((await call(path, outsider.token, undefined, key)).status, 404);
+  assert.equal((await call(path, user.token, undefined)).status, 400);
+  assert.equal((await call(path, user.token, undefined, 'invalid')).status, 400);
+  assert.equal((await call(path, user.token, { amount: 1 }, key)).status, 400);
+  assert.equal((await call(path + '?amount=1', user.token, undefined, key)).status, 400);
+  assert.equal((await call(paymentsPath('invalid'), user.token, undefined, key)).status, 400);
+  assert.equal(calls.length, 0);
+
+  const result = await call(path, user.token, undefined, key);
+  assert.equal(result.status, 201);
+  assert.equal(result.cacheControl, 'no-store');
+  assert.equal(result.body.orderId, first.id);
+  assert.equal(result.body.status, 'in_progress');
+  assert.equal(result.body.checkoutUrl, 'https://checkout.cin-plus.test/payment/' + result.body.id);
+  assert.deepEqual(Object.keys(result.body).sort(), ['checkoutUrl', 'id', 'orderId', 'startedAt', 'status']);
+  const replay = await call(paymentsPath(first.id.toUpperCase()), user.token, undefined, key.toUpperCase());
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.body, result.body);
+  assert.equal((await call(paymentsPath(second.id), user.token, undefined, key)).status, 409);
+  assert.equal((await call(path, user.token, undefined, randomUUID())).status, 409);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].attemptId, result.body.id);
+  assert.equal(calls[0].amountToman, maxPrice);
+  const saved = await f.db.idempotencyRecord.findFirstOrThrow({
+    where: { scope_key: user.user_id, operation: 'start_subscription_payment', request_key: key },
+    include: { paymentAttempt: true },
+  });
+  assert.equal(saved.paymentAttempt.id, result.body.id);
+  assert.equal(saved.order_id, first.id);
+  assert.ok(saved.paymentAttempt.dispatch_claimed_at instanceof Date);
+  assert.equal(await f.db.paymentReceipt.count({ where: { order_id: first.id } }), 0);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: first.id } })).status, 'pending');
+});
+
+test('payment dispatch claims survive concurrent replay, never resend an uncertain session and allow parallel orders', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const planId = await f.plan();
+  const first = await purchaseOrder(f, user, planId);
+  const second = await purchaseOrder(f, user, planId);
+  const third = await purchaseOrder(f, user, planId);
+  const key = randomUUID();
+  const waiting = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const ids = [];
+  const gateway = mockGateway();
+  const adapter = { ...gateway, async createSession(input) {
+    ids.push(input.attemptId);
+    if (ids.length === 1) {
+      const persisted = await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: input.attemptId } });
+      assert.ok(persisted.dispatch_claimed_at);
+      assert.equal(await f.db.idempotencyRecord.count({ where: { payment_attempt_id: input.attemptId } }), 1);
+      waiting.resolve(input.attemptId);
+      await release.promise;
+      // Simulate provider accepting the session but losing its response.
+      throw new Error('Private provider details');
+    }
+    return gateway.createSession(input);
+  } };
+  const call = await f.start(adapter);
+  const request = (order, requestKey) => call(paymentsPath(order.id), user.token, undefined, requestKey);
+  const pending = request(first, key);
+  try {
+    const firstId = await Promise.race([waiting.promise, pending.then(result => {
+      throw new Error('Dispatch was not reached: ' + result.status);
+    })]);
+    const replies = await Promise.all([request(first, key), request(first, randomUUID()), request(second, randomUUID())]);
+    assert.deepEqual(replies.map(value => value.status), [200, 409, 201]);
+    assert.equal(replies[0].body.id, firstId);
+    assert.equal(replies[0].body.status, 'unknown');
+    assert.equal(replies[0].body.checkoutUrl, null);
+    assert.equal(ids.length, 2);
+    release.resolve();
+    const uncertain = await pending;
+    assert.equal(uncertain.status, 201);
+    assert.equal(uncertain.body.status, 'unknown');
+    assert.equal(uncertain.body.checkoutUrl, null);
+    assert.equal((await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: firstId } })).status, 'unknown');
+    assert.equal((await request(first, key)).body.id, firstId);
+    assert.equal((await request(first, randomUUID())).status, 409);
+    assert.equal(ids.length, 2);
+
+    const differentKeys = await Promise.all(Array.from({ length: 3 }, () => request(third, randomUUID())));
+    assert.deepEqual(differentKeys.map(value => value.status).sort(), [201, 409, 409]);
+    assert.equal(ids.length, 3);
+  } finally {
+    release.resolve();
+    await pending;
+  }
+});
+
+test('timeout remains unknown even if the abort handler reports a definitive rejection', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const key = randomUUID();
+  const late = Promise.withResolvers();
+  let signal;
+  let dispatches = 0;
+  const call = await f.start({ ...mockGateway(), createSession(input) {
+    signal = input.signal;
+    signal.addEventListener('abort', () => late.resolve({ kind: 'rejected' }), { once: true });
+    dispatches++;
+    return late.promise;
+  } });
+  const path = paymentsPath(order.id);
+  const result = await call(path, user.token, undefined, key);
+  assert.equal(result.status, 201);
+  assert.equal(result.body.status, 'unknown');
+  assert.ok(signal.aborted);
+  const replay = await call(path, user.token, undefined, key);
+  assert.deepEqual(replay.body, result.body);
+  assert.equal((await call(path, user.token, undefined, randomUUID())).status, 409);
+  assert.equal(dispatches, 1);
+  assert.equal((await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: result.body.id } })).gateway_ref, null);
+});
+
+test('terminal attempts can be retried while order expiration, plan deactivation and blocked sessions prevent new starts', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const expiring = await purchaseOrder(f, user, planId);
+  const gateway = mockGateway();
+  let dispatches = 0;
+  const call = await f.start({ ...gateway, async createSession(input) {
+    if (++dispatches === 1) return { kind: 'rejected' };
+    return gateway.createSession(input);
+  } });
+  const retryKey = randomUUID();
+  const rejected = await call(paymentsPath(order.id), user.token, undefined, retryKey);
+  assert.equal(rejected.status, 201);
+  assert.equal(rejected.body.status, 'failed');
+  assert.deepEqual((await call(paymentsPath(order.id), user.token, undefined, retryKey)).body, rejected.body);
+  const nextKey = randomUUID();
+  const next = await call(paymentsPath(order.id), user.token, undefined, nextKey);
+  assert.equal(next.status, 201);
+  assert.notEqual(next.body.id, rejected.body.id);
+  assert.equal(next.body.status, 'in_progress');
+
+  const expiredCreated = new Date(Date.now() - 960_000);
+  const elapsed = { created_at: expiredCreated, payment_start_deadline: new Date(expiredCreated.getTime() + 900_000) };
+  await f.db.subscriptionOrder.update({ where: { id: expiring.id }, data: elapsed });
+  assert.match((await call(paymentsPath(expiring.id), user.token, undefined, randomUUID())).body.error, /expired/);
+  await f.db.subscriptionOrder.update({ where: { id: order.id }, data: elapsed });
+  assert.deepEqual((await call(paymentsPath(order.id), user.token, undefined, nextKey)).body, next.body);
+
+  const inactiveOrder = await purchaseOrder(f, user, planId);
+  const changePlan = isActive => call('/admin/subscription-plans/' + planId, admin.token, { isActive }, undefined, 'PATCH');
+  assert.equal((await changePlan(false)).status, 200);
+  assert.equal((await call(paymentsPath(inactiveOrder.id), user.token, undefined, randomUUID())).status, 409);
+  assert.equal((await changePlan(true)).status, 200);
+  assert.equal((await call(paymentsPath(inactiveOrder.id), user.token, undefined, randomUUID())).status, 409);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  assert.equal((await call(paymentsPath(order.id), user.token, undefined, nextKey)).status, 401);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  const fresh = await f.session(user.user_id);
+  assert.deepEqual((await call(paymentsPath(order.id), fresh.token, undefined, nextKey)).body, next.body);
+  assert.equal(dispatches, 2);
+});
+
+test('payment attempt reservation rolls back on idempotency ownership failure and an unconfigured gateway cannot reserve', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const other = await purchaseOrder(f, user, planId);
+  const key = randomUUID();
+  const mock = mockGateway();
+  let dispatches = 0;
+  const adapter = { ...mock, createSession(input) {
+    dispatches++;
+    return mock.createSession(input);
+  } };
+  await assert.rejects(startSubscriptionPayment(f.db, user, { orderId: order.id, key }), { status: 503 });
+  const faultedDatabase = {
+    $transaction(run, options) {
+      return f.db.$transaction(tx => run(new Proxy(tx, {
+        get(target, name, receiver) {
+          if (name !== 'idempotencyRecord') return Reflect.get(target, name, receiver);
+          return new Proxy(target.idempotencyRecord, {
+            get(delegate, method, delegateReceiver) {
+              if (method !== 'create') return Reflect.get(delegate, method, delegateReceiver);
+              return async args => {
+                assert.equal(await tx.paymentAttempt.count({ where: { order_id: order.id } }), 1);
+                return delegate.create({ ...args, data: { ...args.data, order_id: other.id } });
+              };
+            },
+          });
+        },
+      })), options);
+    },
+  };
+  await assert.rejects(startSubscriptionPayment(faultedDatabase, user, { orderId: order.id, key }, adapter), { code: 'P2003' });
+  assert.equal(dispatches, 0);
+  assert.equal(await f.db.paymentAttempt.count({ where: { order_id: order.id } }), 0);
+  assert.equal(await f.db.idempotencyRecord.count({ where: { scope_key: user.user_id, request_key: key } }), 0);
+  assert.equal((await startSubscriptionPayment(f.db, user, { orderId: order.id, key }, adapter)).created, true);
+  assert.equal(dispatches, 1);
+});
+
+test('gateway acceptance followed by a lost persistence result never redispatches the claimed attempt', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const request = { orderId: order.id, key: randomUUID() };
+  const mock = mockGateway();
+  let dispatches = 0;
+  const adapter = { ...mock, createSession(input) {
+    dispatches++;
+    return mock.createSession(input);
+  } };
+  const crash = new Error('Lost connection after gateway accepted the session');
+  const db = {
+    $transaction: f.db.$transaction.bind(f.db),
+    paymentAttempt: { updateMany() { throw crash; } },
+  };
+  await assert.rejects(startSubscriptionPayment(db, user, request, adapter), error => error === crash);
+  const call = await f.start(adapter);
+  const replay = await call(paymentsPath(order.id), user.token, undefined, request.key);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.status, 'unknown');
+  assert.equal(replay.body.checkoutUrl, null);
+  assert.equal((await call(paymentsPath(order.id), user.token, undefined, randomUUID())).status, 409);
+  const row = await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: replay.body.id } });
+  assert.ok(row.dispatch_claimed_at);
+  assert.equal(row.gateway_ref, null);
+  assert.equal(dispatches, 1);
+});
+
+test('payment checks current queue capacity and preserves the in-flight session after invalidation', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const filledOrder = await purchaseOrder(f, user, planId);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const mock = mockGateway();
+  const adapter = { ...mock, async createSession(input) {
+    entered.resolve();
+    await release.promise;
+    return mock.createSession(input);
+  } };
+  const call = await f.start(adapter);
+  const path = paymentsPath(order.id);
+
+  const funding = await f.db.paymentAttempt.create({ data: {
+    id: randomUUID(), order_id: filledOrder.id, provider: 'fixture', merchant_scope: 'fixture',
+    status: 'confirmed', started_at: new Date(),
+  } });
+  const receipt = await f.db.paymentReceipt.create({ data: {
+    id: randomUUID(), order_id: filledOrder.id, attempt_id: funding.id, provider: 'fixture', merchant_scope: 'fixture',
+    receipt_ref: randomUUID(), amount: maxPrice, unit: 'toman', verified_at: new Date(), delivery_state: 'delivered',
+  } });
+  await f.db.subscriptionOrder.update({ where: { id: filledOrder.id }, data: {
+    selected_attempt_id: funding.id, selected_receipt_id: receipt.id, status: 'completed',
+  } });
+  const queued = await f.db.subscriptionPeriod.create({ data: {
+    id: randomUUID(), user_id: user.user_id, origin: 'purchased', queue_position: 1n,
+    duration_value: 3, duration_unit: 'month', order_id: filledOrder.id,
+    funding_attempt_id: funding.id, funding_receipt_id: receipt.id,
+    starts_at: new Date('2099-01-01'), ends_at: new Date('2099-04-01'),
+  } });
+  const key = randomUUID();
+  const full = await call(path, user.token, undefined, key);
+  assert.equal(full.status, 409);
+  assert.match(full.body.error, /queue is full/);
+  assert.equal(await f.db.paymentAttempt.count({ where: { order_id: order.id } }), 0);
+  await f.db.subscriptionPeriod.update({ where: { id: queued.id }, data: {
+    starts_at: new Date('2000-01-01'), ends_at: new Date('2000-04-01'),
+  } });
+
+  const pending = call(path, user.token, undefined, key);
+  try {
+    await Promise.race([entered.promise, pending.then(result => {
+      throw new Error('Dispatch was not reached: ' + result.status);
+    })]);
+    const expiredCreated = new Date(Date.now() - 960_000);
+    await f.db.subscriptionOrder.update({ where: { id: order.id }, data: {
+      created_at: expiredCreated, payment_start_deadline: new Date(expiredCreated.getTime() + 900_000),
+    } });
+    assert.equal((await call('/admin/subscription-plans/' + planId, admin.token, { isActive: false }, undefined, 'PATCH')).status, 200);
+    release.resolve();
+    const result = await pending;
+    assert.equal(result.status, 201);
+    assert.equal(result.body.status, 'in_progress');
+    const saved = await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: result.body.id } });
+    assert.equal(saved.gateway_ref, saved.id);
+    assert.ok(saved.plan_review_required_at);
+    assert.equal(await f.db.paymentReceipt.count({ where: { order_id: order.id } }), 0);
+    assert.equal((await call(path, user.token, undefined, randomUUID())).status, 409);
+  } finally {
+    release.resolve();
+    await pending;
+  }
 });

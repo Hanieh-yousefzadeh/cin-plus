@@ -782,6 +782,7 @@ model PaymentAttempt {
   provider                String
   merchant_scope          String
   gateway_ref             String?
+  dispatch_claimed_at     DateTime?                @db.Timestamptz(6)
   status                  PaymentAttemptStatus
   started_at              DateTime                 @db.Timestamptz(6)
   gateway_paid_at         DateTime?                @db.Timestamptz(6)
@@ -793,6 +794,7 @@ model PaymentAttempt {
   selectedBy              SubscriptionOrder[]      @relation("SelectedAttempt")
   receipts                PaymentReceipt[]
   receiptConflicts        PaymentReceiptConflict[]
+  idempotencyRecords      IdempotencyRecord[]
 
   @@unique([order_id, id])
   @@unique([provider, merchant_scope, gateway_ref])
@@ -839,18 +841,21 @@ model PaymentReceiptConflict {
 }
 
 model IdempotencyRecord {
-  id             String             @id @db.Uuid
-  scope_key      String
-  operation      String
-  request_key    String
-  request_digest Bytes
-  status         String
-  order_id       String?            @db.Uuid
-  result_ref     String?
-  order          SubscriptionOrder? @relation(fields: [order_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  id                 String             @id @db.Uuid
+  scope_key          String
+  operation          String
+  request_key        String
+  request_digest     Bytes
+  status             String
+  order_id           String?            @db.Uuid
+  payment_attempt_id String?            @db.Uuid
+  result_ref         String?
+  order              SubscriptionOrder? @relation(fields: [order_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  paymentAttempt PaymentAttempt? @relation(fields: [order_id, payment_attempt_id], references: [order_id, id], onDelete: Restrict, onUpdate: NoAction, map: "IdempotencyRecord_payment_attempt_fkey")
 
   @@unique([scope_key, operation, request_key])
-  @@index([order_id])
+  @@index([order_id, payment_attempt_id])
 }
 
 model SubscriptionPeriod {

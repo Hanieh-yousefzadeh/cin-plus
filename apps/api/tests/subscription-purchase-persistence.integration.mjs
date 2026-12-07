@@ -203,7 +203,10 @@ test('attempts and purchased periods enforce order, owner and selected funding r
         'in_progress', ${start}::timestamptz)
     `;
     await expectConstraint(tx, () => insertAttempt(purchase.id, null),
-      '23505', 'PaymentAttempt_one_in_progress_per_order_key');
+      '23505', 'PaymentAttempt_one_unresolved_per_order_key');
+    await expectConstraint(tx, () => tx.$executeRaw`
+      UPDATE "PaymentAttempt" SET status = 'unknown' WHERE id = ${historical.id}::uuid
+    `, '23505', 'PaymentAttempt_one_unresolved_per_order_key');
     await expectConstraint(tx, () => insertAttempt(randomUUID(), null), '23503', 'PaymentAttempt_order_id_fkey');
     await expectConstraint(tx, () => insertAttempt(randomUUID(), funding.gateway_ref), '23505',
       'PaymentAttempt_provider_merchant_scope_gateway_ref_key');
@@ -425,7 +428,7 @@ test('plan deactivation preserves a review marker and upgrades blocked receipts 
     const otherOrder = await order(tx, user, await plan(tx));
     const waitingAttempt = await attempt(tx, purchase);
     const running = await attempt(tx, purchase, 'in_progress');
-    const unknown = await attempt(tx, purchase, 'unknown');
+    const unknown = await attempt(tx, await order(tx, user, activePlan), 'unknown');
     const late = await attempt(tx, purchase, 'expired');
     const settled = await attempt(tx, purchase);
     const unrelated = await attempt(tx, otherOrder);

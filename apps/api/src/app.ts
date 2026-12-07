@@ -6,6 +6,8 @@ import { adminAuthRouter } from './admin-auth/routes.js';
 import { adminUsersRouter } from './admin-users/routes.js';
 import { adminSubscriptionPlanRouter } from './subscription-plans/routes.js';
 import { subscriptionOrderRouter } from './subscription-orders/routes.js';
+import type { PaymentGateway } from './subscription-payments/gateway.js';
+import { createSubscriptionPaymentRouter } from './subscription-payments/routes.js';
 import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
 import { publicCatalogRouter } from './catalog/public.js';
 import { createAdminCatalogRouter } from './catalog/routes.js';
@@ -26,7 +28,7 @@ import { userProfileRouter } from './user-profile/routes.js';
 
 export function createApp(
   registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery, catalogMedia?: CatalogMediaReadiness, mediaStorage?: MediaStorage,
-  supportSenders?: SupportReplySenders,
+  supportSenders?: SupportReplySenders, paymentGateway?: PaymentGateway,
 ) {
   const app = express();
   const { userSupportRouter, adminSupportRouter } = createSupportRouters(mediaStorage, supportSenders);
@@ -72,6 +74,7 @@ export function createApp(
   app.use('/me/favorites', favoriteRouter);
   app.use('/me/content-requests', userContentRequestRouter);
   app.use('/me/subscription-orders', subscriptionOrderRouter);
+  app.use('/me/subscription-orders', createSubscriptionPaymentRouter(paymentGateway));
   app.use(handleHttpError);
   return app;
 }

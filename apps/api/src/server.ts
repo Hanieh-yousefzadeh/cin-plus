@@ -1,7 +1,8 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import { readAdminAuthConfig } from './admin-auth/config.js';
-import { app, createApp } from './app.js';
+import { createApp } from './app.js';
+import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.js';
 import { readAuthConfig } from './auth-config.js';
 import { mediaStorageFromEnvironment } from './media/storage.js';
 import { mediaReadiness } from './media/outputs.js';
@@ -34,11 +35,12 @@ export async function startHttpServer(
 export async function startServer(host: string, port: number, databaseUrl?: string) {
   readAdminAuthConfig();
   readAuthConfig('USER');
+  const gateway = paymentGatewayFromEnvironment();
   const { getDatabase, disconnectDatabase } = await import('./database.js');
   const database = getDatabase(databaseUrl);
   try {
     const storage = mediaStorageFromEnvironment();
-    const handler = storage ? createApp(undefined, undefined, undefined, mediaReadiness(storage), storage) : app;
+    const handler = createApp(undefined, undefined, undefined, storage ? mediaReadiness(storage) : undefined, storage, undefined, gateway);
     const http = await startHttpServer(host, port, handler, disconnectDatabase);
     return { ...http, database };
   } catch (error) {

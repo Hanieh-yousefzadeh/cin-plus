@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CatalogError } from '../catalog/input.js';
 import type { SubscriptionOrder, SubscriptionPlan } from '../generated/prisma/client.js';
 import { purchasedQueueCapacity } from '../subscription-periods/service.js';
-import { withUserLock, type Database, type Transaction, type UserSession } from '../user-auth/service.js';
+import { type Database, type Transaction, type UserSession } from '../user-auth/service.js';
+import { withSubscriptionUser } from './session.js';
 import type { subscriptionOrderInput } from './input.js';
 
 const operation = 'create_subscription_order';
@@ -18,19 +19,7 @@ export function subscriptionOrderReceipt(order: SubscriptionOrder) {
 }
 
 export function createSubscriptionOrder(db: Database, session: UserSession, input: OrderInput) {
-  return withUserLock(db, session.user_id, async (tx, account) => {
-    if (!account?.eligible) throw new CatalogError(401, 'Authentication failed.');
-    const [activeSession] = await tx.$queryRaw<{ id: string }[]>`
-      WITH locked_session AS MATERIALIZED (
-        SELECT id, expires_at FROM "AuthSession"
-        WHERE id = ${session.id}::uuid AND user_id = ${account.id}::uuid
-          AND domain = 'user' AND admin_id IS NULL AND revoked_at IS NULL FOR SHARE
-      )
-      SELECT id FROM locked_session WHERE expires_at > clock_timestamp()
-    `;
-    if (!activeSession) throw new CatalogError(401, 'Authentication failed.');
-    return persistSubscriptionOrder(tx, account.id, input);
-  });
+  return withSubscriptionUser(db, session, (tx, userId) => persistSubscriptionOrder(tx, userId, input));
 }
 
 async function persistSubscriptionOrder(tx: Transaction, userId: string, input: OrderInput) {
