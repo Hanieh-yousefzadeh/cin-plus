@@ -20,6 +20,7 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
   let shutdown;
   t.after(async () => {
     try {
+      await db.rating.deleteMany({ where: { account_id: { in: users } } });
       await db.favorite.deleteMany({ where: { account_id: { in: users } } });
       await db.contentLike.deleteMany({ where: { account_id: { in: users } } });
       await db.urlRecord.deleteMany({ where: { OR: [{ catalog_item_id: { in: items } }, { season_id: { in: seasons } }] } });
@@ -176,5 +177,75 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
         : db.$executeRaw`INSERT INTO "ContentLike" (account_id,catalog_item_id,catalog_kind) VALUES (${users[0]}::uuid,${episode}::uuid,'episode')`;
       await assert.rejects(insert, /catalog_kind_check/);
     }
+  });
+
+  const rating = id => '/catalog/items/' + id + '/rating';
+
+  await t.test('validates rating input, authenticates writes and exposes empty public statistics', async () => {
+    assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, ratingAverage: null, ratingCount: 0 });
+    for (const token of [undefined, admin]) assert.equal((await call(rating(movie), 'PUT', token, { score: 3 })).status, 401);
+    for (const body of [undefined, null, {}, { score: 0 }, { score: 5 }, { score: -1 }, { score: 2.5 }, { score: '2' },
+      { score: 3, accountId: users[1] }]) assert.equal((await call(rating(movie), 'PUT', user, body)).status, 400);
+    assert.equal((await call(rating(movie) + '?userId=' + users[1], 'PUT', user, { score: 3 })).status, 400);
+    const malformed = await fetch(base + rating(movie), { method: 'PUT', headers: {
+      Authorization: 'Bearer ' + user, 'Content-Type': 'application/json',
+    }, body: '{"score":', signal: AbortSignal.timeout(10000) });
+    assert.equal(malformed.status, 400);
+    assert.equal(await db.rating.count({ where: { catalog_item_id: movie } }), 0);
+  });
+
+  await t.test('stores one current editable rating and calculates a fractional average', async () => {
+    const key = { account_id_catalog_item_id: { account_id: users[0], catalog_item_id: movie } };
+    let original;
+    for (const score of [1, 2, 3, 4]) {
+      assert.equal((await call(rating(movie), 'PUT', user, { score })).status, 204);
+      const row = await db.rating.findUniqueOrThrow({ where: key });
+      original ??= row.created_at;
+      assert.deepEqual(row.created_at, original);
+      assert.equal(row.score, score);
+      assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, ratingAverage: score, ratingCount: 1 });
+    }
+    const before = await db.rating.findUniqueOrThrow({ where: key });
+    assert.equal((await call(rating(movie), 'PUT', user, { score: 4 })).status, 204);
+    assert.deepEqual(await db.rating.findUniqueOrThrow({ where: key }), before);
+    assert.equal((await call(rating(movie), 'PUT', other, { score: 3 })).status, 204);
+    assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, ratingAverage: 3.5, ratingCount: 2 });
+  });
+
+  await t.test('concurrent writes keep one rating per user on a supported series', async () => {
+    const path = rating(series);
+    const results = await Promise.all([[user, 1], [user, 4], [other, 2], [other, 3]].map(([token, score]) => call(path, 'PUT', token, { score })));
+    assert.deepEqual(results.map(result => result.status), [204, 204, 204, 204]);
+    const rows = await db.rating.findMany({ where: { catalog_item_id: series } });
+    assert.deepEqual(rows.map(row => row.account_id).sort(), [...users].sort());
+    const aggregate = (await call(stats(series))).body;
+    assert.equal(aggregate.ratingCount, 2);
+    assert.equal(aggregate.ratingAverage, rows.reduce((sum, row) => sum + row.score, 0) / 2);
+  });
+
+  await t.test('rating rejects unsupported and hidden targets without erasing previous ratings', async () => {
+    for (const id of [draft, season, episode, trailerKey]) {
+      assert.equal((await call(rating(id), 'PUT', user, { score: 3 })).status, 404);
+      assert.equal((await call(stats(id))).status, 404);
+    }
+    for (const [hide, show] of [['unpublish', 'publish'], ['delete', 'restore']]) {
+      assert.equal((await call(itemAdmin(movie, hide), 'POST', admin)).status, 204);
+      assert.equal((await call(rating(movie), 'PUT', other, { score: 1 })).status, 404);
+      assert.equal((await call(stats(movie))).status, 404);
+      assert.equal(await db.rating.count({ where: { catalog_item_id: movie } }), 2);
+      assert.equal((await call(itemAdmin(movie, show), 'POST', admin)).status, 204);
+    }
+    assert.equal((await call(stats(movie))).body.ratingAverage, 3.5);
+  });
+
+  await t.test('PostgreSQL independently checks rating ownership, uniqueness, score and content type', async () => {
+    const ratingData = { account_id: users[0], catalog_item_id: movie, catalog_kind: 'movie', score: 1 };
+    await assert.rejects(db.rating.create({ data: ratingData }), { code: 'P2002' });
+    await assert.rejects(db.rating.create({ data: { ...ratingData, account_id: randomUUID() } }), { code: 'P2003' });
+    await assert.rejects(db.rating.create({ data: { ...ratingData, catalog_item_id: episode } }), { code: 'P2003' });
+    await assert.rejects(db.$executeRaw`INSERT INTO "Rating" (account_id,catalog_item_id,catalog_kind,score)
+      VALUES (${users[0]}::uuid,${episode}::uuid,'episode',1)`, /Rating_catalog_kind_check/);
+    await assert.rejects(db.$executeRaw`UPDATE "Rating" SET score = 5
+      WHERE account_id = ${users[0]}::uuid AND catalog_item_id = ${movie}::uuid`, /Rating_score_check/);
   });
 });

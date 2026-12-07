@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { favoritePage } from '../dist/interactions/input.js';
+import { favoritePage, ratingScore } from '../dist/interactions/input.js';
 import { openApiDocument } from '../dist/openapi.js';
 
 test('favorite pagination validates a bounded limit and canonical UUID cursor', () => {
@@ -26,4 +26,19 @@ test('OpenAPI documents private reactions and public content-like counts', () =>
   assert.equal(paths['/catalog/items/{itemId}/interactions'].get.security, undefined);
   const schema = paths['/catalog/items/{itemId}/interactions'].get.responses[200].content['application/json'].schema;
   assert.deepEqual(schema.properties.contentLikeCount, { type: 'integer', minimum: 0 });
+});
+
+test('ratings validate integer inputs and document nullable public aggregates', () => {
+  for (const score of [1, 2, 3, 4]) assert.equal(ratingScore({ score }), score);
+  for (const body of [null, {}, [], { score: 0 }, { score: 5 }, { score: -1 }, { score: 1.5 }, { score: '2' },
+    { score: 2, accountId: 'another-account' }]) assert.throws(() => ratingScore(body), { status: 400 });
+  const paths = openApiDocument.paths;
+  const write = paths['/catalog/items/{itemId}/rating'].put;
+  assert.deepEqual(write.security, [{ userBearer: [] }]);
+  assert.deepEqual(write.requestBody.content['application/json'].schema.properties.score, { type: 'integer', minimum: 1, maximum: 4 });
+  assert.ok(write.responses[204]);
+  assert.ok(write.responses[401]);
+  const aggregate = paths['/catalog/items/{itemId}/interactions'].get.responses[200].content['application/json'].schema;
+  assert.equal(aggregate.properties.ratingAverage.nullable, true);
+  assert.deepEqual(aggregate.properties.ratingCount, { type: 'integer', minimum: 0 });
 });

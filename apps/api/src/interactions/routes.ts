@@ -1,9 +1,9 @@
-import express, { type Request, type RequestHandler } from 'express';
+import express, { type ErrorRequestHandler, type Request, type RequestHandler } from 'express';
 import { requireUserSession } from '../user-auth/routes.js';
 import { fields, invalid, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
-import { favoritePage } from './input.js';
-import { asUser, changeReaction, listFavorites, readInteractions } from './service.js';
+import { favoritePage, ratingScore } from './input.js';
+import { asUser, changeReaction, listFavorites, readInteractions, setRating } from './service.js';
 
 const noStore: RequestHandler = (_request, response, next) => {
   response.set('Cache-Control', 'no-store');
@@ -43,3 +43,24 @@ catalogInteractionRouter.get('/items/:itemId/interactions', noStore, endpoint(as
   fields(request.query, []);
   response.json(await readInteractions(db, uuid(request.params.itemId)));
 }));
+
+catalogInteractionRouter.put('/items/:itemId/rating', noStore, requireUserSession,
+  express.json({ limit: '8kb', inflate: false }), endpoint(async (db, request, response) => {
+    fields(request.query, []);
+    const item = uuid(request.params.itemId);
+    const score = ratingScore(request.body);
+    await asUser(db, response.locals.userSession, (tx, account) => setRating(tx, account, item, score));
+    response.status(204).end();
+  }));
+
+const handleBodyError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
+  if (typeof error === 'object' && error && 'type' in error) {
+    if (error.type === 'entity.parse.failed') { response.status(400).json({ error: 'Invalid catalog request.' }); return; }
+    if (error.type === 'entity.too.large') { response.status(413).json({ error: 'Catalog request is too large.' }); return; }
+    if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') {
+      response.status(415).json({ error: 'Unsupported catalog request encoding.' }); return;
+    }
+  }
+  next(error);
+};
+catalogInteractionRouter.use(handleBodyError);

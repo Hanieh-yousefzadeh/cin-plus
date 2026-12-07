@@ -1,4 +1,4 @@
-import { jsonResponse, pathId } from '../catalog/openapi.js';
+import { jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
 
 const error = { $ref: '#/components/responses/AuthError' };
 const publicErrors = { '400': error, '404': error, '500': error, '503': error };
@@ -41,10 +41,19 @@ export const interactionPaths = {
     put: mutation('پسندیدن فیلم یا سریال'),
     delete: mutation('برداشتن پسند فیلم یا سریال'),
   },
+  '/catalog/items/{itemId}/rating': { put: {
+    ...mutation('ثبت یا ویرایش امتیاز صحیح یک تا چهار'),
+    requestBody: jsonBody({ score: { type: 'integer', minimum: 1, maximum: 4 } }, ['score']),
+    responses: { ...mutation('ثبت یا ویرایش امتیاز').responses, '413': error, '415': error },
+  } },
   '/catalog/items/{itemId}/interactions': { get: {
     summary: 'آمار عمومی تعامل‌های اثر قابل مشاهده', parameters: [itemId],
     responses: { ...publicErrors, '200': jsonResponse('آمار اثر', {
-      type: 'object', required: ['contentLikeCount'], properties: { contentLikeCount: count },
+      type: 'object', required: ['contentLikeCount', 'ratingAverage', 'ratingCount'], properties: {
+        contentLikeCount: count,
+        ratingAverage: { type: 'number', minimum: 1, maximum: 4, nullable: true, description: 'در نبود امتیاز، null برمی‌گردد.' },
+        ratingCount: count,
+      },
     }) },
   } },
 };

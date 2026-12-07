@@ -58,10 +58,26 @@ export async function listFavorites(tx: Transaction, account: string, { after, l
   return { items, nextCursor: rows.length > limit ? items.at(-1)!.id : null };
 }
 
-export async function readInteractions(db: Database, id: string) {
-  const item = await db.catalogItem.findFirst({
-    where: { id, ...visibleWork }, select: { _count: { select: { likes: true } } },
-  });
-  if (!item) missing();
-  return { contentLikeCount: item._count.likes };
+export async function setRating(tx: Transaction, account: string, item: string, score: number) {
+  const kind = await lockInteractionTarget(tx, item);
+  await tx.$executeRaw`
+    INSERT INTO "Rating" (account_id, catalog_item_id, catalog_kind, score)
+    VALUES (${account}::uuid, ${item}::uuid, ${kind}, ${score}::integer)
+    ON CONFLICT (account_id, catalog_item_id)
+    DO UPDATE SET score = EXCLUDED.score, updated_at = clock_timestamp()
+    WHERE "Rating".score IS DISTINCT FROM EXCLUDED.score
+  `;
+}
+
+export function readInteractions(db: Database, id: string) {
+  return db.$transaction(async tx => {
+    const item = await tx.catalogItem.findFirst({
+      where: { id, ...visibleWork }, select: { _count: { select: { likes: true } } },
+    });
+    if (!item) missing();
+    const rating = await tx.rating.aggregate({
+      where: { catalog_item_id: id }, _avg: { score: true }, _count: { score: true },
+    });
+    return { contentLikeCount: item._count.likes, ratingAverage: rating._avg.score, ratingCount: rating._count.score };
+  }, { isolationLevel: 'RepeatableRead' });
 }
