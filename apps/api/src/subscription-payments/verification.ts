@@ -65,7 +65,15 @@ export async function verifySubscriptionPayment(db: Database, target: Verificati
     if ('conflict' in receipt) return 'support_review';
     if (!receipt.isNew && receipt.receipt.delivery_state !== 'waiting_for_unblock') return receipt.receipt.delivery_state;
 
-    return deliverReceipt(context, receipt.receipt, receipt.isNew);
+    const status = await deliverReceipt(context, receipt.receipt, receipt.isNew);
+    if (receipt.isNew) {
+      const active = status === 'delivered' && await tx.$queryRaw<{ active: boolean }[]>`
+        SELECT starts_at <= clock_timestamp() AS active FROM "SubscriptionPeriod" WHERE order_id = ${order.id}::uuid
+      `;
+      await enqueueFinancialSms(tx, receipt.receipt.id, 'payment_confirmed',
+        active && active[0]?.active ? 'پرداخت اشتراک شما تأیید شد.' : 'پرداخت اشتراک شما تأیید شد. اشتراک هنوز فعال نیست.');
+    }
+    return status;
   });
 }
 
@@ -194,6 +202,7 @@ export async function deliverReceipt(context: LockedPayment, receipt: PaymentRec
     }
     return delivery_state;
   }
+  if (await tx.paymentRefund.findUnique({ where: { receipt_id: receipt.id }, select: { id: true } })) return hold('refunded');
   if (!planActive || (!manual && (attempt.plan_review_required_at || order.nonpayable_reason === 'plan_deactivated'))) return hold('plan_deactivated');
   if (receipt.amount !== order.amount_snapshot || receipt.unit !== order.unit_snapshot) return hold('payment_mismatch');
   if (!manual && order.status === 'cancelled') return hold('order_cancelled');

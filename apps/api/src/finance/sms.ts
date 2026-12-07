@@ -31,7 +31,13 @@ export async function dispatchFinancialSms(db: Database, sender: FinancialSmsSen
   const target = await db.paymentReceipt.findUniqueOrThrow({ where: { id: job.receipt_id },
     select: { attempt: { select: { order: { select: { user: { select: { mobile_key: true, deleted_at: true } } } } } } } });
   const user = target.attempt.order.user;
-  const skipped = user.deleted_at !== null;
+  const [active] = job.period_id ? await db.$queryRaw<{ active: boolean }[]>`
+    SELECT (period.revoked_at IS NULL AND account.status = 'active' AND account.blocked_at IS NULL
+      AND period.starts_at <= clock_timestamp() AND period.ends_at > clock_timestamp()) AS active
+    FROM "SubscriptionPeriod" AS period JOIN "UserAccount" AS account ON account.id = period.user_id
+    WHERE period.id = ${job.period_id}::uuid
+  ` : [];
+  const skipped = user.deleted_at !== null || (job.period_id !== null && active?.active !== true);
   const sent = !skipped && await callGateway(async signal => {
     await sender.send({ mobile: user.mobile_key, message: job.message, idempotencyKey: job.id, signal });
     return true;

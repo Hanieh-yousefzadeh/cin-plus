@@ -738,6 +738,7 @@ enum PaymentReceiptHoldReason {
   account_ineligible
   timeline_unset
   other_review
+  refunded
 }
 
 enum SubscriptionPeriodOrigin {
@@ -847,6 +848,9 @@ model PaymentReceipt {
 
   smsJobs FinancialSms[]
 
+  refund         PaymentRefund?
+  refundEvidence PaymentRefundEvidence[]
+
   @@unique([provider, merchant_scope, receipt_ref])
   @@unique([order_id, attempt_id, id])
 }
@@ -912,6 +916,10 @@ model SubscriptionPeriod {
 
   smsJobs FinancialSms[]
 
+  revoked_at           DateTime?      @db.Timestamptz(6)
+  revoked_by_refund_id String?        @db.Uuid
+  revocationRefund     PaymentRefund? @relation(fields: [revoked_by_refund_id, funding_receipt_id], references: [id, receipt_id], onDelete: Restrict, onUpdate: NoAction, map: "SubscriptionPeriod_revocation_funding_fkey")
+
   @@unique([user_id, queue_position])
 }
 
@@ -975,4 +983,49 @@ model FinancialSms {
   period          SubscriptionPeriod? @relation(fields: [period_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@unique([receipt_id, event])
+}
+
+model PaymentRefund {
+  id              String                  @id @db.Uuid
+  receipt_id      String                  @unique @db.Uuid
+  provider        String
+  merchant_scope  String
+  refund_ref      String
+  amount          BigInt
+  unit            String
+  refunded_at     DateTime                @db.Timestamptz(6)
+  verified_at     DateTime                @default(now()) @db.Timestamptz(6)
+  evidence_digest Bytes
+  receipt         PaymentReceipt          @relation(fields: [receipt_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  revokedPeriods  SubscriptionPeriod[]
+  conflicts       PaymentRefundEvidence[]
+
+  @@unique([provider, merchant_scope, refund_ref])
+  @@unique([id, receipt_id])
+}
+
+enum RefundEvidenceReason {
+  amount_or_unit_mismatch
+  reference_conflict
+  additional_refund
+}
+
+model PaymentRefundEvidence {
+  id                 String               @id @db.Uuid
+  receipt_id         String               @db.Uuid
+  original_refund_id String?              @db.Uuid
+  provider           String
+  merchant_scope     String
+  refund_ref         String
+  amount             BigInt
+  unit               String
+  refunded_at        DateTime             @db.Timestamptz(6)
+  verified_at        DateTime             @default(now()) @db.Timestamptz(6)
+  evidence_digest    Bytes                @unique
+  reason             RefundEvidenceReason
+  receipt            PaymentReceipt       @relation(fields: [receipt_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  originalRefund     PaymentRefund?       @relation(fields: [original_refund_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([receipt_id, verified_at, id])
+  @@index([provider, merchant_scope, refund_ref])
 }

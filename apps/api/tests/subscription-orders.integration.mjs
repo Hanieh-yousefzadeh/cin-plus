@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setUserBlocked } from '../dist/admin-users/service.js';
+import { synchronizeReceiptRefunds } from '../dist/finance/refunds.js';
+import { hasActiveSubscription } from '../dist/subscription-periods/service.js';
 import { dispatchFinancialSms } from '../dist/finance/sms.js';
 import { durableMockStore } from '../dist/subscription-payments/mock-store.js';
 import { claimPaymentVerification, reconcileNextPayment, resumeEligiblePayments, runPaymentWorker } from '../dist/subscription-payments/worker.js';
@@ -36,6 +38,11 @@ async function fixture(t) {
         await tx.financialAdminAction.deleteMany({ where: { order_id: orderIds } });
       });
       await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
+      await db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        await tx.paymentRefundEvidence.deleteMany({ where: { receipt: { order_id: orderIds } } });
+        await tx.paymentRefund.deleteMany({ where: { receipt: { order_id: orderIds } } });
+      });
       await db.supportConversation.deleteMany({ where: { owner_user_id: userIds } });
       await db.mockPaymentSession.deleteMany({ where: { order_id: orderIds } });
       await db.paymentReceiptConflict.deleteMany({ where: { OR: [
@@ -905,6 +912,7 @@ test('verified expiration retains later payment for review without reopening the
   const attempt = await dispatched(f, user, order);
   assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt, { kind: 'expired' })), 'expired');
   assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'expired');
+  assert.equal(await f.db.financialSms.count({ where: { receipt: { order_id: order.id } } }), 0);
   assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'support_review');
   assert.equal((await f.db.paymentReceipt.findFirstOrThrow({ where: { attempt_id: attempt.id } })).hold_reason, 'order_expired');
   assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
@@ -1326,4 +1334,163 @@ test('manual finance delivery blocks mismatches and unresolved conflicts and adm
   assert.deepEqual(outcomes.map(row => row.status).sort(), [200, 409]);
   assert.equal(await f.db.subscriptionPeriod.count({ where: { user_id: user.user_id, origin: 'purchased' } }), 1);
   assert.equal(await f.db.financialSms.count({ where: { receipt_id: { in: receipts.map(row => row.id) }, event: 'manual_activation' } }), 0);
+});
+
+function externalRefund(receipt, overrides = {}) {
+  return { provider: receipt.provider, merchantScope: receipt.merchant_scope, receiptReference: receipt.receipt_ref,
+    refundReference: randomUUID(), amount: receipt.amount, unit: receipt.unit, refundedAt: new Date(), ...overrides };
+}
+
+function refundVerifier(receipt, refunds) {
+  return {
+    provider: receipt.provider, merchantScope: receipt.merchant_scope,
+    async verifyRefunds({ receiptReference }) {
+      assert.equal(receiptReference, receipt.receipt_ref);
+      return refunds ? { kind: 'confirmed', refunds } : { kind: 'unknown' };
+    },
+  };
+}
+
+test('refund synchronization keeps duplicate/conflicting evidence and revokes only the funded active period', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const other = await f.user();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const otherOrder = await purchaseOrder(f, other, planId);
+  const [a, b] = await Promise.all([dispatched(f, user, order), dispatched(f, other, otherOrder)]);
+  assert.equal(await verifyEvidence(f, user, a, verifiedProof(a)), 'delivered');
+  assert.equal(await verifyEvidence(f, other, b, verifiedProof(b)), 'delivered');
+  assert.equal(await verifyEvidence(f, user, a, verifiedProof(a, { receiptReference: randomUUID() })), 'support_review');
+  const period = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: order.id } });
+  const main = await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: period.funding_receipt_id } });
+  const excess = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id, id: { not: main.id } } });
+  const unrelated = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: otherOrder.id } });
+  const active = who => hasActiveSubscription(f.db, who.user_id, BigInt(Date.now()) * 1000n);
+  assert.equal(await active(user), true);
+  const sync = (receipt, proofs) => synchronizeReceiptRefunds(f.db, receipt.id, refundVerifier(receipt, proofs));
+  await sync(excess, null);
+  assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: excess.id } }), 0);
+  await sync(excess, [externalRefund(excess, { amount: excess.amount - 1n })]);
+  assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: excess.id } }), 0);
+  assert.equal(await f.db.paymentRefundEvidence.count({ where: { receipt_id: excess.id, reason: 'amount_or_unit_mismatch' } }), 1);
+  const spare = externalRefund(excess);
+  await sync(excess, [spare, spare]);
+  assert.equal(await active(user), true);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'completed');
+
+  const proof = externalRefund(main);
+  const second = externalRefund(main);
+  await Promise.all([sync(main, [proof, second, second]), sync(main, [proof])]);
+  assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: main.id } }), 1);
+  assert.equal(await f.db.paymentRefundEvidence.count({ where: { receipt_id: main.id, reason: 'additional_refund' } }), 1);
+  assert.equal(await active(user), false);
+  assert.equal(await active(other), true);
+  const saved = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { id: period.id } });
+  assert.ok(saved.revoked_at);
+  assert.deepEqual(saved.starts_at, period.starts_at);
+  assert.deepEqual(saved.ends_at, period.ends_at);
+  assert.deepEqual(await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: main.id } }), main);
+  await sync(unrelated, [externalRefund(unrelated, { refundReference: second.refundReference })]);
+  assert.equal(await active(other), true);
+  assert.equal(await f.db.paymentRefundEvidence.count({ where: { receipt_id: unrelated.id, reason: 'reference_conflict' } }), 1);
+
+  const call = await f.start();
+  const read = path => call(finance + path, admin.token, undefined, undefined, 'GET');
+  const detail = await read('/orders/' + order.id);
+  assert.equal(detail.body.refunds.items.length, 2);
+  assert.equal(detail.body.refundEvidence.items.length, 2);
+  assert.equal(detail.body.refunds.items.some(row => 'evidence_digest' in row), false);
+  assert.deepEqual((await read('/orders?refundStatus=confirmed&planId=' + planId)).body.items.map(row => row.id), [order.id]);
+  assert.deepEqual((await read('/orders?reference=' + proof.refundReference)).body.items.map(row => row.id), [order.id]);
+  assert.equal(await f.db.financialSms.count({ where: { receipt_id: main.id, event: 'payment_confirmed' } }), 1);
+  assert.equal(await f.db.financialSms.count({ where: { receipt_id: main.id, event: 'manual_activation' } }), 0);
+  const replacement = await purchaseOrder(f, user, planId);
+  const c = await dispatched(f, user, replacement);
+  assert.equal(await verifyEvidence(f, user, c, verifiedProof(c)), 'delivered');
+  assert.equal(await active(user), true);
+});
+
+test('verified refunds exclude queued periods and never let a refunded paused period resume', async t => {
+  const f = await fixture(t);
+  const admin = await f.admin();
+  const user = await f.user();
+  const planId = await f.plan();
+  const active = await purchaseOrder(f, user, planId);
+  const future = await purchaseOrder(f, user, planId);
+  for (const order of [active, future]) {
+    const attempt = await dispatched(f, user, order);
+    assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'delivered');
+  }
+  const period = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: future.id } });
+  assert.ok(period.starts_at > new Date());
+  const receipt = await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: period.funding_receipt_id } });
+  await setUserBlocked(f.db, admin, user.user_id, true);
+  const proof = externalRefund(receipt);
+  await synchronizeReceiptRefunds(f.db, receipt.id, refundVerifier(receipt, [proof]));
+  await setUserBlocked(f.db, admin, user.user_id, false);
+  const saved = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { id: period.id } });
+  assert.ok(saved.revoked_at);
+  assert.equal(saved.starts_at, null);
+  assert.ok((await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: active.id } })).starts_at);
+  assert.ok(await hasActiveSubscription(f.db, user.user_id, BigInt(Date.now()) * 1000n));
+  const fresh = await f.session(user.user_id);
+  const another = await purchaseOrder(f, fresh, planId);
+  const replacement = await dispatched(f, fresh, another);
+  assert.equal(await verifyEvidence(f, fresh, replacement, verifiedProof(replacement)), 'delivered');
+  assert.ok((await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: another.id } })).starts_at > new Date());
+});
+
+test('simultaneous refund and manual delivery cannot leave the funded period usable', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const attempt = await dispatched(f, user, order);
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  const evidence = verifiedProof(attempt);
+  assert.equal(await verifyEvidence(f, user, attempt, evidence), 'support_review');
+  await verifyEvidence(f, user, attempt, evidence);
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  const pendingPayment = await f.db.financialSms.findUniqueOrThrow({
+    where: { receipt_id_event: { receipt_id: receipt.id, event: 'payment_confirmed' } },
+  });
+  assert.match(pendingPayment.message, /هنوز فعال نیست/);
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  const call = await f.start();
+  const approve = () => call(finance + '/orders/' + order.id + '/delivery-approvals', admin.token,
+    { receiptId: receipt.id }, randomUUID());
+  const [decision] = await Promise.all([
+    approve(), synchronizeReceiptRefunds(f.db, receipt.id, refundVerifier(receipt, [externalRefund(receipt)])),
+  ]);
+  assert.ok(decision.status === 200 || decision.status === 409);
+  const period = await f.db.subscriptionPeriod.findUnique({ where: { order_id: order.id } });
+  if (period) assert.ok(period.revoked_at);
+  assert.equal(await hasActiveSubscription(f.db, user.user_id, BigInt(Date.now()) * 1000n), false);
+  assert.equal((await approve()).status, 409);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'refunded');
+});
+
+test('payment worker verifies externally supplied refunds without an admin-supplied success flag', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const attempt = await dispatched(f, user, order);
+  await verifyEvidence(f, user, attempt, verifiedProof(attempt));
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  const adapter = { ...mockGateway(), ...refundVerifier(receipt, [externalRefund(receipt)]) };
+  const abort = new AbortController();
+  const worker = runPaymentWorker(f.db, adapter, abort.signal, 100);
+  try {
+    for (let i = 0; i < 40; i++) {
+      if (await f.db.paymentRefund.findUnique({ where: { receipt_id: receipt.id } })) break;
+      await pause(50);
+    }
+    assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: receipt.id } }), 1);
+  } finally {
+    abort.abort();
+    await worker;
+  }
 });

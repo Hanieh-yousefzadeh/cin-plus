@@ -9,7 +9,7 @@ import { catalogWrite } from '../catalog/service.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
 import { actionInput, option, optionalId, orderQuery, page, pageKeys } from './input.js';
-import { listConflicts, listOrders, orderActions, orderActivity, readConflict, readOrder } from './queries.js';
+import { listConflicts, listOrders, orderActions, orderActivity, orderRefunds, readConflict, readOrder } from './queries.js';
 
 export const financeRouter = express.Router();
 financeRouter.use(noStore, requireAdminSession);
@@ -28,6 +28,13 @@ for (const kind of ['attempts', 'receipts', 'periods'] as const) {
     rejectBody(req);
     const paging = page(fields(req.query, pageKeys));
     res.json(await catalogWrite(db, res.locals.adminSession, tx => orderActivity(tx, uuid(req.params.id), kind, paging)));
+  }));
+}
+for (const [path, evidence] of [['refunds', false], ['refund-evidence', true]] as const) {
+  financeRouter.get('/orders/:id/' + path, endpoint(async (db, req, res) => {
+    rejectBody(req);
+    const paging = page(fields(req.query, pageKeys));
+    res.json(await catalogWrite(db, res.locals.adminSession, tx => orderRefunds(tx, uuid(req.params.id), paging, evidence)));
   }));
 }
 financeRouter.get('/orders/:id/actions', endpoint(async (db, req, res) => {

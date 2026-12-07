@@ -20,9 +20,13 @@ const view = object({
 const attempt = object({ id, status: string, provider: string, merchant_scope: string, gateway_ref: nullable(string),
   started_at: date, verified_at: nullable(date), plan_review_required_at: nullable(date) });
 const receipt = object({ id, order_id: id, attempt_id: id, provider: string, merchant_scope: string, receipt_ref: string,
-  amount, unit: string, gateway_paid_at: nullable(date), verified_at: date, delivery_state: string, hold_reason: nullable(string) });
+  amount, unit: string, gateway_paid_at: nullable(date), verified_at: date, delivery_state: string, hold_reason: nullable(string), refundStatus: { type: 'string', enum: ['none', 'confirmed'] } });
 const period = object({ id, starts_at: nullable(date), ends_at: nullable(date), first_started_at: nullable(date),
-  admin_approved_at: nullable(date), funding_receipt_id: id, funding_attempt_id: id });
+  admin_approved_at: nullable(date), funding_receipt_id: id, funding_attempt_id: id, revoked_at: nullable(date), revoked_by_refund_id: nullable(id) });
+const refundFields = { id, receipt_id: id, provider: string, merchant_scope: string, refund_ref: string,
+  amount, unit: string, refunded_at: date, verified_at: date };
+const refund = object(refundFields);
+const refundEvidence = object({ ...refundFields, reason: string, original_refund_id: nullable(id) });
 const conflict = object({ id, existing_receipt_id: id, observed_order_id: id, observed_attempt_id: id, observed_amount: amount,
   observed_unit: string, observed_paid_at: nullable(date), first_verified_at: date, resolved_at: nullable(date), resolution: nullable({ type: 'string', enum: Object.values(FinancialConflictResolution) }),
   existingReceipt: object({ order_id: id, receipt_ref: string, provider: string, merchant_scope: string }) });
@@ -57,11 +61,13 @@ export const financePaths = {
     query('paidUndelivered', boolQuery), query('from', date), query('to', date),
   ]),
   '/admin/finance/orders/{id}': get('Inspect financial order', object({ ...view.properties, attempts: paged(attempt),
-    receipts: paged(receipt), periods: paged(period), conflicts: paged(conflict), refunds: paged({ type: 'object' }),
+    receipts: paged(receipt), periods: paged(period), conflicts: paged(conflict), refunds: paged(refund), refundEvidence: paged(refundEvidence),
     actions: paged(action) }), [pathId()]),
   '/admin/finance/orders/{id}/attempts': get('List order attempts', paged(attempt), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/receipts': get('List order receipts', paged(receipt), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/periods': get('List order periods', paged(period), [pathId(), ...pageParams]),
+  '/admin/finance/orders/{id}/refunds': get('List independently confirmed full refunds', paged(refund), [pathId(), ...pageParams]),
+  '/admin/finance/orders/{id}/refund-evidence': get('List conflicting refund evidence', paged(refundEvidence), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/actions': get('List financial order actions', paged(action), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/delivery-approvals': mutation('Approve held delivery', { receiptId: id }, ['receiptId'], object({
     actionId: id, outcome: string, periodId: id, previousHoldReason: nullable(string),

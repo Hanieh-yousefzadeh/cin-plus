@@ -1,3 +1,4 @@
+import type { RefundVerifier } from '../finance/refunds.js';
 import { durableMockStore, memoryMockStore, type MockPaymentStore } from './mock-store.js';
 import type { Database } from '../user-auth/service.js';
 
@@ -20,6 +21,7 @@ export type GatewayVerification = { kind: 'pending' } | VerifiedPayment |
 export interface PaymentGateway {
   readonly provider: string;
   readonly merchantScope: string;
+  verifyRefunds?: RefundVerifier['verifyRefunds'];
   // Only a definitive rejection may release the order for another attempt.
   createSession(input: GatewayAttempt & { amountToman: bigint; signal: AbortSignal }): Promise<GatewaySession>;
   checkoutUrl(reference: string): string;
