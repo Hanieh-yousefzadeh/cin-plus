@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { CatalogError } from '../catalog/input.js';
 import type { SupportDeliveryChannel } from '../generated/prisma/client.js';
 import type { Transaction } from '../user-auth/service.js';
@@ -51,18 +51,64 @@ export async function lockTicket(tx: Transaction, ticketId: string, owner?: stri
   return ticket;
 }
 
-export async function sendMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[], channel?: SupportDeliveryChannel) {
-  const ticket = await lockTicket(tx, ticketId, sender.user);
-  if (ticket.status === 'CLOSED') throw new CatalogError(409, 'Support ticket is closed.');
-  return storeMessage(tx, ticketId, sender, body, files, channel);
+type Submission = {
+  sender: Sender;
+  body: string;
+  files: AttachmentInput[];
+  channel?: SupportDeliveryChannel;
+  key: string;
+  digest: string;
+};
+
+export function messageSubmission(sender: Sender, key: string, body: string, files: AttachmentInput[], channel?: SupportDeliveryChannel): Submission {
+  const payload = [body, channel ?? null, files.map(file => [file.format, file.size_bytes, file.digest])];
+  return { sender, key, body, files, channel, digest: createHash('sha256').update(JSON.stringify(payload)).digest('hex') };
 }
 
-async function storeMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[], channel?: SupportDeliveryChannel) {
+async function getMessageReplay(tx: Transaction, ticketId: string, submission: Submission) {
+  const { sender, key, digest } = submission;
+  const original = await tx.supportMessage.findFirst({
+    where: { conversation_id: ticketId, sender_user_id: sender.user ?? null, sender_admin_id: sender.admin ?? null,
+      idempotency_key: key },
+    select: { ...messageSummary, payload_digest: true, delivery_status: true },
+  });
+  if (!original) return;
+  const { payload_digest, delivery_status, ...message } = original;
+  if (payload_digest !== digest) throw new CatalogError(409, 'Idempotency-Key was already used with a different support message.');
+  return { created: false, message: projectMessage(message), deliveryStatus: delivery_status };
+}
+
+async function checkSubmission(tx: Transaction, ticketId: string, submission: Submission) {
+  const ticket = await lockTicket(tx, ticketId, submission.sender.user);
+  const replay = await getMessageReplay(tx, ticketId, submission);
+  if (replay) return replay;
+  if (ticket.status === 'CLOSED') throw new CatalogError(409, 'Support ticket is closed.');
+}
+
+export async function prepareMessageUpload(tx: Transaction, ticketId: string, submission: Submission) {
+  const replay = await checkSubmission(tx, ticketId, submission);
+  if (replay) return replay;
+  await checkAttachmentPolicy(tx, submission.files);
+}
+
+export async function sendMessage(tx: Transaction, ticketId: string, submission: Submission) {
+  const replay = await checkSubmission(tx, ticketId, submission);
+  if (replay) return replay;
+  const { sender, body, files, channel, key, digest } = submission;
+  const message = await storeMessage(tx, ticketId, sender, body, files, { channel, key, digest });
+  return { created: true, message, deliveryStatus: null };
+}
+
+async function storeMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[],
+  request?: Pick<Submission, 'channel' | 'key' | 'digest'>,
+) {
   await checkAttachmentPolicy(tx, files);
+  const attachmentRows = files.map(({ digest: _digest, ...file }) => file);
   const row = await tx.supportMessage.create({
     data: { id: randomUUID(), conversation_id: ticketId, sender_user_id: sender.user,
-      sender_admin_id: sender.admin, body, external_channel: channel, delivery_status: channel ? 'PENDING' : undefined,
-      attachments: files.length ? { createMany: { data: files } } : undefined },
+      sender_admin_id: sender.admin, body, external_channel: request?.channel, delivery_status: request?.channel ? 'PENDING' : undefined,
+      idempotency_key: request?.key, payload_digest: request?.digest,
+      attachments: files.length ? { createMany: { data: attachmentRows } } : undefined },
     select: messageSummary,
   });
   return projectMessage(row);

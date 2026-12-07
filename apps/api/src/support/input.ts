@@ -1,4 +1,4 @@
-import { fields, invalid } from '../catalog/input.js';
+import { CatalogError, fields, invalid } from '../catalog/input.js';
 
 export const messageLimit = 10000;
 
@@ -14,4 +14,11 @@ export function supportReplyInput(value: unknown): { body: string; deliveryChann
   const { body, deliveryChannel } = fields(value, ['body', 'deliveryChannel']);
   if (deliveryChannel !== undefined && deliveryChannel !== 'email' && deliveryChannel !== 'sms') invalid();
   return { body: supportMessageInput({ body }), deliveryChannel };
+}
+
+export function messageIdempotencyKey(value: string | undefined) {
+  if (!value || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) || value.length !== 36) {
+    throw new CatalogError(400, 'Idempotency-Key header must contain one UUID.');
+  }
+  return value.toLowerCase();
 }

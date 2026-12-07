@@ -94,3 +94,13 @@ test('only admin responses select external channels and OpenAPI distinguishes co
   assert.deepEqual(admin.responses['201'].content['application/json'].schema.properties.delivery.properties.status.enum,
     ['PENDING', 'UNAVAILABLE', 'INELIGIBLE', 'SENT', 'FAILED']);
 });
+
+test('support message OpenAPI requires a UUID retry key and declares a replay response', () => {
+  for (const prefix of ['me', 'admin']) {
+    const post = openApiDocument.paths['/' + prefix + '/support/tickets/{ticketId}/messages'].post;
+    const key = post.parameters.find(parameter => parameter.name === 'Idempotency-Key');
+    assert.deepEqual([key.in, key.required, key.schema.format], ['header', true, 'uuid']);
+    assert.ok(post.responses[200]);
+    assert.ok(post.responses[409]);
+  }
+});

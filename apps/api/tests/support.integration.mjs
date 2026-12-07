@@ -1,6 +1,6 @@
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { crc32 } from 'node:zlib';
-import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -71,9 +71,10 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
   const admin = await createSession(db, adminId, 'admin');
   http = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, new LocalMediaStorage(directory), senders), disconnectDatabase);
   const base = 'http://127.0.0.1:' + http.server.address().port;
-  async function call(path, method, token, body) {
+  async function call(path, method, token, body, key = randomUUID()) {
     const response = await fetch(base + path, { method, signal: AbortSignal.timeout(10000), headers: {
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...(key && method === 'POST' && path.endsWith('/messages') ? { 'Idempotency-Key': key } : {}),
       ...(body === undefined || body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
     }, body: body === undefined || body instanceof FormData ? body : JSON.stringify(body) });
     return { status: response.status, cache: response.headers.get('cache-control'),
@@ -239,6 +240,85 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     assert.equal(await db.supportMessage.count({ where: { conversation_id: ticket.id } }), messages);
     assert.equal(await db.supportAttachment.count({ where: { message: { conversation_id: ticket.id } } }), attachments);
     assert.equal((await upload(good)).status, 201);
+  });
+
+  await t.test('user and admin retries return the same persisted message and scope the key to sender and ticket', async () => {
+    const ticket = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
+    const userPath = mine + '/' + ticket.id + '/messages';
+    const adminPath = managed + '/' + ticket.id + '/messages';
+    const key = randomUUID();
+    const body = { body: 'once' };
+    assert.equal((await call(userPath, 'POST', first, body, null)).status, 400);
+    assert.equal((await call(adminPath, 'POST', admin, body, 'invalid')).status, 400);
+    assert.equal((await call(userPath, 'POST', second, body, key)).status, 404);
+    const user = await Promise.all(Array.from({ length: 4 }, () => call(userPath, 'POST', first, body, key)));
+    assert.deepEqual(user.map(result => result.status).sort(), [200, 200, 200, 201]);
+    assert.equal(new Set(user.map(result => result.body.id)).size, 1);
+    assert.equal((await call(userPath, 'POST', first, { body: 'changed' }, key)).status, 409);
+    assert.notEqual((await call(userPath, 'POST', first, body, randomUUID())).body.id, user[0].body.id);
+
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let sends = 0;
+    senders.sms = { async send() {
+      sends++;
+      started.resolve();
+      await release.promise;
+    } };
+    const reply = { ...body, deliveryChannel: 'sms' };
+    const firstReply = call(adminPath, 'POST', admin, reply, key);
+    let repeated;
+    try {
+      await Promise.race([started.promise, firstReply.then(() => assert.fail('No delivery attempt'))]);
+      repeated = await call(adminPath, 'POST', admin, reply, key);
+      assert.equal(repeated.status, 200);
+      assert.deepEqual(repeated.body.delivery, { channel: 'sms', status: 'PENDING' });
+      assert.equal((await call(adminPath, 'POST', admin, { ...reply, deliveryChannel: 'email' }, key)).status, 409);
+    } finally {
+      release.resolve();
+    }
+    const delivered = await firstReply;
+    assert.equal(delivered.status, 201);
+    assert.notEqual(delivered.body.id, user[0].body.id);
+    assert.equal(delivered.body.id, repeated.body.id);
+    const after = await call(adminPath, 'POST', admin, reply, key);
+    assert.equal(after.status, 200);
+    assert.deepEqual(after.body, delivered.body);
+    assert.equal(sends, 1);
+    assert.equal(await db.supportMessage.count({ where: { conversation_id: ticket.id, idempotency_key: key } }), 2);
+    const original = await db.supportMessage.findUnique({ where: { id: delivered.body.id } });
+    await assert.rejects(db.supportMessage.create({ data: { ...original, id: randomUUID() } }), { code: 'P2002' });
+
+    assert.equal((await call(managed + '/' + ticket.id + '/close', 'POST', admin)).status, 204);
+    assert.equal((await call(adminPath, 'POST', admin, reply, key)).status, 200);
+    assert.equal((await call(adminPath, 'POST', admin, reply)).status, 409);
+    assert.equal((await call(userPath, 'POST', first, body)).status, 409);
+    assert.equal(sends, 1);
+    assert.equal((await call(mine + '/' + ticket.id + '/reopen', 'POST', first)).status, 204);
+  });
+
+  await t.test('attachment retries compare file bytes and clean retry staging even after settings change', async () => {
+    const ticket = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
+    const url = mine + '/' + ticket.id + '/messages';
+    const key = randomUUID();
+    function submit(data) {
+      return call(url, 'POST', first, multipart('with attachment', [['one.txt', data]]), key);
+    }
+    const created = await submit('original');
+    assert.equal(created.status, 201);
+    const stored = (await readdir(join(directory, 'support'))).sort();
+    const current = await call(settings, 'GET', admin);
+    try {
+      assert.equal((await call(settings, 'PATCH', admin, { formats: [], max_file_bytes: 1 })).status, 200);
+      const retry = await submit('original');
+      assert.equal(retry.status, 200);
+      assert.deepEqual(retry.body, created.body);
+      assert.equal((await submit('modified')).status, 409);
+    } finally {
+      await call(settings, 'PATCH', admin, current.body);
+    }
+    assert.deepEqual((await readdir(join(directory, 'support'))).sort(), stored);
+    assert.equal(await db.supportAttachment.count({ where: { message_id: created.body.id } }), 1);
   });
 
   await t.test('external delivery is optional, confirms only eligible destinations, and never owns the internal reply', async () => {

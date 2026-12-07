@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants, createWriteStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { Transform } from 'node:stream';
@@ -17,7 +17,7 @@ const maxMultipartBytes = maxMessageBytes + 128 * 1024;
 
 export const attachmentSummary = { id: true, format: true, mime_type: true, size_bytes: true } as const;
 const settingsFields = { formats: true, max_file_bytes: true } as const;
-export type AttachmentInput = { id: string; object_key: string; format: SupportFileFormat; mime_type: string; size_bytes: number };
+export type AttachmentInput = { id: string; object_key: string; format: SupportFileFormat; mime_type: string; size_bytes: number; digest: string };
 type AttachmentSettings = { formats: SupportFileFormat[]; max_file_bytes: number };
 
 class AttachmentLimit extends Error {}
@@ -101,6 +101,7 @@ async function parseMultipart(req: Request, storage: MediaStorage, folder: strin
     const id = randomUUID();
     const key = folder + '/' + id;
     let size = 0;
+    const digest = createHash('sha256');
     // Consume all file streams even when a different part fails.
     const write = async () => {
       if (name !== 'attachments') invalid();
@@ -111,11 +112,11 @@ async function parseMultipart(req: Request, storage: MediaStorage, folder: strin
           size += chunk.length;
           aggregate += chunk.length;
           if (size > settings.max_file_bytes || aggregate > maxMessageBytes) callback(new AttachmentLimit());
-          else callback(null, chunk);
+          else { digest.update(chunk); callback(null, chunk); }
         },
       }), createWriteStream(storage.path(key), { flags: 'wx', mode: 0o600 }));
       if (stream.truncated) throw new AttachmentLimit();
-      return { id, object_key: key, format, mime_type: mimeTypes[format], size_bytes: size };
+      return { id, object_key: key, format, mime_type: mimeTypes[format], size_bytes: size, digest: digest.digest('hex') };
     };
     // Busboy may destroy an unfinished stream before pipeline has attached listeners.
     stream.on('error', cancel);
@@ -143,7 +144,6 @@ async function parseMultipart(req: Request, storage: MediaStorage, folder: strin
   }
   if (fileError) throw fileError;
   const files = (await Promise.all(pending)).filter(file => file !== null);
-  for (const file of files) await validateAttachment(storage.path(file.object_key), file.format);
   return { fields, files };
 }
 
@@ -157,20 +157,35 @@ export const supportAttachmentErrors: ErrorRequestHandler = (error: unknown, _re
 export async function withMessageInput<T>(
   db: Database, req: Request, storage: MediaStorage | undefined,
   write: (value: unknown, files: AttachmentInput[]) => Promise<T>,
-  allowedFields: readonly string[] = ['body'],
+  options: {
+    allowedFields?: readonly string[];
+    replay?: (value: unknown, files: AttachmentInput[]) => Promise<T | undefined>;
+    discard?: (result: T) => boolean;
+  } = {},
 ) {
   if (!req.is('multipart/form-data')) return write(req.body, []);
   if (!storage) throw new CatalogError(503, 'Support attachment storage is unavailable.');
   if (req.get('content-encoding') && req.get('content-encoding') !== 'identity') invalid();
   const folder = 'support/' + randomUUID();
-  const settings = await attachmentSettings(db);
+  // Retries must still work after settings change. Bound staging by system
+  // limits and apply current settings to new messages before validation and commit.
+  const settings = options.replay
+    ? { formats: [...formats], max_file_bytes: maxMessageBytes }
+    : await attachmentSettings(db);
   await storage.prepare(folder);
   let persistStarted = false;
   try {
-    const { fields, files } = await parseMultipart(req, storage, folder, settings, allowedFields);
+    const { fields, files } = await parseMultipart(req, storage, folder, settings, options.allowedFields ?? ['body']);
+    const replayed = await options.replay?.(fields, files);
+    if (replayed !== undefined) {
+      await storage.remove(folder).catch(() => {});
+      return replayed;
+    }
+    for (const file of files) await validateAttachment(storage.path(file.object_key), file.format);
     persistStarted = files.length > 0;
     const result = await write(fields, files);
-    if (!files.length) await storage.removeEmpty(folder).catch(() => {});
+    if (options.discard?.(result)) await storage.remove(folder).catch(() => {});
+    else if (!files.length) await storage.removeEmpty(folder).catch(() => {});
     return result;
   } catch (error) {
     // Unknown database failures can hide a successful commit. Never remove

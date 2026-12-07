@@ -5,6 +5,10 @@ import { messageLimit } from './input.js';
 
 const userSecurity = [{ userBearer: [] }];
 const ticketId = pathId('ticketId');
+const idempotencyKey = { name: 'Idempotency-Key', in: 'header', required: true,
+  schema: { type: 'string', format: 'uuid' },
+  description: 'برای هر پیام یک UUID بسازید و در تکرار همان درخواست آن را دوباره بفرستید. تکرار همان متن، کانال و پیوست‌ها پیام قبلی را با ۲۰۰ برمی‌گرداند، حتی پس از بسته شدن تیکت. تغییر ورودی با همان کلید ۴۰۹ است.',
+};
 const id = { type: 'string', format: 'uuid' };
 const date = { type: 'string', format: 'date-time' };
 const after = { name: 'after', in: 'query', schema: id, description: 'نشانگر صفحهٔ قبلی' };
@@ -36,7 +40,7 @@ const adminReplyInput = { ...jsonReply, content: { ...jsonReply.content, 'multip
 const adminMessage = { ...message, required: [...message.required, 'delivery'], properties: {
   ...message.properties, delivery: { type: 'object', nullable: true, required: ['channel', 'status'],
     properties: { channel, status: { type: 'string', enum: ['PENDING', 'UNAVAILABLE', 'INELIGIBLE', 'SENT', 'FAILED'] } },
-    description: 'پاسخ داخلی مستقل از ارسال ذخیره می‌شود. SENT یعنی پذیرش توسط سرویس ارسال تأیید شده است.',
+    description: 'پاسخ داخلی مستقل از ارسال ذخیره می‌شود. SENT یعنی سرویس، پذیرش ارسال را تأیید کرده است. پس از توقف فرایند، نتیجه ممکن است PENDING بماند. تکرار همان کلید ارسال تازه‌ای آغاز نمی‌کند.',
   },
 } };
 const adminTicket = { ...ticket, required: [...ticket.required, 'requester'], properties: {
@@ -50,6 +54,9 @@ const page = (entry: object) => ({ type: 'object', required: ['items', 'nextCurs
 } });
 const ok = (entry: object) => ({ ...errors, '200': jsonResponse('نتیجه', entry) });
 const created = (entry: object) => ({ ...errors, '201': jsonResponse('ثبت شد', entry) });
+const posted = (entry: object) => ({
+  ...created(entry), '200': jsonResponse('پیام قبلی همان درخواست، بدون ثبت یا ارسال دوباره', entry),
+});
 const done = { ...errors, '204': { description: 'انجام شد.' } };
 
 const allowedFormats = { type: 'array', uniqueItems: true, maxItems: formats.length, items: format };
@@ -73,8 +80,8 @@ export const supportPaths = {
   },
   '/me/support/tickets/{ticketId}/messages': {
     get: { summary: 'تاریخچهٔ تیکت کاربر', security: userSecurity, parameters: [ticketId, after, limit], responses: ok(page(message)) },
-    post: { summary: 'پیام تازه در تیکت باز', security: userSecurity, parameters: [ticketId], requestBody: messageInput,
-      responses: created(message) },
+    post: { summary: 'پیام تازه در تیکت باز', security: userSecurity, parameters: [ticketId, idempotencyKey], requestBody: messageInput,
+      responses: posted(message) },
   },
   '/me/support/tickets/{ticketId}/reopen': {
     post: { summary: 'بازگشایی تیکت توسط صاحب آن', security: userSecurity, parameters: [ticketId], responses: done },
@@ -87,8 +94,8 @@ export const supportPaths = {
   },
   '/admin/support/tickets/{ticketId}/messages': {
     get: { summary: 'تاریخچهٔ تیکت برای مدیر', security: adminSecurity, parameters: [ticketId, after, limit], responses: ok(page(adminMessage)) },
-    post: { summary: 'پاسخ مدیر در تیکت باز با ارسال بیرونی اختیاری', security: adminSecurity, parameters: [ticketId], requestBody: adminReplyInput,
-      responses: created(adminMessage) },
+    post: { summary: 'پاسخ مدیر در تیکت باز با ارسال بیرونی اختیاری', security: adminSecurity, parameters: [ticketId, idempotencyKey], requestBody: adminReplyInput,
+      responses: posted(adminMessage) },
   },
   '/admin/support/tickets/{ticketId}/close': {
     post: { summary: 'بستن تیکت توسط مدیر', security: adminSecurity, parameters: [ticketId], responses: done },

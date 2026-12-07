@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireAdminSession } from '../admin-auth/routes.js';
-import { CatalogError, fields, uuid } from '../catalog/input.js';
+import { fields, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
 import { catalogWrite } from '../catalog/service.js';
 import { favoritePage } from '../interactions/input.js';
@@ -8,11 +8,11 @@ import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js'
 import { asUser } from '../interactions/service.js';
 import { requireUserSession } from '../user-auth/routes.js';
 import type { MediaStorage } from '../media/storage.js';
-import { attachmentSettings, attachmentSettingsInput, findAttachment, setAttachmentSettings,
+import { type AttachmentInput, attachmentSettings, attachmentSettingsInput, findAttachment, setAttachmentSettings,
   streamAttachment, supportAttachmentErrors, withMessageInput } from './attachments.js';
 import { deliverSupportReply, type SupportReplySenders } from './delivery.js';
-import { supportMessageInput, supportReplyInput } from './input.js';
-import { closeTicket, createTicket, listMessages, listTickets, readTicket, reopenTicket, sendMessage } from './service.js';
+import { messageIdempotencyKey, supportMessageInput, supportReplyInput } from './input.js';
+import { closeTicket, createTicket, listMessages, listTickets, messageSubmission, prepareMessageUpload, readTicket, reopenTicket, sendMessage } from './service.js';
 
 const json = express.json({ limit: '64kb', inflate: false });
 const ticket = '/tickets/:ticketId';
@@ -70,31 +70,46 @@ export function createSupportRouters(storage?: MediaStorage, senders?: SupportRe
   userSupportRouter.post(messages, json, endpoint(async (db, req, res) => {
     fields(req.query, []);
     const id = uuid(req.params.ticketId);
+    const key = messageIdempotencyKey(req.get('Idempotency-Key'));
     const session = res.locals.userSession;
-    if (req.is('multipart/form-data')) {
-      const current = await asUser(db, session, (tx, owner) => readTicket(tx, id, owner));
-      if (current.status === 'CLOSED') throw new CatalogError(409, 'Support ticket is closed.');
-    }
+    if (req.is('multipart/form-data')) await asUser(db, session, (tx, owner) => readTicket(tx, id, owner));
+    const submission = (user: string, input: unknown, files: AttachmentInput[]) =>
+      messageSubmission({ user }, key, supportMessageInput(input), files);
     const result = await withMessageInput(db, req, storage, (input, files) =>
-      asUser(db, session, (tx, user) => sendMessage(tx, id, { user }, supportMessageInput(input), files)));
-    res.status(201).json(result);
+      asUser(db, session, (tx, user) => sendMessage(tx, id, submission(user, input, files))), {
+      replay: (input, files) => asUser(db, session, (tx, user) => prepareMessageUpload(tx, id, submission(user, input, files))),
+      discard: result => !result.created,
+    });
+    res.status(result.created ? 201 : 200).json(result.message);
   }));
   adminSupportRouter.post(messages, json, endpoint(async (db, req, res) => {
     fields(req.query, []);
     const id = uuid(req.params.ticketId);
+    const key = messageIdempotencyKey(req.get('Idempotency-Key'));
     const session = res.locals.adminSession;
-    if (req.is('multipart/form-data')) {
-      const current = await catalogWrite(db, session, tx => readTicket(tx, id));
-      if (current.status === 'CLOSED') throw new CatalogError(409, 'Support ticket is closed.');
-    }
-    const { message, channel } = await withMessageInput(db, req, storage, async (input, files) => {
+    if (req.is('multipart/form-data')) await catalogWrite(db, session, tx => readTicket(tx, id));
+    const submission = (input: unknown, files: AttachmentInput[]) => {
       const { body, deliveryChannel } = supportReplyInput(input);
-      const message = await catalogWrite(db, session, tx =>
-        sendMessage(tx, id, { admin: session.admin_id }, body, files, deliveryChannel));
-      return { message, channel: deliveryChannel };
-    }, ['body', 'deliveryChannel']);
-    const delivery = channel ? await deliverSupportReply(db, senders, channel, message, id) : null;
-    res.status(201).json({ ...message, delivery });
+      return messageSubmission({ admin: session.admin_id }, key, body, files, deliveryChannel);
+    };
+    const result = await withMessageInput(db, req, storage, async (input, files) => {
+      const request = submission(input, files);
+      const result = await catalogWrite(db, session, tx => sendMessage(tx, id, request));
+      return { ...result, channel: request.channel };
+    }, {
+      allowedFields: ['body', 'deliveryChannel'],
+      replay: async (input, files) => {
+        const request = submission(input, files);
+        const result = await catalogWrite(db, session, tx => prepareMessageUpload(tx, id, request));
+        if (result) return { ...result, channel: request.channel };
+      },
+      discard: result => !result.created,
+    });
+    const { message, created, channel, deliveryStatus } = result;
+    const delivery = !channel ? null : created
+      ? await deliverSupportReply(db, senders, channel, message, id)
+      : { channel, status: deliveryStatus };
+    res.status(created ? 201 : 200).json({ ...message, delivery });
   }));
 
   userSupportRouter.post(ticket + '/reopen', endpoint(async (db, req, res) => {

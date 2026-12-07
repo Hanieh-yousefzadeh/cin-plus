@@ -615,6 +615,8 @@ model SupportConversation {
 }
 
 model SupportMessage {
+  idempotency_key  String?                 @db.Uuid
+  payload_digest   String?
   external_channel SupportDeliveryChannel?
   delivery_status  SupportDeliveryStatus?
   attachments      SupportAttachment[]
@@ -628,6 +630,8 @@ model SupportMessage {
   ownerSender      SupportConversation?    @relation("OwnerMessages", fields: [conversation_id, sender_user_id], references: [id, owner_user_id], onDelete: Restrict, onUpdate: NoAction, map: "SupportMessage_owner_sender_fkey")
   adminSender      AdminAccount?           @relation(fields: [sender_admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
+  @@unique([conversation_id, sender_user_id, idempotency_key], map: "SupportMessage_user_idempotency_key")
+  @@unique([conversation_id, sender_admin_id, idempotency_key], map: "SupportMessage_admin_idempotency_key")
   @@index([conversation_id, created_at, id])
   @@index([sender_admin_id])
 }
