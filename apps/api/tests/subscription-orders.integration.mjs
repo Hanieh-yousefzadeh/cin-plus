@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setUserBlocked } from '../dist/admin-users/service.js';
+import { synchronizeReceiptRefunds } from '../dist/finance/refunds.js';
+import { hasActiveSubscription } from '../dist/subscription-periods/service.js';
+import { dispatchFinancialSms, enqueueFinancialSms } from '../dist/finance/sms.js';
 import { durableMockStore } from '../dist/subscription-payments/mock-store.js';
 import { claimPaymentVerification, reconcileNextPayment, resumeEligiblePayments, runPaymentWorker } from '../dist/subscription-payments/worker.js';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -28,8 +31,19 @@ async function fixture(t) {
       const userIds = { in: users };
       const orders = await db.subscriptionOrder.findMany({ where: { user_id: userIds }, select: { id: true } });
       const orderIds = { in: orders.map(({ id }) => id) };
-      await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
+      await db.financialSms.deleteMany({ where: { receipt: { order_id: orderIds } } });
       await db.idempotencyRecord.deleteMany({ where: { scope_key: userIds } });
+      await db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        await tx.financialAdminAction.deleteMany({ where: { order_id: orderIds } });
+      });
+      await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
+      await db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        await tx.paymentRefundEvidence.deleteMany({ where: { receipt: { order_id: orderIds } } });
+        await tx.paymentRefund.deleteMany({ where: { receipt: { order_id: orderIds } } });
+      });
+      await db.supportConversation.deleteMany({ where: { owner_user_id: userIds } });
       await db.mockPaymentSession.deleteMany({ where: { order_id: orderIds } });
       await db.paymentReceiptConflict.deleteMany({ where: { OR: [
         { observed_order_id: orderIds }, { existingReceipt: { order_id: orderIds } },
@@ -898,6 +912,7 @@ test('verified expiration retains later payment for review without reopening the
   const attempt = await dispatched(f, user, order);
   assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt, { kind: 'expired' })), 'expired');
   assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'expired');
+  assert.equal(await f.db.financialSms.count({ where: { receipt: { order_id: order.id } } }), 0);
   assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'support_review');
   assert.equal((await f.db.paymentReceipt.findFirstOrThrow({ where: { attempt_id: attempt.id } })).hold_reason, 'order_expired');
   assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
@@ -1138,4 +1153,427 @@ test('API startup leaves due payments untouched and parallel dedicated worker lo
     await Promise.all(loops);
   }
   assert.equal(dispatches, 1);
+});
+
+const finance = '/admin/finance';
+
+test('financial queries are private and paginate filtered orders with exact financial evidence', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const orders = await Promise.all([purchaseOrder(f, user, planId), purchaseOrder(f, user, planId)]);
+  const first = await dispatched(f, user, orders[0]);
+  const second = await dispatched(f, user, orders[1]);
+  const evidence = verifiedProof(first, { amount: maxPrice - 1n });
+  assert.equal(await verifyEvidence(f, user, first, evidence), 'support_review');
+  assert.equal(await verifyEvidence(f, user, second, verifiedProof(second, { receiptReference: evidence.receiptReference })), 'support_review');
+  const call = await f.start();
+  const read = (path, token = admin.token) => call(finance + path, token, undefined, undefined, 'GET');
+  assert.equal((await read('/orders', user.token)).status, 401);
+  assert.equal((await read('/orders?limit=101')).status, 400);
+  assert.equal((await read('/orders?from=2025-02-30T00:00:00Z')).status, 400);
+  const all = await read('/orders?planId=' + planId + '&limit=1');
+  assert.equal(all.cacheControl, 'no-store');
+  assert.equal(all.body.items.length, 1);
+  const next = await read('/orders?planId=' + planId + '&limit=1&cursor=' + all.body.nextCursor);
+  assert.equal(next.body.items.length, 1);
+  assert.notEqual(next.body.items[0].id, all.body.items[0].id);
+  const filtered = await read('/orders?paidUndelivered=true&holdReason=payment_mismatch&reference=' + evidence.receiptReference);
+  assert.deepEqual(filtered.body.items.map(row => row.id), [orders[0].id]);
+  assert.equal((await read('/orders?attemptId=' + second.id)).body.items[0].id, orders[1].id);
+  const detail = await read('/orders/' + orders[0].id);
+  assert.equal(detail.body.amount_snapshot, maxPrice.toString());
+  assert.equal(detail.body.receipts.items[0].amount, (maxPrice - 1n).toString());
+  assert.equal(detail.body.conflicts.items[0].observed_order_id, orders[1].id);
+  assert.equal(detail.body.user.password_hash, undefined);
+  const conflicts = await read('/receipt-conflicts?open=true&orderId=' + orders[1].id);
+  assert.equal(conflicts.body.items.length, 1);
+  assert.equal((await read('/receipt-conflicts/' + conflicts.body.items[0].id)).body.evidence_digest, undefined);
+});
+
+async function financeConflict(f, user, planId) {
+  const original = await purchaseOrder(f, user, planId);
+  const observed = await purchaseOrder(f, user, planId);
+  const first = await dispatched(f, user, original);
+  const second = await dispatched(f, user, observed);
+  const proof = verifiedProof(first, { amount: maxPrice - 1n });
+  await verifyEvidence(f, user, first, proof);
+  await verifyEvidence(f, user, second, verifiedProof(second, { receiptReference: proof.receiptReference }));
+  return f.db.paymentReceiptConflict.findFirstOrThrow({ where: { observed_order_id: observed.id } });
+}
+
+test('financial conflict decisions are typed, append-only, idempotent and allow external follow-up', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const other = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const call = await f.start();
+  const ticketId = randomUUID();
+  const externalTicket = randomUUID();
+  await f.db.supportConversation.createMany({ data: [
+    { id: ticketId, owner_user_id: user.user_id }, { id: externalTicket, owner_user_id: other.user_id },
+  ] });
+  for (const outcome of ['duplicate_evidence', 'belongs_to_another_order', 'financial_mismatch']) {
+    const conflict = await financeConflict(f, user, planId);
+    const path = finance + '/receipt-conflicts/' + conflict.id + '/resolutions';
+    const request = (body, key = randomUUID(), token = admin.token) => call(path, token, body, key);
+    assert.equal((await request({ outcome }, randomUUID(), user.token)).status, 401);
+    assert.equal((await request({ outcome: 'close' })).status, 400);
+    assert.equal((await request({ outcome, ticketId: externalTicket })).status, 409);
+    const key = randomUUID();
+    const follow = await request({ outcome: 'external_follow_up_required' }, key);
+    assert.equal(follow.status, 200);
+    assert.equal(follow.body.resolved, false);
+    assert.deepEqual((await request({ outcome: 'external_follow_up_required' }, key)).body, follow.body);
+    assert.equal((await request({ outcome }, key)).status, 409);
+    assert.equal((await request({ outcome: 'external_follow_up_required' })).status, 409);
+    const resolved = await request({ outcome, reason: 'Reviewed externally', ticketId });
+    assert.equal(resolved.status, 200);
+    assert.equal(resolved.body.resolved, true);
+    assert.equal((await request({ outcome: 'external_follow_up_required' })).status, 409);
+    const history = await call(finance + '/orders/' + conflict.observed_order_id + '/actions', admin.token, undefined, undefined, 'GET');
+    assert.equal(history.body.items.length, 5);
+    const saved = history.body.items.find(item => item.id === resolved.body.actionId);
+    assert.equal(saved.ticket_id, ticketId);
+    assert.equal(saved.reason, 'Reviewed externally');
+    assert.equal(await f.db.paymentReceipt.count({ where: { order_id: conflict.observed_order_id } }), 0);
+    await assert.rejects(f.db.$executeRaw`DELETE FROM "FinancialAdminAction" WHERE id = ${saved.id}::uuid`);
+    await assert.rejects(f.db.$executeRaw`UPDATE "FinancialAdminAction" SET reason = 'changed' WHERE id = ${saved.id}::uuid`);
+  }
+});
+
+test('manual finance delivery revalidates holds, preserves declines and deduplicates activation SMS', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const attempt = await dispatched(f, user, order);
+  const otherOrder = await purchaseOrder(f, user, planId);
+  const call = await f.start();
+  const approval = finance + '/orders/' + order.id + '/delivery-approvals';
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'support_review');
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  const body = { receiptId: receipt.id };
+  assert.equal((await call(approval, user.token, body, randomUUID())).status, 401);
+  assert.equal((await call(approval, admin.token, body)).status, 400);
+  assert.equal((await call(approval, admin.token, body, randomUUID())).status, 409);
+  const declined = await call(finance + '/orders/' + order.id + '/delivery-declines', admin.token, body, randomUUID());
+  assert.equal(declined.status, 200);
+  assert.equal(declined.body.outcome, 'declined');
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  await resumeEligiblePayments(f.db, undefined, true);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  assert.equal((await call(approval, admin.token, body, randomUUID())).status, 409);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  assert.equal((await call(finance + '/orders/' + otherOrder.id + '/delivery-approvals', admin.token, body, randomUUID())).status, 409);
+
+  const key = randomUUID();
+  const successes = await Promise.all([call(approval, admin.token, body, key), call(approval, admin.token, body, key)]);
+  assert.deepEqual(successes.map(value => value.status), [200, 200]);
+  assert.deepEqual(successes[0].body, successes[1].body);
+  assert.equal(successes[0].body.previousHoldReason, 'plan_deactivated');
+  assert.equal(successes[0].body.approvedAt, successes[0].body.startsAt);
+  assert.equal((await call(approval, admin.token, { ...body, reason: 'changed' }, key)).status, 409);
+  assert.equal((await call(approval, admin.token, body, randomUUID())).status, 409);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 1);
+  assert.equal(await f.db.financialAdminAction.count({ where: { order_id: order.id, operation: 'decline_delivery' } }), 1);
+  const sms = await f.db.financialSms.findFirstOrThrow({ where: { receipt_id: receipt.id, event: 'manual_activation' } });
+  const notices = new Set();
+  let calls = 0;
+  const sender = { async send(input) {
+    if (input.idempotencyKey !== sms.id) throw new Error('Temporarily unavailable');
+    notices.add(input.idempotencyKey);
+    if (++calls === 1) throw new Error('Lost acknowledgment');
+  } };
+  for (let i = 0; i < 3; i++) {
+    const { sent_at } = await f.db.financialSms.findUniqueOrThrow({ where: { id: sms.id } });
+    if (sent_at) break;
+    await f.db.financialSms.update({ where: { id: sms.id }, data: { next_attempt_at: new Date(0) } });
+    await dispatchFinancialSms(f.db, sender);
+  }
+  assert.equal(calls, 2);
+  assert.equal(notices.size, 1);
+  assert.ok((await f.db.financialSms.findUniqueOrThrow({ where: { id: sms.id } })).sent_at);
+});
+
+test('financial SMS keep their original destination through blocking, duplicate enqueue and worker restart', async t => {
+  const f = await fixture(t);
+  const mobile = randomUUID();
+  const user = await f.user({ mobile_key: mobile });
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const attempt = await dispatched(f, user, order);
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'support_review');
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  const call = await f.start();
+  const approval = await call(finance + '/orders/' + order.id + '/delivery-approvals', admin.token,
+    { receiptId: receipt.id }, randomUUID());
+  assert.equal(approval.status, 200);
+  const jobs = () => f.db.financialSms.findMany({ where: { receipt_id: receipt.id }, orderBy: { event: 'asc' } });
+  const [payment, activation] = await jobs();
+  assert.equal(payment.event, 'payment_confirmed');
+  assert.equal(activation.event, 'manual_activation');
+  assert.ok([payment, activation].every(job => job.destination_mobile === mobile));
+  const checksum = job => [job.id, job.event, job.period_id, job.destination_mobile, job.message];
+
+  const newMobile = randomUUID();
+  await f.db.userAccount.update({ where: { id: user.user_id }, data: { mobile_key: newMobile, mobile_verified_at: new Date() } });
+  await f.db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "UserAccount" WHERE id = ${user.user_id}::uuid FOR UPDATE`;
+    await enqueueFinancialSms(tx, receipt.id, 'payment_confirmed', 'duplicate');
+    await enqueueFinancialSms(tx, receipt.id, 'manual_activation', 'duplicate', activation.period_id);
+  });
+  assert.deepEqual((await jobs()).map(checksum), [payment, activation].map(checksum));
+  await assert.rejects(f.db.$executeRaw`
+    UPDATE "FinancialSms" SET destination_mobile = ${newMobile} WHERE id = ${activation.id}::uuid
+  `, error => error.meta?.driverAdapterError?.cause?.originalCode === '23514');
+  await assert.rejects(f.db.$executeRaw`
+    INSERT INTO "FinancialSms" (id, receipt_id, event, message)
+    VALUES (${randomUUID()}::uuid, ${receipt.id}::uuid, 'payment_confirmed', 'duplicate')
+    ON CONFLICT DO NOTHING
+  `, error => error.meta?.driverAdapterError?.cause?.originalCode === '23514');
+
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  const sends = [];
+  const unacknowledged = { async send(input) {
+    sends.push([input.idempotencyKey, input.mobile]);
+    throw new Error('Lost acknowledgment');
+  } };
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), true);
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), true);
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), false);
+  assert.deepEqual(sends, []);
+  for (const job of await jobs()) {
+    assert.equal(job.skipped_at, null);
+    assert.equal(job.sent_at, null);
+    assert.equal(job.lease_token, null);
+    assert.ok(job.next_attempt_at > new Date());
+  }
+
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  const makeDue = id => f.db.financialSms.update({ where: { id }, data: { next_attempt_at: new Date(0) } });
+  await makeDue(activation.id);
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), true);
+  assert.equal((await jobs())[1].sent_at, null);
+  await makeDue(activation.id);
+  await makeDue(payment.id);
+  const stop = new AbortController();
+  const acknowledged = new Set();
+  await runPaymentWorker(f.db, undefined, AbortSignal.any([stop.signal, AbortSignal.timeout(5_000)]), 100, {
+    async send(input) {
+      sends.push([input.idempotencyKey, input.mobile]);
+      acknowledged.add(input.idempotencyKey);
+      if (acknowledged.size === 2) stop.abort();
+    },
+  });
+  assert.deepEqual(acknowledged, new Set([activation.id, payment.id]));
+  assert.equal(sends.length, 3);
+  assert.deepEqual(sends[0], [activation.id, mobile]);
+  assert.deepEqual(sends.filter(([key]) => key === activation.id), [[activation.id, mobile], [activation.id, mobile]]);
+  assert.ok(sends.every(([, destination]) => destination === mobile));
+  const delivered = await jobs();
+  assert.deepEqual(delivered.map(checksum), [payment, activation].map(checksum));
+  assert.ok(delivered.every(job => job.sent_at && job.skipped_at === null));
+});
+
+test('manual finance delivery blocks mismatches and unresolved conflicts and admits only one future period', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const call = await f.start();
+  const approve = (orderId, receiptId) => call(finance + '/orders/' + orderId + '/delivery-approvals',
+    admin.token, { receiptId }, randomUUID());
+  const mismatch = await financeConflict(f, user, planId);
+  assert.equal((await approve(mismatch.observed_order_id, mismatch.existing_receipt_id)).status, 409);
+  const orders = await Promise.all([purchaseOrder(f, user, planId), purchaseOrder(f, user, planId)]);
+  const attempts = await Promise.all(orders.map(order => dispatched(f, user, order)));
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  for (const attempt of attempts) await verifyEvidence(f, user, attempt, verifiedProof(attempt));
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  const receipts = await f.db.paymentReceipt.findMany({ where: { order_id: { in: orders.map(order => order.id) } } });
+  await verifyEvidence(f, user, attempts[1], verifiedProof(attempts[1], {
+    receiptReference: receipts.find(row => row.order_id === orders[0].id).receipt_ref,
+  }));
+  const conflict = await f.db.paymentReceiptConflict.findFirstOrThrow({ where: { observed_order_id: orders[1].id } });
+  assert.equal((await approve(orders[0].id, conflict.existing_receipt_id)).status, 409);
+  assert.equal((await call(finance + '/receipt-conflicts/' + conflict.id + '/resolutions', admin.token,
+    { outcome: 'belongs_to_another_order' }, randomUUID())).status, 200);
+  const mismatchReceipt = await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: mismatch.existing_receipt_id } });
+  assert.equal((await approve(mismatchReceipt.order_id, mismatchReceipt.id)).status, 409);
+  await f.db.subscriptionPeriod.create({ data: {
+    id: randomUUID(), user_id: user.user_id, origin: 'manual', queue_position: 1n, duration_value: 1,
+    duration_unit: 'month', starts_at: new Date('2099-01-01'), ends_at: new Date('2099-02-01'),
+  } });
+  const outcomes = await Promise.all(receipts.map(row => approve(row.order_id, row.id)));
+  assert.deepEqual(outcomes.map(row => row.status).sort(), [200, 409]);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { user_id: user.user_id, origin: 'purchased' } }), 1);
+  assert.equal(await f.db.financialSms.count({ where: { receipt_id: { in: receipts.map(row => row.id) }, event: 'manual_activation' } }), 0);
+});
+
+function externalRefund(receipt, overrides = {}) {
+  return { provider: receipt.provider, merchantScope: receipt.merchant_scope, receiptReference: receipt.receipt_ref,
+    refundReference: randomUUID(), amount: receipt.amount, unit: receipt.unit, refundedAt: new Date(), ...overrides };
+}
+
+function refundVerifier(receipt, refunds) {
+  return {
+    provider: receipt.provider, merchantScope: receipt.merchant_scope,
+    async verifyRefunds({ receiptReference }) {
+      assert.equal(receiptReference, receipt.receipt_ref);
+      return refunds ? { kind: 'confirmed', refunds } : { kind: 'unknown' };
+    },
+  };
+}
+
+test('refund synchronization keeps duplicate/conflicting evidence and revokes only the funded active period', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const other = await f.user();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const otherOrder = await purchaseOrder(f, other, planId);
+  const [a, b] = await Promise.all([dispatched(f, user, order), dispatched(f, other, otherOrder)]);
+  assert.equal(await verifyEvidence(f, user, a, verifiedProof(a)), 'delivered');
+  assert.equal(await verifyEvidence(f, other, b, verifiedProof(b)), 'delivered');
+  assert.equal(await verifyEvidence(f, user, a, verifiedProof(a, { receiptReference: randomUUID() })), 'support_review');
+  const period = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: order.id } });
+  const main = await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: period.funding_receipt_id } });
+  const excess = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id, id: { not: main.id } } });
+  const unrelated = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: otherOrder.id } });
+  const active = who => hasActiveSubscription(f.db, who.user_id, BigInt(Date.now()) * 1000n);
+  assert.equal(await active(user), true);
+  const sync = (receipt, proofs) => synchronizeReceiptRefunds(f.db, receipt.id, refundVerifier(receipt, proofs));
+  await sync(excess, null);
+  assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: excess.id } }), 0);
+  await sync(excess, [externalRefund(excess, { amount: excess.amount - 1n })]);
+  assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: excess.id } }), 0);
+  assert.equal(await f.db.paymentRefundEvidence.count({ where: { receipt_id: excess.id, reason: 'amount_or_unit_mismatch' } }), 1);
+  const spare = externalRefund(excess);
+  await sync(excess, [spare, spare]);
+  assert.equal(await active(user), true);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'completed');
+
+  const proof = externalRefund(main);
+  const second = externalRefund(main);
+  await Promise.all([sync(main, [proof, second, second]), sync(main, [proof])]);
+  assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: main.id } }), 1);
+  assert.equal(await f.db.paymentRefundEvidence.count({ where: { receipt_id: main.id, reason: 'additional_refund' } }), 1);
+  assert.equal(await active(user), false);
+  assert.equal(await active(other), true);
+  const saved = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { id: period.id } });
+  assert.ok(saved.revoked_at);
+  assert.deepEqual(saved.starts_at, period.starts_at);
+  assert.deepEqual(saved.ends_at, period.ends_at);
+  assert.deepEqual(await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: main.id } }), main);
+  await sync(unrelated, [externalRefund(unrelated, { refundReference: second.refundReference })]);
+  assert.equal(await active(other), true);
+  assert.equal(await f.db.paymentRefundEvidence.count({ where: { receipt_id: unrelated.id, reason: 'reference_conflict' } }), 1);
+
+  const call = await f.start();
+  const read = path => call(finance + path, admin.token, undefined, undefined, 'GET');
+  const detail = await read('/orders/' + order.id);
+  assert.equal(detail.body.refunds.items.length, 2);
+  assert.equal(detail.body.refundEvidence.items.length, 2);
+  assert.equal(detail.body.refunds.items.some(row => 'evidence_digest' in row), false);
+  assert.deepEqual((await read('/orders?refundStatus=confirmed&planId=' + planId)).body.items.map(row => row.id), [order.id]);
+  assert.deepEqual((await read('/orders?reference=' + proof.refundReference)).body.items.map(row => row.id), [order.id]);
+  assert.equal(await f.db.financialSms.count({ where: { receipt_id: main.id, event: 'payment_confirmed' } }), 1);
+  assert.equal(await f.db.financialSms.count({ where: { receipt_id: main.id, event: 'manual_activation' } }), 0);
+  const replacement = await purchaseOrder(f, user, planId);
+  const c = await dispatched(f, user, replacement);
+  assert.equal(await verifyEvidence(f, user, c, verifiedProof(c)), 'delivered');
+  assert.equal(await active(user), true);
+});
+
+test('verified refunds exclude queued periods and never let a refunded paused period resume', async t => {
+  const f = await fixture(t);
+  const admin = await f.admin();
+  const user = await f.user();
+  const planId = await f.plan();
+  const active = await purchaseOrder(f, user, planId);
+  const future = await purchaseOrder(f, user, planId);
+  for (const order of [active, future]) {
+    const attempt = await dispatched(f, user, order);
+    assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'delivered');
+  }
+  const period = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: future.id } });
+  assert.ok(period.starts_at > new Date());
+  const receipt = await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: period.funding_receipt_id } });
+  await setUserBlocked(f.db, admin, user.user_id, true);
+  const proof = externalRefund(receipt);
+  await synchronizeReceiptRefunds(f.db, receipt.id, refundVerifier(receipt, [proof]));
+  await setUserBlocked(f.db, admin, user.user_id, false);
+  const saved = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { id: period.id } });
+  assert.ok(saved.revoked_at);
+  assert.equal(saved.starts_at, null);
+  assert.ok((await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: active.id } })).starts_at);
+  assert.ok(await hasActiveSubscription(f.db, user.user_id, BigInt(Date.now()) * 1000n));
+  const fresh = await f.session(user.user_id);
+  const another = await purchaseOrder(f, fresh, planId);
+  const replacement = await dispatched(f, fresh, another);
+  assert.equal(await verifyEvidence(f, fresh, replacement, verifiedProof(replacement)), 'delivered');
+  assert.ok((await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: another.id } })).starts_at > new Date());
+});
+
+test('simultaneous refund and manual delivery cannot leave the funded period usable', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const attempt = await dispatched(f, user, order);
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  const evidence = verifiedProof(attempt);
+  assert.equal(await verifyEvidence(f, user, attempt, evidence), 'support_review');
+  await verifyEvidence(f, user, attempt, evidence);
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  const pendingPayment = await f.db.financialSms.findUniqueOrThrow({
+    where: { receipt_id_event: { receipt_id: receipt.id, event: 'payment_confirmed' } },
+  });
+  assert.match(pendingPayment.message, /هنوز فعال نیست/);
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  const call = await f.start();
+  const approve = () => call(finance + '/orders/' + order.id + '/delivery-approvals', admin.token,
+    { receiptId: receipt.id }, randomUUID());
+  const [decision] = await Promise.all([
+    approve(), synchronizeReceiptRefunds(f.db, receipt.id, refundVerifier(receipt, [externalRefund(receipt)])),
+  ]);
+  assert.ok(decision.status === 200 || decision.status === 409);
+  const period = await f.db.subscriptionPeriod.findUnique({ where: { order_id: order.id } });
+  if (period) assert.ok(period.revoked_at);
+  assert.equal(await hasActiveSubscription(f.db, user.user_id, BigInt(Date.now()) * 1000n), false);
+  assert.equal((await approve()).status, 409);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'refunded');
+});
+
+test('payment worker verifies externally supplied refunds without an admin-supplied success flag', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const attempt = await dispatched(f, user, order);
+  await verifyEvidence(f, user, attempt, verifiedProof(attempt));
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  const adapter = { ...mockGateway(), ...refundVerifier(receipt, [externalRefund(receipt)]) };
+  const abort = new AbortController();
+  const worker = runPaymentWorker(f.db, adapter, abort.signal, 100);
+  try {
+    for (let i = 0; i < 40; i++) {
+      if (await f.db.paymentRefund.findUnique({ where: { receipt_id: receipt.id } })) break;
+      await pause(50);
+    }
+    assert.equal(await f.db.paymentRefund.count({ where: { receipt_id: receipt.id } }), 1);
+  } finally {
+    abort.abort();
+    await worker;
+  }
 });

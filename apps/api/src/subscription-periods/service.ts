@@ -12,8 +12,8 @@ const purchasedTerms: Record<SubscriptionPlanTerm, CalendarDuration> = {
 async function timelineTail(tx: Transaction, userId: string, asOf: bigint) {
   const [tail] = await tx.$queryRaw<{ position: bigint; ends_us: bigint; unscheduled: boolean }[]>`
     SELECT COALESCE(MAX(queue_position), 0)::bigint + 1 AS position,
-      GREATEST(${asOf}::bigint, (extract(epoch FROM MAX(ends_at)) * 1000000)::bigint) AS ends_us,
-      COALESCE(bool_or(ends_at IS NULL), false) AS unscheduled
+      GREATEST(${asOf}::bigint, (extract(epoch FROM MAX(ends_at) FILTER (WHERE revoked_at IS NULL)) * 1000000)::bigint) AS ends_us,
+      COALESCE(bool_or(ends_at IS NULL) FILTER (WHERE revoked_at IS NULL), false) AS unscheduled
     FROM "SubscriptionPeriod" WHERE user_id = ${userId}::uuid
   `;
   return tail;
@@ -25,7 +25,7 @@ export async function purchasedQueueCapacity(tx: Transaction, userId: string, as
   const [capacity] = await tx.$queryRaw<{ full: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM "SubscriptionPeriod"
-      WHERE user_id = ${userId}::uuid AND origin = 'purchased' AND first_started_at IS NULL
+      WHERE user_id = ${userId}::uuid AND revoked_at IS NULL AND origin = 'purchased' AND first_started_at IS NULL
         AND (starts_at IS NULL OR starts_at > ${timestampFromUs(asOf)}::timestamptz)
     ) AS full
   `;
@@ -81,7 +81,7 @@ export async function pauseSubscriptionPeriods(tx: Transaction, userId: string, 
         paused_remaining_us = CASE WHEN starts_at <= ${instant}::timestamptz
           THEN (extract(epoch FROM ends_at - ${instant}::timestamptz) * 1000000)::bigint ELSE NULL END,
         starts_at = NULL, ends_at = NULL
-    WHERE user_id = ${userId}::uuid AND ends_at > ${instant}::timestamptz
+    WHERE user_id = ${userId}::uuid AND revoked_at IS NULL AND ends_at > ${instant}::timestamptz
   `;
 }
 
@@ -96,7 +96,7 @@ export async function resumeSubscriptionPeriods(tx: Transaction, userId: string,
   const periods = await tx.$queryRaw<UnscheduledPeriod[]>`
     SELECT id, duration_value, duration_unit, paused_remaining_us
     FROM "SubscriptionPeriod"
-    WHERE user_id = ${userId}::uuid AND starts_at IS NULL
+    WHERE user_id = ${userId}::uuid AND revoked_at IS NULL AND starts_at IS NULL
     ORDER BY queue_position
   `;
   if (!periods.length) return;
@@ -114,4 +114,18 @@ export async function resumeSubscriptionPeriods(tx: Transaction, userId: string,
     `;
     start = end;
   }
+}
+
+// Eligibility for consumers of the subscription ledger. A refunded period is retained for history only.
+export async function hasActiveSubscription(tx: Pick<Transaction, '$queryRaw'>, userId: string, asOf: bigint) {
+  const instant = timestampFromUs(asOf);
+  const [result] = await tx.$queryRaw<{ active: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1 FROM "SubscriptionPeriod" AS period JOIN "UserAccount" AS account ON account.id = period.user_id
+      WHERE period.user_id = ${userId}::uuid AND account.status = 'active'
+        AND account.blocked_at IS NULL AND account.deleted_at IS NULL AND period.revoked_at IS NULL
+        AND period.starts_at <= ${instant}::timestamptz AND period.ends_at > ${instant}::timestamptz
+    ) AS active
+  `;
+  return result.active;
 }

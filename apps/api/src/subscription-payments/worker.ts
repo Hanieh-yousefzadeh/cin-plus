@@ -1,3 +1,5 @@
+import { synchronizeReceiptRefunds, type RefundVerifier } from '../finance/refunds.js';
+import { dispatchFinancialSms, type FinancialSmsSender } from '../finance/sms.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { Database } from '../user-auth/service.js';
@@ -84,7 +86,24 @@ export async function resumeEligiblePayments(db: Database, signal?: AbortSignal,
   }
 }
 
-export async function runPaymentWorker(db: Database, gateway: PaymentGateway | undefined, signal: AbortSignal, pollMs: number) {
+async function refundSweep(db: Database, verifier: RefundVerifier, signal: AbortSignal) {
+  let cursor: string | undefined;
+  while (!signal.aborted) {
+    const receipts = await db.paymentReceipt.findMany({
+      where: { provider: verifier.provider, merchant_scope: verifier.merchantScope, id: cursor ? { gt: cursor } : undefined },
+      orderBy: { id: 'asc' }, take: batchSize, select: { id: true },
+    });
+    for (const receipt of receipts) {
+      if (signal.aborted) return;
+      try { await synchronizeReceiptRefunds(db, receipt.id, verifier); }
+      catch { console.error('Financial refund verification could not complete.'); }
+    }
+    if (receipts.length < batchSize) return;
+    cursor = receipts[receipts.length - 1].id;
+  }
+}
+
+export async function runPaymentWorker(db: Database, gateway: PaymentGateway | undefined, signal: AbortSignal, pollMs: number, smsSender?: FinancialSmsSender) {
   async function reconcile() {
     while (!signal.aborted) {
       try {
@@ -100,5 +119,22 @@ export async function runPaymentWorker(db: Database, gateway: PaymentGateway | u
       await pause(pollMs, undefined, { signal }).catch(() => {});
     }
   }
-  await Promise.all([gateway ? reconcile() : undefined, resume()]);
+  async function sendSms(sender: FinancialSmsSender) {
+    while (!signal.aborted) {
+      try {
+        if (await dispatchFinancialSms(db, sender)) continue;
+      } catch { console.error('Financial SMS dispatch could not complete.'); }
+      await pause(pollMs, undefined, { signal }).catch(() => {});
+    }
+  }
+  async function refunds(verifier: RefundVerifier) {
+    while (!signal.aborted) {
+      try { await refundSweep(db, verifier, signal); }
+      catch { console.error('Financial refund sweep could not complete.'); }
+      await pause(30_000, undefined, { signal }).catch(() => {});
+    }
+  }
+  await Promise.all([gateway ? reconcile() : undefined, resume(), smsSender ? sendSms(smsSender) : undefined,
+    gateway?.verifyRefunds ? refunds({ provider: gateway.provider, merchantScope: gateway.merchantScope,
+      verifyRefunds: gateway.verifyRefunds.bind(gateway) }) : undefined]);
 }

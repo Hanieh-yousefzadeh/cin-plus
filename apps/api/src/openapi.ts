@@ -1,3 +1,4 @@
+import { financePaths } from './finance/openapi.js';
 import { supportPaths } from './support/openapi.js';
 import { commentPaths } from './interactions/comment-openapi.js';
 import { interactionPaths } from './interactions/openapi.js';
@@ -39,6 +40,7 @@ export const openApiDocument = {
   paths: {
     ...adminUsersPaths,
     ...subscriptionPlanPaths,
+    ...financePaths,
     ...subscriptionOrderPaths,
     ...subscriptionPaymentPaths,
     ...catalogPaths,

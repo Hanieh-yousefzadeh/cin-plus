@@ -1,9 +1,10 @@
+import { enqueueFinancialSms } from '../finance/sms.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { CatalogError } from '../catalog/input.js';
 import type { PaymentAttempt, PaymentReceipt, PaymentReceiptHoldReason, SubscriptionOrder } from '../generated/prisma/client.js';
 import { planPurchasedPeriod, purchasedQueueCapacity } from '../subscription-periods/service.js';
 import { timestampFromUs } from '../subscription-periods/calendar.js';
-import { withUserLock, type Database, type Transaction } from '../user-auth/service.js';
+import { type Database, type Transaction } from '../user-auth/service.js';
 import { callGateway, type GatewayVerification, type PaymentGateway, type VerifiedPayment } from './gateway.js';
 
 type VerificationTarget = { userId: string; orderId: string; attemptId: string };
@@ -64,7 +65,15 @@ export async function verifySubscriptionPayment(db: Database, target: Verificati
     if ('conflict' in receipt) return 'support_review';
     if (!receipt.isNew && receipt.receipt.delivery_state !== 'waiting_for_unblock') return receipt.receipt.delivery_state;
 
-    return deliverReceipt(context, receipt.receipt, receipt.isNew);
+    const status = await deliverReceipt(context, receipt.receipt, receipt.isNew);
+    if (receipt.isNew) {
+      const active = status === 'delivered' && await tx.$queryRaw<{ active: boolean }[]>`
+        SELECT starts_at <= clock_timestamp() AS active FROM "SubscriptionPeriod" WHERE order_id = ${order.id}::uuid
+      `;
+      await enqueueFinancialSms(tx, receipt.receipt.id, 'payment_confirmed',
+        active && active[0]?.active ? 'پرداخت اشتراک شما تأیید شد.' : 'پرداخت اشتراک شما تأیید شد. اشتراک هنوز فعال نیست.');
+    }
+    return status;
   });
 }
 
@@ -85,26 +94,32 @@ export async function resumeBlockedReceipt(db: Database, receiptId: string) {
 function withPaymentLock<T>(
   db: Database, target: VerificationTarget, planId: string, apply: (context: LockedPayment) => Promise<T>,
 ) {
-  return withUserLock(db, target.userId, async (tx, account) => {
-    const [plan] = await tx.$queryRaw<{ is_active: boolean }[]>`
-      SELECT is_active FROM "SubscriptionPlan" WHERE id = ${planId}::uuid FOR SHARE
-    `;
-    const [order] = await tx.$queryRaw<SubscriptionOrder[]>`
-      SELECT * FROM "SubscriptionOrder"
-      WHERE id = ${target.orderId}::uuid AND user_id = ${target.userId}::uuid
-        AND plan_id = ${planId}::uuid
-      FOR UPDATE
-    `;
-    if (!account || !plan || !order) throw new CatalogError(404, 'Payment attempt not found.');
-    const [attempt] = await tx.$queryRaw<LockedAttempt[]>`
-      SELECT attempt.*, attempt.started_at < purchase.payment_start_deadline AS started_in_time
-      FROM "PaymentAttempt" AS attempt JOIN "SubscriptionOrder" AS purchase ON purchase.id = attempt.order_id
-      WHERE attempt.id = ${target.attemptId}::uuid AND attempt.order_id = ${order.id}::uuid
-      FOR UPDATE OF attempt
-    `;
-    if (!attempt?.dispatch_claimed_at) throw new CatalogError(409, 'Payment attempt has no dispatch to verify.');
-    return apply({ tx, order, attempt, planActive: plan.is_active, account });
-  });
+  return db.$transaction(async tx => apply(await lockPayment(tx, target, planId)), { isolationLevel: 'ReadCommitted' });
+}
+
+export async function lockPayment(tx: Transaction, target: VerificationTarget, planId: string): Promise<LockedPayment> {
+  const [account] = await tx.$queryRaw<LockedPayment['account'][]>`
+    SELECT status, status = 'active' AND blocked_at IS NULL AND deleted_at IS NULL AS eligible
+    FROM "UserAccount" WHERE id = ${target.userId}::uuid FOR UPDATE
+  `;
+  const [plan] = await tx.$queryRaw<{ is_active: boolean }[]>`
+    SELECT is_active FROM "SubscriptionPlan" WHERE id = ${planId}::uuid FOR SHARE
+  `;
+  const [order] = await tx.$queryRaw<SubscriptionOrder[]>`
+    SELECT * FROM "SubscriptionOrder"
+    WHERE id = ${target.orderId}::uuid AND user_id = ${target.userId}::uuid
+      AND plan_id = ${planId}::uuid
+    FOR UPDATE
+  `;
+  if (!account || !plan || !order) throw new CatalogError(404, 'Payment attempt not found.');
+  const [attempt] = await tx.$queryRaw<LockedAttempt[]>`
+    SELECT attempt.*, attempt.started_at < purchase.payment_start_deadline AS started_in_time
+    FROM "PaymentAttempt" AS attempt JOIN "SubscriptionOrder" AS purchase ON purchase.id = attempt.order_id
+    WHERE attempt.id = ${target.attemptId}::uuid AND attempt.order_id = ${order.id}::uuid
+    FOR UPDATE OF attempt
+  `;
+  if (!attempt?.dispatch_claimed_at) throw new CatalogError(409, 'Payment attempt has no dispatch to verify.');
+  return { tx, order, attempt, planActive: plan.is_active, account };
 }
 
 async function savedReceipt(tx: Transaction, order: SubscriptionOrder, attempt: PaymentAttempt) {
@@ -145,6 +160,8 @@ async function persistReceipt(tx: Transaction, order: SubscriptionOrder, attempt
     receipt.amount === proof.amount && receipt.unit === proof.unit &&
     receipt.gateway_paid_at?.getTime() === proof.paidAt?.getTime();
   if (!same) {
+    // Serialize an observation from another account with delivery against the original evidence.
+    await tx.$queryRaw`SELECT id FROM "PaymentReceipt" WHERE id = ${receipt.id}::uuid FOR NO KEY UPDATE`;
     const digest = createHash('sha256').update(JSON.stringify([
       proof.provider, proof.merchantScope, proof.receiptReference, order.id, attempt.id,
       proof.amount.toString(), proof.unit, proof.paidAt?.toISOString() ?? null,
@@ -165,16 +182,19 @@ async function persistReceipt(tx: Transaction, order: SubscriptionOrder, attempt
   return { receipt, isNew: inserted };
 }
 
-async function deliverReceipt(context: LockedPayment, receipt: PaymentReceipt, isNew: boolean) {
+export async function deliverReceipt(context: LockedPayment, receipt: PaymentReceipt, isNew: boolean, manual = false) {
   const { tx, order, attempt, planActive, account } = context;
-  const [locked] = await tx.$queryRaw<Pick<PaymentReceipt, 'delivery_state'>[]>`
-    SELECT delivery_state FROM "PaymentReceipt" WHERE id = ${receipt.id}::uuid FOR NO KEY UPDATE
-  `;
-  if (!isNew && locked.delivery_state !== 'waiting_for_unblock') return locked.delivery_state;
+  const locked = await lockDeliveryReceipts(tx, order.id, receipt.id);
+  if (manual) {
+    if (!['support_review', 'waiting_for_unblock'].includes(locked.delivery_state)) {
+      throw new CatalogError(409, 'Receipt is not awaiting delivery.');
+    }
+  } else if (!isNew && locked.delivery_state !== 'waiting_for_unblock') return locked.delivery_state;
   const [{ now_us: now }] = await tx.$queryRaw<{ now_us: bigint }[]>`
     SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS now_us
   `;
   async function hold(reason: Hold | 'account_blocked') {
+    if (manual) throw new CatalogError(409, 'Receipt is not eligible for delivery: ' + reason + '.');
     const delivery_state = reason === 'account_blocked' ? 'waiting_for_unblock' : 'support_review';
     await tx.paymentReceipt.update({ where: { id: receipt.id }, data: { delivery_state, hold_reason: reason } });
     if (order.status !== 'completed' && order.status !== 'refunded' && order.status !== 'paid_pending_activation') {
@@ -182,13 +202,23 @@ async function deliverReceipt(context: LockedPayment, receipt: PaymentReceipt, i
     }
     return delivery_state;
   }
-  if (!planActive || attempt.plan_review_required_at || order.nonpayable_reason === 'plan_deactivated') return hold('plan_deactivated');
+  if (await tx.paymentRefund.findUnique({ where: { receipt_id: receipt.id }, select: { id: true } })) return hold('refunded');
+  if (!planActive || (!manual && (attempt.plan_review_required_at || order.nonpayable_reason === 'plan_deactivated'))) return hold('plan_deactivated');
   if (receipt.amount !== order.amount_snapshot || receipt.unit !== order.unit_snapshot) return hold('payment_mismatch');
-  if (order.status === 'cancelled') return hold('order_cancelled');
-  if (order.status === 'expired' || !attempt.started_in_time) return hold('order_expired');
+  if (!manual && order.status === 'cancelled') return hold('order_cancelled');
+  if (!manual && (order.status === 'expired' || !attempt.started_in_time)) return hold('order_expired');
   if (order.status === 'completed' || order.status === 'refunded' || order.selected_receipt_id ||
-      (isNew && await tx.paymentReceipt.count({ where: { order_id: order.id, id: { not: receipt.id } } }))) {
+      (!manual && isNew && await tx.paymentReceipt.count({ where: { order_id: order.id, id: { not: receipt.id } } }))) {
     return hold('additional_receipt');
+  }
+  if (await tx.paymentReceiptConflict.findFirst({ where: { resolved_at: null, OR: [
+    { existingReceipt: { order_id: order.id } }, { observed_order_id: order.id },
+  ] }, select: { id: true } })) {
+    if (manual) throw new CatalogError(409, 'Unresolved receipt conflict.');
+    return hold('other_review');
+  }
+  if (manual && await tx.subscriptionPeriod.findUnique({ where: { order_id: order.id }, select: { id: true } })) {
+    throw new CatalogError(409, 'Order already has a subscription period.');
   }
   if (!account.eligible && account.status !== 'blocked') return hold('account_ineligible');
   if (!account.eligible) {
@@ -200,13 +230,28 @@ async function deliverReceipt(context: LockedPayment, receipt: PaymentReceipt, i
   await tx.subscriptionOrder.update({ where: { id: order.id }, data: {
     status: 'completed', selected_attempt_id: attempt.id, selected_receipt_id: receipt.id,
   } });
+  const periodId = randomUUID();
+  const instant = timestampFromUs(now);
   await tx.$executeRaw`
     INSERT INTO "SubscriptionPeriod" (id, user_id, origin, order_id, funding_attempt_id, funding_receipt_id,
-      starts_at, ends_at, duration_value, duration_unit, queue_position)
-    VALUES (${randomUUID()}::uuid, ${order.user_id}::uuid, 'purchased', ${order.id}::uuid, ${attempt.id}::uuid, ${receipt.id}::uuid,
+      starts_at, ends_at, duration_value, duration_unit, queue_position, admin_approved_at)
+    VALUES (${periodId}::uuid, ${order.user_id}::uuid, 'purchased', ${order.id}::uuid, ${attempt.id}::uuid, ${receipt.id}::uuid,
       ${slot.startsAt}::timestamptz, ${slot.endsAt}::timestamptz, ${slot.duration.value}::integer,
-      ${slot.duration.unit}::"SubscriptionDurationUnit", ${slot.position})
+      ${slot.duration.unit}::"SubscriptionDurationUnit", ${slot.position}, ${manual ? instant : null}::timestamptz)
   `;
   await tx.paymentReceipt.update({ where: { id: receipt.id }, data: { delivery_state: 'delivered', hold_reason: null } });
+  if (manual && slot.startsAt === instant) {
+    await enqueueFinancialSms(tx, receipt.id, 'manual_activation', 'اشتراک شما فعال شد.', periodId);
+  }
   return 'delivered';
+}
+
+export async function lockDeliveryReceipts(tx: Transaction, orderId: string, receiptId: string) {
+  const receipts = await tx.$queryRaw<Pick<PaymentReceipt, 'id' | 'delivery_state' | 'hold_reason'>[]>`
+    SELECT id, delivery_state, hold_reason FROM "PaymentReceipt" WHERE order_id = ${orderId}::uuid ORDER BY id
+    FOR NO KEY UPDATE
+  `;
+  const selected = receipts.find(row => row.id === receiptId);
+  if (!selected) throw new CatalogError(409, 'Receipt does not belong to this order.');
+  return selected;
 }

@@ -1,3 +1,4 @@
+import { financeRouter } from './finance/routes.js';
 import type { SupportReplySenders } from './support/delivery.js';
 import { createSupportRouters } from './support/routes.js';
 import express from 'express';
@@ -57,6 +58,7 @@ export function createApp(
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/subscription-plans', adminSubscriptionPlanRouter);
+  app.use('/admin/finance', financeRouter);
   app.use('/admin/comments', adminCommentRouter);
   app.use('/admin/content-requests', adminContentRequestRouter);
   app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));
