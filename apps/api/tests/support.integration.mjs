@@ -231,6 +231,8 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
       assert.deepEqual([unavailable.status, unavailable.body.error], [503, 'Support image validation is temporarily unavailable.']);
       await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nprintf "private process diagnostic\\n" >&2\nexit 1\n', { mode: 0o700 });
       assert.equal((await upload(good)).status, 503);
+      await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nprintf "Error submitting packet to decoder: Cannot allocate memory\\n" >&2\nexit 1\n');
+      assert.equal((await upload(good)).status, 503);
       await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nexec /bin/sleep 30\n');
       assert.equal((await upload(good)).status, 503);
     } finally {

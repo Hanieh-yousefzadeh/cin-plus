@@ -88,6 +88,9 @@ function validWebp(bytes: Buffer) {
 
 const invalidImageDiagnostic = /invalid data found when processing input|error (?:while decoding|submitting (?:a )?packet to) (?:stream|decoder)|no (?:frame|image data)|empty output|image size .* exceeds (?:the )?(?:specified )?max/iu;
 
+// A decoder can emit a generic decoding error after a resource failure.
+const unavailableImageDiagnostic = /cannot allocate memory|out of memory|resource temporarily unavailable|permission denied|no space left on device|(?:encoder|decoder) .*not found/iu;
+
 async function decodeImage(path: string, demuxer: string) {
   const unavailable = () => new CatalogError(503, 'Support image validation is temporarily unavailable.');
   let child;
@@ -108,7 +111,7 @@ async function decodeImage(path: string, demuxer: string) {
     child.once('close', (code, signal) => resolve({ code, signal })));
   const input = pipeline(createReadStream(path), child.stdin).then(() => true, () => false);
   const [read, { code, signal }] = await Promise.all([input, exited]);
-  if (processFailed || signal) throw unavailable();
+  if (processFailed || signal || unavailableImageDiagnostic.test(diagnostic)) throw unavailable();
   if (read && code === 0) return;
   if (code !== 0 && invalidImageDiagnostic.test(diagnostic)) invalidFile();
   throw unavailable();
