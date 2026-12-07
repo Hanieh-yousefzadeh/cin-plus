@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -201,6 +203,42 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     }
     assert.equal(await db.supportMessage.count({ where: { conversation_id: target.id } }), before + 1);
     assert.equal((await readdir(join(directory, 'support'))).length, stored.length + 1);
+  });
+
+  await t.test('image validation distinguishes malformed files and unavailable or failed decoders and cleans staged files', async () => {
+    const ticket = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
+    const url = mine + '/' + ticket.id + '/messages';
+    const good = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=black:s=16x16',
+      '-frames:v', '1', '-threads', '1', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1']);
+    const stored = (await readdir(join(directory, 'support'))).sort();
+    const messages = await db.supportMessage.count({ where: { conversation_id: ticket.id } });
+    const attachments = await db.supportAttachment.count({ where: { message: { conversation_id: ticket.id } } });
+    const upload = bytes => call(url, 'POST', first, multipart('image', [['example.png', bytes]]));
+    assert.equal((await upload(good.subarray(0, 20))).status, 400);
+    const corrupt = Buffer.from(good);
+    const idat = corrupt.indexOf('IDAT');
+    const end = idat + 4 + corrupt.readUInt32BE(idat - 4);
+    corrupt[idat + 4] = 0;
+    corrupt.writeUInt32BE(crc32(corrupt.subarray(idat, end)), end);
+    assert.equal((await upload(corrupt)).status, 400);
+    const previous = process.env.PATH;
+    const codecs = join(directory, 'test-codecs');
+    await mkdir(codecs);
+    try {
+      process.env.PATH = codecs;
+      const unavailable = await upload(good);
+      assert.deepEqual([unavailable.status, unavailable.body.error], [503, 'Support image validation is temporarily unavailable.']);
+      await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nprintf "private process diagnostic\\n" >&2\nexit 1\n', { mode: 0o700 });
+      assert.equal((await upload(good)).status, 503);
+      await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nexec /bin/sleep 30\n');
+      assert.equal((await upload(good)).status, 503);
+    } finally {
+      process.env.PATH = previous;
+    }
+    assert.deepEqual((await readdir(join(directory, 'support'))).sort(), stored);
+    assert.equal(await db.supportMessage.count({ where: { conversation_id: ticket.id } }), messages);
+    assert.equal(await db.supportAttachment.count({ where: { message: { conversation_id: ticket.id } } }), attachments);
+    assert.equal((await upload(good)).status, 201);
   });
 
   await t.test('external delivery is optional, confirms only eligible destinations, and never owns the internal reply', async () => {

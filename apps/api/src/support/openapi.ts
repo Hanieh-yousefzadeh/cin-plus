@@ -14,7 +14,7 @@ const jsonMessage = jsonBody({ body }, ['body']);
 const messageInput = { ...jsonMessage, content: { ...jsonMessage.content, 'multipart/form-data': { schema: {
   type: 'object', additionalProperties: false, required: ['body'],
   properties: { body, attachments: { type: 'array', maxItems: maxAttachments, items: { type: 'string', format: 'binary' },
-    description: 'مجموع حداکثر ۳۰٬۰۰۰٬۰۰۰ بایت. سقف هر پیوست و قالب‌های مجاز تابع تنظیمات مدیر است.' } },
+    description: 'مجموع حداکثر ۳۰٬۰۰۰٬۰۰۰ بایت. سقف هر پیوست و قالب‌های مجاز تابع تنظیمات مدیر است. TXT باید UTF-8 باشد. BOM آغاز فایل مجاز است و فایل خالی یا فقط شامل BOM پذیرفته نمی‌شود. PDF باید ایستا و دارای یک جدول ارجاع کلاسیک باشد.' } },
 } } } };
 const ticket = { type: 'object', required: ['id', 'status', 'created_at', 'closed_at'], properties: {
   id, status: { type: 'string', enum: ['OPEN', 'CLOSED'] }, created_at: date, closed_at: { ...date, nullable: true },

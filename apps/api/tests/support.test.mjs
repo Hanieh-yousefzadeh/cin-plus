@@ -32,9 +32,21 @@ test('support validates document and image contents independently of the submitt
     await validateAttachment(path, format);
   }
   const pdf = await PDFDocument.create();
-  pdf.addPage();
+  const page = pdf.addPage();
+  page.drawRectangle({ x: 10, y: 10, width: 50, height: 50 });
+  page.node.delete(PDFName.of('Annots')); // The supported static profile excludes annotations.
   const staticPdf = await pdf.save({ useObjectStreams: false });
   await inspect(staticPdf, 'PDF');
+  const classic = Buffer.from(staticPdf).toString('latin1');
+  const inUseEntry = /(\d{10}) (\d{5}) n(?= \n)/g;
+  const [first, second] = [...classic.matchAll(inUseEntry)];
+  const replaceOffset = (row, offset) => Buffer.from(
+    classic.slice(0, row.index) + offset + classic.slice(row.index + 10), 'latin1');
+  await assert.rejects(inspect(replaceOffset(first, '0000000000'), 'PDF'), { status: 400 });
+  await assert.rejects(inspect(replaceOffset(first, second[1]), 'PDF'), { status: 400 });
+  await assert.rejects(inspect(Buffer.from(classic.replace(/\/Root \d+ 0 R/, '/Root 9 0 R'), 'latin1'), 'PDF'), { status: 400 });
+  await assert.rejects(inspect(Buffer.from(classic.replace(inUseEntry, '$1 $2 x'), 'latin1'), 'PDF'), { status: 400 });
+  await assert.rejects(inspect(Buffer.from(classic.replace(/\/Parent \d+ 0 R/, '/Parent 1 1 R'), 'latin1'), 'PDF'), { status: 400 });
   pdf.catalog.set(PDFName.of('OpenAction'), pdf.context.obj({ S: 'JavaScript' }));
   await assert.rejects(inspect(await pdf.save({ useObjectStreams: false }), 'PDF'), { status: 400 });
   await assert.rejects(inspect(await pdf.save(), 'PDF'), { status: 400 });
@@ -50,7 +62,12 @@ test('support validates document and image contents independently of the submitt
   }
   assert.equal(attachmentFormat('image.JPEG'), 'JPEG');
   assert.throws(() => attachmentFormat('../image.JPEG'), { status: 400 });
-  await inspect('متن ساده\nUTF-8', 'TXT');
+  for (const plain of ['< 42', 'متن ساده\nUTF-8', 'if (a < b && b > 2)', '\uFEFFPersian and English فارسی']) {
+    await inspect(plain, 'TXT');
+  }
+  for (const invalid of ['', '\uFEFF', Buffer.from([0xc3, 0x28]), Buffer.from([0x00, 0x01])]) {
+    await assert.rejects(inspect(invalid, 'TXT'), { status: 400 });
+  }
   await assert.rejects(inspect('<html></html>', 'TXT'), { status: 400 });
   await assert.rejects(inspect(Buffer.from([0x4d, 0x5a, 0x00, 0x00]), 'TXT'), { status: 400 });
 });

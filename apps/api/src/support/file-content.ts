@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { crc32 } from 'node:zlib';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFStream } from 'pdf-lib';
+import { validateClassicPdf } from './pdf-structure.js';
 import { CatalogError } from '../catalog/input.js';
 import type { SupportFileFormat } from '../generated/prisma/client.js';
 
@@ -86,65 +86,49 @@ function validWebp(bytes: Buffer) {
   return image && start === bytes.length;
 }
 
-const blockedPdfNames = new Set([
-  'A', 'AA', 'OpenAction', 'JS', 'JavaScript', 'Launch', 'RichMedia', 'Movie', 'Sound', 'Rendition',
-  'EmbeddedFile', 'EmbeddedFiles', 'EF', 'Filespec', 'XFA', 'AcroForm', 'Annots', 'Collection',
-]);
-
-async function validatePdf(bytes: Buffer) {
-  const source = bytes.toString('latin1');
-  const end = /startxref[\t\r\n ]+(\d+)[\t\r\n ]+%%EOF[\t\r\n ]*$/.exec(source);
-  const decodedNames = source.replace(/#([0-9a-f]{2})/gi, (_match, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-  // Limit uploads to classic static PDF. Object/xref streams can embed compressed
-  // dictionaries and can inflate before the document's feature checks run.
-  if (!/^%PDF-1\.[0-7][\r\n]/.test(source) || !end
-      || !/^xref[\t\r\n ]/.test(source.slice(Number(end[1])))
-      || /\/(?:ObjStm|XRef|Encrypt)(?![\w])/u.test(decodedNames)) invalidFile();
-
-  try {
-    const doc = await PDFDocument.load(bytes, { throwOnInvalidObject: true, updateMetadata: false, parseSpeed: 100 });
-    const objects = doc.context.enumerateIndirectObjects().map(([, object]) => object);
-    // Visit nested inline dictionaries as well as the document's indirect objects.
-    while (objects.length) {
-      const object = objects.pop();
-      if (object instanceof PDFName && blockedPdfNames.has(object.decodeText())) invalidFile();
-      if (object instanceof PDFArray) objects.push(...object.asArray());
-      if (object instanceof PDFStream) objects.push(object.dict);
-      if (object instanceof PDFDict) {
-        for (const [key, value] of object.entries()) objects.push(key, value);
-      }
-    }
-    if (doc.getPageCount() < 1) invalidFile();
-  } catch {
-    invalidFile();
-  }
-}
+const invalidImageDiagnostic = /invalid data found when processing input|error (?:while decoding|submitting (?:a )?packet to) (?:stream|decoder)|no (?:frame|image data)|empty output|image size .* exceeds (?:the )?(?:specified )?max/iu;
 
 async function decodeImage(path: string, demuxer: string) {
-  const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-xerror', '-max_alloc', '67108864',
-    '-threads', '1', '-max_pixels', '16777216', '-protocol_whitelist', 'pipe', '-f', demuxer,
-    '-i', 'pipe:0', '-f', 'null', '-'],
-  { stdio: ['pipe', 'ignore', 'ignore'], signal: AbortSignal.timeout(5000), killSignal: 'SIGKILL' });
-  const exited = new Promise<boolean>(resolve => {
-    child.once('error', () => resolve(false));
-    child.once('close', code => resolve(code === 0));
-  });
+  const unavailable = () => new CatalogError(503, 'Support image validation is temporarily unavailable.');
+  let child;
+  try {
+    child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-xerror', '-abort_on', 'empty_output',
+      '-max_alloc', '67108864', '-threads', '1', '-max_pixels', '16777216', '-protocol_whitelist', 'pipe',
+      '-f', demuxer, '-i', 'pipe:0', '-f', 'null', '-'],
+    { stdio: ['pipe', 'ignore', 'pipe'], signal: AbortSignal.timeout(5000), killSignal: 'SIGKILL' });
+  } catch {
+    throw unavailable();
+  }
+  let diagnostic = '';
+  let processFailed = false;
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk: string) => { diagnostic = (diagnostic + chunk).slice(-8192); });
+  child.on('error', () => { processFailed = true; });
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(resolve =>
+    child.once('close', (code, signal) => resolve({ code, signal })));
   const input = pipeline(createReadStream(path), child.stdin).then(() => true, () => false);
-  const [read, decoded] = await Promise.all([input, exited]);
-  if (!read || !decoded) invalidFile();
+  const [read, { code, signal }] = await Promise.all([input, exited]);
+  if (processFailed || signal) throw unavailable();
+  if (read && code === 0) return;
+  if (code !== 0 && invalidImageDiagnostic.test(diagnostic)) invalidFile();
+  throw unavailable();
 }
 
 export async function validateAttachment(path: string, format: SupportFileFormat) {
   const bytes = await readFile(path);
   if (!bytes.length) invalidFile();
-  if (format === 'PDF') return validatePdf(bytes);
+  if (format === 'PDF') {
+    try { return validateClassicPdf(bytes); }
+    catch { return invalidFile(); }
+  }
   if (format === 'TXT') {
     let text: string;
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
     catch { return invalidFile(); }
     if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(text)
-        || /^(?:#!|%PDF-|\s*<)/iu.test(text.trimStart())
+        || /^(?:#!|%PDF-)/iu.test(text.trimStart())
         || /<\s*(?:script|html|svg|iframe|object|embed)\b/iu.test(text)) invalidFile();
+    if (!text.length) invalidFile(); // Accept a leading UTF-8 BOM, but not a BOM-only file.
     return;
   }
   if (format === 'PNG' && validPng(bytes)) return decodeImage(path, 'png_pipe');
