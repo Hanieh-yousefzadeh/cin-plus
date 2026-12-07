@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { setUserBlocked } from '../dist/admin-users/service.js';
 import { synchronizeReceiptRefunds } from '../dist/finance/refunds.js';
 import { hasActiveSubscription } from '../dist/subscription-periods/service.js';
-import { dispatchFinancialSms } from '../dist/finance/sms.js';
+import { dispatchFinancialSms, enqueueFinancialSms } from '../dist/finance/sms.js';
 import { durableMockStore } from '../dist/subscription-payments/mock-store.js';
 import { claimPaymentVerification, reconcileNextPayment, resumeEligiblePayments, runPaymentWorker } from '../dist/subscription-payments/worker.js';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -1299,6 +1299,89 @@ test('manual finance delivery revalidates holds, preserves declines and deduplic
   assert.equal(calls, 2);
   assert.equal(notices.size, 1);
   assert.ok((await f.db.financialSms.findUniqueOrThrow({ where: { id: sms.id } })).sent_at);
+});
+
+test('financial SMS keep their original destination through blocking, duplicate enqueue and worker restart', async t => {
+  const f = await fixture(t);
+  const mobile = randomUUID();
+  const user = await f.user({ mobile_key: mobile });
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const attempt = await dispatched(f, user, order);
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'support_review');
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  const call = await f.start();
+  const approval = await call(finance + '/orders/' + order.id + '/delivery-approvals', admin.token,
+    { receiptId: receipt.id }, randomUUID());
+  assert.equal(approval.status, 200);
+  const jobs = () => f.db.financialSms.findMany({ where: { receipt_id: receipt.id }, orderBy: { event: 'asc' } });
+  const [payment, activation] = await jobs();
+  assert.equal(payment.event, 'payment_confirmed');
+  assert.equal(activation.event, 'manual_activation');
+  assert.ok([payment, activation].every(job => job.destination_mobile === mobile));
+  const checksum = job => [job.id, job.event, job.period_id, job.destination_mobile, job.message];
+
+  const newMobile = randomUUID();
+  await f.db.userAccount.update({ where: { id: user.user_id }, data: { mobile_key: newMobile, mobile_verified_at: new Date() } });
+  await f.db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "UserAccount" WHERE id = ${user.user_id}::uuid FOR UPDATE`;
+    await enqueueFinancialSms(tx, receipt.id, 'payment_confirmed', 'duplicate');
+    await enqueueFinancialSms(tx, receipt.id, 'manual_activation', 'duplicate', activation.period_id);
+  });
+  assert.deepEqual((await jobs()).map(checksum), [payment, activation].map(checksum));
+  await assert.rejects(f.db.$executeRaw`
+    UPDATE "FinancialSms" SET destination_mobile = ${newMobile} WHERE id = ${activation.id}::uuid
+  `, error => error.meta?.driverAdapterError?.cause?.originalCode === '23514');
+  await assert.rejects(f.db.$executeRaw`
+    INSERT INTO "FinancialSms" (id, receipt_id, event, message)
+    VALUES (${randomUUID()}::uuid, ${receipt.id}::uuid, 'payment_confirmed', 'duplicate')
+    ON CONFLICT DO NOTHING
+  `, error => error.meta?.driverAdapterError?.cause?.originalCode === '23514');
+
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  const sends = [];
+  const unacknowledged = { async send(input) {
+    sends.push([input.idempotencyKey, input.mobile]);
+    throw new Error('Lost acknowledgment');
+  } };
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), true);
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), true);
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), false);
+  assert.deepEqual(sends, []);
+  for (const job of await jobs()) {
+    assert.equal(job.skipped_at, null);
+    assert.equal(job.sent_at, null);
+    assert.equal(job.lease_token, null);
+    assert.ok(job.next_attempt_at > new Date());
+  }
+
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  const makeDue = id => f.db.financialSms.update({ where: { id }, data: { next_attempt_at: new Date(0) } });
+  await makeDue(activation.id);
+  assert.equal(await dispatchFinancialSms(f.db, unacknowledged), true);
+  assert.equal((await jobs())[1].sent_at, null);
+  await makeDue(activation.id);
+  await makeDue(payment.id);
+  const stop = new AbortController();
+  const acknowledged = new Set();
+  await runPaymentWorker(f.db, undefined, AbortSignal.any([stop.signal, AbortSignal.timeout(5_000)]), 100, {
+    async send(input) {
+      sends.push([input.idempotencyKey, input.mobile]);
+      acknowledged.add(input.idempotencyKey);
+      if (acknowledged.size === 2) stop.abort();
+    },
+  });
+  assert.deepEqual(acknowledged, new Set([activation.id, payment.id]));
+  assert.equal(sends.length, 3);
+  assert.deepEqual(sends[0], [activation.id, mobile]);
+  assert.deepEqual(sends.filter(([key]) => key === activation.id), [[activation.id, mobile], [activation.id, mobile]]);
+  assert.ok(sends.every(([, destination]) => destination === mobile));
+  const delivered = await jobs();
+  assert.deepEqual(delivered.map(checksum), [payment, activation].map(checksum));
+  assert.ok(delivered.every(job => job.sent_at && job.skipped_at === null));
 });
 
 test('manual finance delivery blocks mismatches and unresolved conflicts and admits only one future period', async t => {
