@@ -18,7 +18,7 @@ type UserRow = {
   status: string;
   lock_deadline: string | null;
 };
-type LockedUser = UserRow & { locked: boolean; checked_at: string; now: Date };
+type LockedUser = UserRow & { locked: boolean; checked_at: string; now: Date; now_us: bigint };
 export type UserSession = { id: string; user_id: string };
 
 export async function recordUnknownAttempt(db: Pick<Database, '$executeRaw'>): Promise<void> {
@@ -40,9 +40,10 @@ export function withUserLock<T>(
       FROM "UserAccount" WHERE id = ${id}::uuid FOR UPDATE
     `;
     if (!current) return operation(tx, undefined);
-    const [time] = await tx.$queryRaw<{ locked: boolean; checked_at: string; now: Date }[]>`
+    const [time] = await tx.$queryRaw<{ locked: boolean; checked_at: string; now: Date; now_us: bigint }[]>`
       SELECT COALESCE(${current.lock_deadline}::timestamptz > instant, false) AS locked,
-        instant::text AS checked_at, instant AS now
+        instant::text AS checked_at, instant AS now,
+        (extract(epoch FROM instant) * 1000000)::bigint AS now_us
       FROM (SELECT clock_timestamp() AS instant) AS clock
     `;
     return operation(tx, { ...current, ...time });

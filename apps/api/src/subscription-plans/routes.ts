@@ -39,7 +39,17 @@ adminSubscriptionPlanRouter.patch('/:id', json, endpoint(async (db, request, res
   const input = updatePlanInput(request.body);
   const plan = await catalogWrite(db, response.locals.adminSession, async tx => {
     try {
-      return await tx.subscriptionPlan.update({ where: { id }, data: input });
+      const updated = await tx.subscriptionPlan.update({ where: { id }, data: input });
+      if (input.is_active === false) {
+        await tx.$executeRaw`
+          WITH reference AS MATERIALIZED (SELECT clock_timestamp() AS instant)
+          UPDATE "SubscriptionOrder"
+          SET nonpayable_at = reference.instant, nonpayable_reason = 'plan_deactivated'
+          FROM reference
+          WHERE plan_id = ${id}::uuid AND status = 'pending' AND nonpayable_at IS NULL
+        `;
+      }
+      return updated;
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
         throw new CatalogError(404, 'Subscription plan not found.');
