@@ -1,3 +1,4 @@
+import { dispatchFinancialSms, type FinancialSmsSender } from '../finance/sms.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { Database } from '../user-auth/service.js';
@@ -84,7 +85,7 @@ export async function resumeEligiblePayments(db: Database, signal?: AbortSignal,
   }
 }
 
-export async function runPaymentWorker(db: Database, gateway: PaymentGateway | undefined, signal: AbortSignal, pollMs: number) {
+export async function runPaymentWorker(db: Database, gateway: PaymentGateway | undefined, signal: AbortSignal, pollMs: number, smsSender?: FinancialSmsSender) {
   async function reconcile() {
     while (!signal.aborted) {
       try {
@@ -100,5 +101,13 @@ export async function runPaymentWorker(db: Database, gateway: PaymentGateway | u
       await pause(pollMs, undefined, { signal }).catch(() => {});
     }
   }
-  await Promise.all([gateway ? reconcile() : undefined, resume()]);
+  async function sendSms(sender: FinancialSmsSender) {
+    while (!signal.aborted) {
+      try {
+        if (await dispatchFinancialSms(db, sender)) continue;
+      } catch { console.error('Financial SMS dispatch could not complete.'); }
+      await pause(pollMs, undefined, { signal }).catch(() => {});
+    }
+  }
+  await Promise.all([gateway ? reconcile() : undefined, resume(), smsSender ? sendSms(smsSender) : undefined]);
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setUserBlocked } from '../dist/admin-users/service.js';
+import { dispatchFinancialSms } from '../dist/finance/sms.js';
 import { durableMockStore } from '../dist/subscription-payments/mock-store.js';
 import { claimPaymentVerification, reconcileNextPayment, resumeEligiblePayments, runPaymentWorker } from '../dist/subscription-payments/worker.js';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -28,12 +29,13 @@ async function fixture(t) {
       const userIds = { in: users };
       const orders = await db.subscriptionOrder.findMany({ where: { user_id: userIds }, select: { id: true } });
       const orderIds = { in: orders.map(({ id }) => id) };
-      await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
+      await db.financialSms.deleteMany({ where: { receipt: { order_id: orderIds } } });
       await db.idempotencyRecord.deleteMany({ where: { scope_key: userIds } });
       await db.$transaction(async tx => {
         await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
         await tx.financialAdminAction.deleteMany({ where: { order_id: orderIds } });
       });
+      await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
       await db.supportConversation.deleteMany({ where: { owner_user_id: userIds } });
       await db.mockPaymentSession.deleteMany({ where: { order_id: orderIds } });
       await db.paymentReceiptConflict.deleteMany({ where: { OR: [
@@ -1232,4 +1234,96 @@ test('financial conflict decisions are typed, append-only, idempotent and allow 
     await assert.rejects(f.db.$executeRaw`DELETE FROM "FinancialAdminAction" WHERE id = ${saved.id}::uuid`);
     await assert.rejects(f.db.$executeRaw`UPDATE "FinancialAdminAction" SET reason = 'changed' WHERE id = ${saved.id}::uuid`);
   }
+});
+
+test('manual finance delivery revalidates holds, preserves declines and deduplicates activation SMS', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const attempt = await dispatched(f, user, order);
+  const otherOrder = await purchaseOrder(f, user, planId);
+  const call = await f.start();
+  const approval = finance + '/orders/' + order.id + '/delivery-approvals';
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'support_review');
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  const body = { receiptId: receipt.id };
+  assert.equal((await call(approval, user.token, body, randomUUID())).status, 401);
+  assert.equal((await call(approval, admin.token, body)).status, 400);
+  assert.equal((await call(approval, admin.token, body, randomUUID())).status, 409);
+  const declined = await call(finance + '/orders/' + order.id + '/delivery-declines', admin.token, body, randomUUID());
+  assert.equal(declined.status, 200);
+  assert.equal(declined.body.outcome, 'declined');
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  await resumeEligiblePayments(f.db, undefined, true);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  assert.equal((await call(approval, admin.token, body, randomUUID())).status, 409);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  assert.equal((await call(finance + '/orders/' + otherOrder.id + '/delivery-approvals', admin.token, body, randomUUID())).status, 409);
+
+  const key = randomUUID();
+  const successes = await Promise.all([call(approval, admin.token, body, key), call(approval, admin.token, body, key)]);
+  assert.deepEqual(successes.map(value => value.status), [200, 200]);
+  assert.deepEqual(successes[0].body, successes[1].body);
+  assert.equal(successes[0].body.previousHoldReason, 'plan_deactivated');
+  assert.equal(successes[0].body.approvedAt, successes[0].body.startsAt);
+  assert.equal((await call(approval, admin.token, { ...body, reason: 'changed' }, key)).status, 409);
+  assert.equal((await call(approval, admin.token, body, randomUUID())).status, 409);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 1);
+  assert.equal(await f.db.financialAdminAction.count({ where: { order_id: order.id, operation: 'decline_delivery' } }), 1);
+  const sms = await f.db.financialSms.findFirstOrThrow({ where: { receipt_id: receipt.id, event: 'manual_activation' } });
+  const notices = new Set();
+  let calls = 0;
+  const sender = { async send(input) {
+    if (input.idempotencyKey !== sms.id) throw new Error('Temporarily unavailable');
+    notices.add(input.idempotencyKey);
+    if (++calls === 1) throw new Error('Lost acknowledgment');
+  } };
+  for (let i = 0; i < 3; i++) {
+    const { sent_at } = await f.db.financialSms.findUniqueOrThrow({ where: { id: sms.id } });
+    if (sent_at) break;
+    await f.db.financialSms.update({ where: { id: sms.id }, data: { next_attempt_at: new Date(0) } });
+    await dispatchFinancialSms(f.db, sender);
+  }
+  assert.equal(calls, 2);
+  assert.equal(notices.size, 1);
+  assert.ok((await f.db.financialSms.findUniqueOrThrow({ where: { id: sms.id } })).sent_at);
+});
+
+test('manual finance delivery blocks mismatches and unresolved conflicts and admits only one future period', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const call = await f.start();
+  const approve = (orderId, receiptId) => call(finance + '/orders/' + orderId + '/delivery-approvals',
+    admin.token, { receiptId }, randomUUID());
+  const mismatch = await financeConflict(f, user, planId);
+  assert.equal((await approve(mismatch.observed_order_id, mismatch.existing_receipt_id)).status, 409);
+  const orders = await Promise.all([purchaseOrder(f, user, planId), purchaseOrder(f, user, planId)]);
+  const attempts = await Promise.all(orders.map(order => dispatched(f, user, order)));
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: false } });
+  for (const attempt of attempts) await verifyEvidence(f, user, attempt, verifiedProof(attempt));
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { is_active: true } });
+  const receipts = await f.db.paymentReceipt.findMany({ where: { order_id: { in: orders.map(order => order.id) } } });
+  await verifyEvidence(f, user, attempts[1], verifiedProof(attempts[1], {
+    receiptReference: receipts.find(row => row.order_id === orders[0].id).receipt_ref,
+  }));
+  const conflict = await f.db.paymentReceiptConflict.findFirstOrThrow({ where: { observed_order_id: orders[1].id } });
+  assert.equal((await approve(orders[0].id, conflict.existing_receipt_id)).status, 409);
+  assert.equal((await call(finance + '/receipt-conflicts/' + conflict.id + '/resolutions', admin.token,
+    { outcome: 'belongs_to_another_order' }, randomUUID())).status, 200);
+  const mismatchReceipt = await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: mismatch.existing_receipt_id } });
+  assert.equal((await approve(mismatchReceipt.order_id, mismatchReceipt.id)).status, 409);
+  await f.db.subscriptionPeriod.create({ data: {
+    id: randomUUID(), user_id: user.user_id, origin: 'manual', queue_position: 1n, duration_value: 1,
+    duration_unit: 'month', starts_at: new Date('2099-01-01'), ends_at: new Date('2099-02-01'),
+  } });
+  const outcomes = await Promise.all(receipts.map(row => approve(row.order_id, row.id)));
+  assert.deepEqual(outcomes.map(row => row.status).sort(), [200, 409]);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { user_id: user.user_id, origin: 'purchased' } }), 1);
+  assert.equal(await f.db.financialSms.count({ where: { receipt_id: { in: receipts.map(row => row.id) }, event: 'manual_activation' } }), 0);
 });

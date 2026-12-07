@@ -1,3 +1,4 @@
+import { decideDelivery } from './delivery.js';
 import { resolveConflict } from './actions.js';
 import { FinancialConflictResolution } from '../generated/prisma/enums.js';
 import { subscriptionIdempotencyKey } from '../subscription-orders/input.js';
@@ -59,4 +60,14 @@ financeRouter.post('/receipt-conflicts/:id/resolutions', json, endpoint(async (d
   });
   res.status(response.status).json(response.body);
 }));
+for (const [path, approve] of [['delivery-approvals', true], ['delivery-declines', false]] as const) {
+  financeRouter.post('/orders/:id/' + path, json, endpoint(async (db, req, res) => {
+    fields(req.query, []);
+    const { target, reason, ticketId } = actionInput(req.body, 'receiptId');
+    const result = await decideDelivery(db, res.locals.adminSession, uuid(req.params.id), uuid(target.receiptId), approve, {
+      reason, ticketId, key: subscriptionIdempotencyKey(req.get('Idempotency-Key')),
+    });
+    res.status(result.status).json(result.body);
+  }));
+}
 financeRouter.use(handleBodyError);

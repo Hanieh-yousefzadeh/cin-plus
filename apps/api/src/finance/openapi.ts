@@ -63,6 +63,13 @@ export const financePaths = {
   '/admin/finance/orders/{id}/receipts': get('List order receipts', paged(receipt), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/periods': get('List order periods', paged(period), [pathId(), ...pageParams]),
   '/admin/finance/orders/{id}/actions': get('List financial order actions', paged(action), [pathId(), ...pageParams]),
+  '/admin/finance/orders/{id}/delivery-approvals': mutation('Approve held delivery', { receiptId: id }, ['receiptId'], object({
+    actionId: id, outcome: string, periodId: id, previousHoldReason: nullable(string),
+    startsAt: date, endsAt: date, approvedAt: date,
+  })),
+  '/admin/finance/orders/{id}/delivery-declines': mutation('Decline held delivery', { receiptId: id }, ['receiptId'], object({
+    actionId: id, outcome: string, previousHoldReason: nullable(string),
+  })),
   '/admin/finance/receipt-conflicts': get('List receipt conflicts', paged(conflict), [...pageParams, query('open', boolQuery), query('orderId', id)]),
   '/admin/finance/receipt-conflicts/{id}/resolutions': mutation('Record conflict resolution',
     { outcome: choices(Object.values(FinancialConflictResolution)) }, ['outcome'], object({ outcome: string, resolved: bool, actionId: id })),

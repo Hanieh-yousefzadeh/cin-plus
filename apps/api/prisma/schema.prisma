@@ -845,6 +845,8 @@ model PaymentReceipt {
   selectedBy      SubscriptionOrder[]         @relation("SelectedReceipt")
   conflicts       PaymentReceiptConflict[]
 
+  smsJobs FinancialSms[]
+
   @@unique([provider, merchant_scope, receipt_ref])
   @@unique([order_id, attempt_id, id])
 }
@@ -908,6 +910,8 @@ model SubscriptionPeriod {
 
   financeActions FinancialAdminAction[]
 
+  smsJobs FinancialSms[]
+
   @@unique([user_id, queue_position])
 }
 
@@ -948,4 +952,27 @@ model FinancialAdminAction {
   @@unique([admin_id, request_key])
   @@index([order_id, created_at, id])
   @@index([conflict_id])
+}
+
+enum FinancialSmsEvent {
+  payment_confirmed
+  manual_activation
+}
+
+model FinancialSms {
+  id              String              @id @db.Uuid
+  receipt_id      String              @db.Uuid
+  period_id       String?             @db.Uuid
+  event           FinancialSmsEvent
+  message         String
+  created_at      DateTime            @default(now()) @db.Timestamptz(6)
+  next_attempt_at DateTime            @default(now()) @db.Timestamptz(6)
+  lease_token     String?             @db.Uuid
+  lease_until     DateTime?           @db.Timestamptz(6)
+  sent_at         DateTime?           @db.Timestamptz(6)
+  skipped_at      DateTime?           @db.Timestamptz(6)
+  receipt         PaymentReceipt      @relation(fields: [receipt_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  period          SubscriptionPeriod? @relation(fields: [period_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([receipt_id, event])
 }
