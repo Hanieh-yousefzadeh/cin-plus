@@ -1139,3 +1139,40 @@ test('API startup leaves due payments untouched and parallel dedicated worker lo
   }
   assert.equal(dispatches, 1);
 });
+
+const finance = '/admin/finance';
+
+test('financial queries are private and paginate filtered orders with exact financial evidence', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const orders = await Promise.all([purchaseOrder(f, user, planId), purchaseOrder(f, user, planId)]);
+  const first = await dispatched(f, user, orders[0]);
+  const second = await dispatched(f, user, orders[1]);
+  const evidence = verifiedProof(first, { amount: maxPrice - 1n });
+  assert.equal(await verifyEvidence(f, user, first, evidence), 'support_review');
+  assert.equal(await verifyEvidence(f, user, second, verifiedProof(second, { receiptReference: evidence.receiptReference })), 'support_review');
+  const call = await f.start();
+  const read = (path, token = admin.token) => call(finance + path, token, undefined, undefined, 'GET');
+  assert.equal((await read('/orders', user.token)).status, 401);
+  assert.equal((await read('/orders?limit=101')).status, 400);
+  assert.equal((await read('/orders?from=2025-02-30T00:00:00Z')).status, 400);
+  const all = await read('/orders?planId=' + planId + '&limit=1');
+  assert.equal(all.cacheControl, 'no-store');
+  assert.equal(all.body.items.length, 1);
+  const next = await read('/orders?planId=' + planId + '&limit=1&cursor=' + all.body.nextCursor);
+  assert.equal(next.body.items.length, 1);
+  assert.notEqual(next.body.items[0].id, all.body.items[0].id);
+  const filtered = await read('/orders?paidUndelivered=true&holdReason=payment_mismatch&reference=' + evidence.receiptReference);
+  assert.deepEqual(filtered.body.items.map(row => row.id), [orders[0].id]);
+  assert.equal((await read('/orders?attemptId=' + second.id)).body.items[0].id, orders[1].id);
+  const detail = await read('/orders/' + orders[0].id);
+  assert.equal(detail.body.amount_snapshot, maxPrice.toString());
+  assert.equal(detail.body.receipts.items[0].amount, (maxPrice - 1n).toString());
+  assert.equal(detail.body.conflicts.items[0].observed_order_id, orders[1].id);
+  assert.equal(detail.body.user.password_hash, undefined);
+  const conflicts = await read('/receipt-conflicts?open=true&orderId=' + orders[1].id);
+  assert.equal(conflicts.body.items.length, 1);
+  assert.equal((await read('/receipt-conflicts/' + conflicts.body.items[0].id)).body.evidence_digest, undefined);
+});
