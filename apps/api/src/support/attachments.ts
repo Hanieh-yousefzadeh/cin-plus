@@ -6,7 +6,7 @@ import { finished, pipeline } from 'node:stream/promises';
 import Busboy from 'busboy';
 import type { ErrorRequestHandler, Request, Response } from 'express';
 import { CatalogError, fields, invalid, number } from '../catalog/input.js';
-import type { SupportFileFormat } from '../generated/prisma/client.js';
+import { Prisma, type SupportFileFormat } from '../generated/prisma/client.js';
 import type { MediaStorage } from '../media/storage.js';
 import type { Database, Transaction } from '../user-auth/service.js';
 import { attachmentFormat, formats, mimeTypes, validateAttachment } from './file-content.js';
@@ -154,16 +154,45 @@ export const supportAttachmentErrors: ErrorRequestHandler = (error: unknown, _re
 };
 
 
+type FinishAttachmentWrite = <T>(write: Promise<T>, referencesFiles?: (result: T) => boolean) => Promise<T>;
+
+function isRollbackSqlState(code: unknown) {
+  return typeof code === 'string' && (/^23[0-9A-Z]{3}$/.test(code)
+    || code === '40001' || code === '40P01' || code === '25P02');
+}
+
+function commitRejected(error: unknown) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    // At COMMIT these errors describe rejected SQL or a rolled-back transaction.
+    if (['P2002', 'P2003', 'P2004', 'P2011', 'P2034'].includes(error.code)) return true;
+    if (error.code === 'P2010' && isRollbackSqlState(error.meta?.code)) return true;
+    // Prisma reports an expired transaction with these fields if the timeout
+    // closed it before COMMIT. A generic P2028 has no such guarantee.
+    if (error.code === 'P2028' && error.meta?.operation === 'commit'
+      && typeof error.meta.timeout === 'number' && typeof error.meta.timeTaken === 'number') return true;
+  }
+  if (error instanceof Error && error.name === 'DriverAdapterError') {
+    const cause = error.cause;
+    return !!cause && typeof cause === 'object' && 'originalCode' in cause && isRollbackSqlState(cause.originalCode);
+  }
+  return false;
+}
+
+async function cleanStaging(remove: () => Promise<void>) {
+  try { await remove(); }
+  catch { console.error('Support attachment staging cleanup failed.'); }
+}
+
 export async function withMessageInput<T>(
   db: Database, req: Request, storage: MediaStorage | undefined,
-  write: (value: unknown, files: AttachmentInput[]) => Promise<T>,
+  write: (value: unknown, files: AttachmentInput[], finishWrite: FinishAttachmentWrite) => Promise<T>,
   options: {
     allowedFields?: readonly string[];
     replay?: (value: unknown, files: AttachmentInput[]) => Promise<T | undefined>;
     discard?: (result: T) => boolean;
   } = {},
 ) {
-  if (!req.is('multipart/form-data')) return write(req.body, []);
+  if (!req.is('multipart/form-data')) return write(req.body, [], operation => operation);
   if (!storage) throw new CatalogError(503, 'Support attachment storage is unavailable.');
   if (req.get('content-encoding') && req.get('content-encoding') !== 'identity') invalid();
   const folder = 'support/' + randomUUID();
@@ -172,26 +201,33 @@ export async function withMessageInput<T>(
   const settings = options.replay
     ? { formats: [...formats], max_file_bytes: maxMessageBytes }
     : await attachmentSettings(db);
-  await storage.prepare(folder);
-  let persistStarted = false;
+  let commitPossible = false;
   try {
+    await storage.prepare(folder);
     const { fields, files } = await parseMultipart(req, storage, folder, settings, options.allowedFields ?? ['body']);
     const replayed = await options.replay?.(fields, files);
     if (replayed !== undefined) {
-      await storage.remove(folder).catch(() => {});
+      await cleanStaging(() => storage.remove(folder));
       return replayed;
     }
     for (const file of files) await validateAttachment(storage.path(file.object_key), file.format);
-    persistStarted = files.length > 0;
-    const result = await write(fields, files);
-    if (options.discard?.(result)) await storage.remove(folder).catch(() => {});
-    else if (!files.length) await storage.removeEmpty(folder).catch(() => {});
+    // The route calls this inside the interactive transaction. Callback errors
+    // roll back without issuing COMMIT. After a successful callback, a transport
+    // failure could hide a successful commit.
+    const finishWrite: FinishAttachmentWrite = async (operation, referencesFiles) => {
+      const result = await operation;
+      commitPossible = files.length > 0 && (referencesFiles?.(result) ?? true);
+      return result;
+    };
+    const result = await write(fields, files, finishWrite);
+    if (options.discard?.(result)) await cleanStaging(() => storage.remove(folder));
+    else if (!files.length) await cleanStaging(() => storage.removeEmpty(folder));
     return result;
   } catch (error) {
-    // Unknown database failures can hide a successful commit. Never remove
-    // files in that case; retain them privately for reconciliation.
-    if (!persistStarted || error instanceof CatalogError || error instanceof AttachmentLimit) {
-      await storage.remove(folder).catch(() => {});
+    // A rejected COMMIT is safe to clean up. Keep files private when only
+    // the outcome of COMMIT is unknown.
+    if (!commitPossible || commitRejected(error)) {
+      await cleanStaging(() => storage.remove(folder));
     }
     throw error;
   }

@@ -180,6 +180,58 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     assert.equal((await download(managed + relative, first)).status, 401);
   });
 
+  await t.test('rolls back messages and removes staged attachments on statement and deferred commit failures', async () => {
+    const ticket = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
+    const path = mine + '/' + ticket.id + '/messages';
+    const where = { conversation_id: ticket.id };
+    const count = () => Promise.all([
+      db.supportMessage.count({ where }), db.supportAttachment.count({ where: { message: where } }),
+    ]);
+    const before = await count();
+    const staged = (await readdir(join(directory, 'support'))).sort();
+    const body = () => multipart('cleanup fixture', [['valid.txt', 'welcome'], ['rejected.txt', 'invalid size here']]);
+
+    await db.$executeRaw`ALTER TABLE "SupportAttachment"
+      ADD CONSTRAINT "support_test_statement_size" CHECK (size_bytes <> 17) NOT VALID`;
+    try {
+      const failed = await call(path, 'POST', first, body());
+      assert.deepEqual([failed.status, failed.body], [500, { error: 'Internal server error.' }]);
+      assert.deepEqual(await count(), before);
+      assert.deepEqual((await readdir(join(directory, 'support'))).sort(), staged);
+    } finally {
+      await db.$executeRaw`ALTER TABLE "SupportAttachment" DROP CONSTRAINT "support_test_statement_size"`;
+    }
+
+    await db.$executeRaw`CREATE TABLE "SupportTestAllowedSize" (size integer PRIMARY KEY)`;
+    try {
+      await db.$executeRaw`INSERT INTO "SupportTestAllowedSize" VALUES (7)`;
+      await db.$executeRaw`ALTER TABLE "SupportAttachment"
+        ADD CONSTRAINT "support_test_deferred_size" FOREIGN KEY (size_bytes)
+        REFERENCES "SupportTestAllowedSize" (size) DEFERRABLE INITIALLY DEFERRED NOT VALID`;
+      try {
+        const failed = await call(path, 'POST', first, body());
+        // COMMIT errors come from the adapter and retain the existing 500 mapping.
+        assert.deepEqual([failed.status, failed.body], [500, { error: 'Internal server error.' }]);
+        assert.deepEqual(await count(), before);
+        assert.deepEqual((await readdir(join(directory, 'support'))).sort(), staged);
+      } finally {
+        await db.$executeRaw`ALTER TABLE "SupportAttachment" DROP CONSTRAINT "support_test_deferred_size"`;
+      }
+    } finally {
+      await db.$executeRaw`DROP TABLE "SupportTestAllowedSize"`;
+    }
+
+    const committed = await call(path, 'POST', first, body());
+    assert.equal(committed.status, 201);
+    assert.deepEqual(await count(), [before[0] + 1, before[1] + 2]);
+    assert.equal((await readdir(join(directory, 'support'))).length, staged.length + 1);
+    for (const attachment of committed.body.attachments) {
+      const response = await download(mine + '/' + ticket.id + '/attachments/' + attachment.id, first);
+      assert.equal(response.status, 200);
+      assert.equal((await response.arrayBuffer()).byteLength, attachment.size_bytes);
+    }
+  });
+
   await t.test('applies settings and enforces per-file, count, aggregate and content limits', async () => {
     const target = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
     const path = mine + '/' + target.id + '/messages';

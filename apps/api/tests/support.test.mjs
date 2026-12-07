@@ -104,3 +104,54 @@ test('support message OpenAPI requires a UUID retry key and declares a replay re
     assert.ok(post.responses[409]);
   }
 });
+
+test('attachment staging retains files when commit confirmation is lost and keeps original errors if cleanup fails', async t => {
+  const { mkdtemp, readFile, readdir, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { Readable } = await import('node:stream');
+  const { withMessageInput } = await import('../dist/support/attachments.js');
+  const { Prisma } = await import('../dist/generated/prisma/client.js');
+  const { LocalMediaStorage } = await import('../dist/media/storage.js');
+  const directory = await mkdtemp(join(tmpdir(), 'cin-support-commit-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const storage = new LocalMediaStorage(directory);
+  async function request() {
+    const form = new FormData();
+    form.set('body', 'attachment');
+    form.append('attachments', new Blob(['private payload']), 'one.txt');
+    const input = new Request('http://localhost', { method: 'POST', body: form });
+    return Object.assign(Readable.from([Buffer.from(await input.arrayBuffer())]), {
+      headers: Object.fromEntries(input.headers), is: () => true, get: name => input.headers.get(name),
+    });
+  }
+  const options = { replay: async () => undefined };
+  const unknown = new Prisma.PrismaClientKnownRequestError('Commit acknowledgement lost.', {
+    code: 'P2028', clientVersion: '7.10.1', meta: { operation: 'commit' },
+  });
+  let stagedKey;
+  await assert.rejects(withMessageInput({}, await request(), storage, async (_body, files, finishWrite) => {
+    stagedKey = files[0].object_key;
+    await finishWrite(Promise.resolve({ id: 'message' }));
+    throw unknown;
+  }, options), error => error === unknown);
+  assert.equal(await readFile(storage.path(stagedKey), 'utf8'), 'private payload');
+  assert.equal((await readdir(join(directory, 'support'))).length, 1);
+
+  const expired = new Prisma.PrismaClientKnownRequestError('Commit rejected because the transaction expired.', {
+    code: 'P2028', clientVersion: '7.10.1', meta: { operation: 'commit', timeout: 40, timeTaken: 80 },
+  });
+  await assert.rejects(withMessageInput({}, await request(), storage, async (_body, _files, finishWrite) => {
+    await finishWrite(Promise.resolve({ id: 'message' }));
+    throw expired;
+  }, options), error => error === expired);
+  assert.equal((await readdir(join(directory, 'support'))).length, 1);
+
+  const cleanup = t.mock.method(storage, 'remove', async () => { throw new Error('/private/fs/path'); });
+  const log = t.mock.method(console, 'error', () => {});
+  const rejected = new Error('Definite statement failure.');
+  await assert.rejects(withMessageInput({}, await request(), storage, (_body, _files, finishWrite) =>
+    finishWrite(Promise.reject(rejected)), options), error => error === rejected);
+  assert.equal(cleanup.mock.callCount(), 1);
+  assert.deepEqual(log.mock.calls.map(call => call.arguments), [['Support attachment staging cleanup failed.']]);
+});

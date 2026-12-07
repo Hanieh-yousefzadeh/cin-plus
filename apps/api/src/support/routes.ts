@@ -25,8 +25,8 @@ export function createSupportRouters(storage?: MediaStorage, senders?: SupportRe
 
   userSupportRouter.post('/tickets', json, endpoint(async (db, req, res) => {
     fields(req.query, []);
-    const result = await withMessageInput(db, req, storage, (input, files) =>
-      asUser(db, res.locals.userSession, (tx, owner) => createTicket(tx, owner, supportMessageInput(input), files)));
+    const result = await withMessageInput(db, req, storage, (input, files, finishWrite) =>
+      asUser(db, res.locals.userSession, (tx, owner) => finishWrite(createTicket(tx, owner, supportMessageInput(input), files))));
     res.status(201).json(result);
   }));
 
@@ -75,8 +75,8 @@ export function createSupportRouters(storage?: MediaStorage, senders?: SupportRe
     if (req.is('multipart/form-data')) await asUser(db, session, (tx, owner) => readTicket(tx, id, owner));
     const submission = (user: string, input: unknown, files: AttachmentInput[]) =>
       messageSubmission({ user }, key, supportMessageInput(input), files);
-    const result = await withMessageInput(db, req, storage, (input, files) =>
-      asUser(db, session, (tx, user) => sendMessage(tx, id, submission(user, input, files))), {
+    const result = await withMessageInput(db, req, storage, (input, files, finishWrite) =>
+      asUser(db, session, (tx, user) => finishWrite(sendMessage(tx, id, submission(user, input, files)), result => result.created)), {
       replay: (input, files) => asUser(db, session, (tx, user) => prepareMessageUpload(tx, id, submission(user, input, files))),
       discard: result => !result.created,
     });
@@ -92,9 +92,9 @@ export function createSupportRouters(storage?: MediaStorage, senders?: SupportRe
       const { body, deliveryChannel } = supportReplyInput(input);
       return messageSubmission({ admin: session.admin_id }, key, body, files, deliveryChannel);
     };
-    const result = await withMessageInput(db, req, storage, async (input, files) => {
+    const result = await withMessageInput(db, req, storage, async (input, files, finishWrite) => {
       const request = submission(input, files);
-      const result = await catalogWrite(db, session, tx => sendMessage(tx, id, request));
+      const result = await catalogWrite(db, session, tx => finishWrite(sendMessage(tx, id, request), result => result.created));
       return { ...result, channel: request.channel };
     }, {
       allowedFields: ['body', 'deliveryChannel'],
