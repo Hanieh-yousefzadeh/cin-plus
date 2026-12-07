@@ -57,12 +57,12 @@ export async function checkAttachmentPolicy(tx: Transaction, files: AttachmentIn
   }
 }
 
-async function parseMultipart(req: Request, storage: MediaStorage, folder: string, settings: AttachmentSettings) {
+async function parseMultipart(req: Request, storage: MediaStorage, folder: string, settings: AttachmentSettings, allowedFields: readonly string[]) {
   let parser: ReturnType<typeof Busboy>;
   try {
     parser = Busboy({ headers: req.headers, preservePath: true, limits: {
-      fieldSize: 64 * 1024, fields: 1, files: maxAttachments,
-      parts: maxAttachments + 2, fileSize: settings.max_file_bytes + 1,
+      fieldSize: 64 * 1024, fields: allowedFields.length, files: maxAttachments,
+      parts: maxAttachments + allowedFields.length + 1, fileSize: settings.max_file_bytes + 1,
     } });
   } catch {
     throw new CatalogError(400, 'Invalid support multipart request.');
@@ -92,7 +92,7 @@ async function parseMultipart(req: Request, storage: MediaStorage, folder: strin
   parser.on('filesLimit', () => cancel(new AttachmentLimit()));
   parser.on('fieldsLimit', () => cancel(new CatalogError(400, 'Invalid support multipart fields.')));
   parser.on('field', (name, value, info) => {
-    if (name !== 'body' || name in fields || info.nameTruncated || info.valueTruncated) {
+    if (!allowedFields.includes(name) || name in fields || info.nameTruncated || info.valueTruncated) {
       cancel(new CatalogError(400, 'Invalid support multipart fields.'));
     } else fields[name] = value;
   });
@@ -157,6 +157,7 @@ export const supportAttachmentErrors: ErrorRequestHandler = (error: unknown, _re
 export async function withMessageInput<T>(
   db: Database, req: Request, storage: MediaStorage | undefined,
   write: (value: unknown, files: AttachmentInput[]) => Promise<T>,
+  allowedFields: readonly string[] = ['body'],
 ) {
   if (!req.is('multipart/form-data')) return write(req.body, []);
   if (!storage) throw new CatalogError(503, 'Support attachment storage is unavailable.');
@@ -166,7 +167,7 @@ export async function withMessageInput<T>(
   await storage.prepare(folder);
   let persistStarted = false;
   try {
-    const { fields, files } = await parseMultipart(req, storage, folder, settings);
+    const { fields, files } = await parseMultipart(req, storage, folder, settings, allowedFields);
     persistStarted = files.length > 0;
     const result = await write(fields, files);
     if (!files.length) await storage.removeEmpty(folder).catch(() => {});

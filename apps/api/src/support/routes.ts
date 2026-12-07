@@ -10,13 +10,14 @@ import { requireUserSession } from '../user-auth/routes.js';
 import type { MediaStorage } from '../media/storage.js';
 import { attachmentSettings, attachmentSettingsInput, findAttachment, setAttachmentSettings,
   streamAttachment, supportAttachmentErrors, withMessageInput } from './attachments.js';
-import { supportMessageInput } from './input.js';
+import { deliverSupportReply, type SupportReplySenders } from './delivery.js';
+import { supportMessageInput, supportReplyInput } from './input.js';
 import { closeTicket, createTicket, listMessages, listTickets, readTicket, reopenTicket, sendMessage } from './service.js';
 
 const json = express.json({ limit: '64kb', inflate: false });
 const ticket = '/tickets/:ticketId';
 const messages = ticket + '/messages';
-export function createSupportRouters(storage?: MediaStorage) {
+export function createSupportRouters(storage?: MediaStorage, senders?: SupportReplySenders) {
   const userSupportRouter = express.Router();
   const adminSupportRouter = express.Router();
   userSupportRouter.use(noStore, requireUserSession);
@@ -86,9 +87,14 @@ export function createSupportRouters(storage?: MediaStorage) {
       const current = await catalogWrite(db, session, tx => readTicket(tx, id));
       if (current.status === 'CLOSED') throw new CatalogError(409, 'Support ticket is closed.');
     }
-    const result = await withMessageInput(db, req, storage, (input, files) =>
-      catalogWrite(db, session, tx => sendMessage(tx, id, { admin: session.admin_id }, supportMessageInput(input), files)));
-    res.status(201).json(result);
+    const { message, channel } = await withMessageInput(db, req, storage, async (input, files) => {
+      const { body, deliveryChannel } = supportReplyInput(input);
+      const message = await catalogWrite(db, session, tx =>
+        sendMessage(tx, id, { admin: session.admin_id }, body, files, deliveryChannel));
+      return { message, channel: deliveryChannel };
+    }, ['body', 'deliveryChannel']);
+    const delivery = channel ? await deliverSupportReply(db, senders, channel, message, id) : null;
+    res.status(201).json({ ...message, delivery });
   }));
 
   userSupportRouter.post(ticket + '/reopen', endpoint(async (db, req, res) => {

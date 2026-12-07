@@ -63,3 +63,17 @@ test('support OpenAPI documents private downloads and bounded multipart arrays',
   assert.equal(multipart.properties.attachments.items.format, 'binary');
   assert.deepEqual(paths['/admin/support/tickets/{ticketId}/attachments/{attachmentId}'].get.security, [{ adminBearer: [] }]);
 });
+
+test('only admin responses select external channels and OpenAPI distinguishes confirmed delivery', async () => {
+  const { supportReplyInput } = await import('../dist/support/input.js');
+  assert.deepEqual(supportReplyInput({ body: 'text', deliveryChannel: 'sms' }), { body: 'text', deliveryChannel: 'sms' });
+  assert.throws(() => supportReplyInput({ body: 'text', deliveryChannel: 'email', email: 'override@example.test' }), { status: 400 });
+  assert.throws(() => supportReplyInput({ body: 'text', deliveryChannel: 'other' }), { status: 400 });
+  const paths = openApiDocument.paths;
+  const user = paths['/me/support/tickets/{ticketId}/messages'].post;
+  const admin = paths['/admin/support/tickets/{ticketId}/messages'].post;
+  assert.ok(!('deliveryChannel' in user.requestBody.content['application/json'].schema.properties));
+  assert.deepEqual(admin.requestBody.content['application/json'].schema.properties.deliveryChannel.enum, ['email', 'sms']);
+  assert.deepEqual(admin.responses['201'].content['application/json'].schema.properties.delivery.properties.status.enum,
+    ['PENDING', 'UNAVAILABLE', 'INELIGIBLE', 'SENT', 'FAILED']);
+});

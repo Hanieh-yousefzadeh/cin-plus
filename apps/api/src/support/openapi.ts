@@ -27,6 +27,18 @@ const message = { type: 'object', required: ['id', 'body', 'created_at', 'sender
   id, body, created_at: date, sender: { type: 'string', enum: ['user', 'admin'] },
   attachments: { type: 'array', items: attachment },
 } };
+const channel = { type: 'string', enum: ['email', 'sms'] };
+const jsonReply = jsonBody({ body, deliveryChannel: channel }, ['body']);
+const multipartReply = messageInput.content['multipart/form-data'].schema;
+const adminReplyInput = { ...jsonReply, content: { ...jsonReply.content, 'multipart/form-data': {
+  schema: { ...multipartReply, properties: { ...multipartReply.properties, deliveryChannel: channel } },
+} } };
+const adminMessage = { ...message, required: [...message.required, 'delivery'], properties: {
+  ...message.properties, delivery: { type: 'object', nullable: true, required: ['channel', 'status'],
+    properties: { channel, status: { type: 'string', enum: ['PENDING', 'UNAVAILABLE', 'INELIGIBLE', 'SENT', 'FAILED'] } },
+    description: 'پاسخ داخلی مستقل از ارسال ذخیره می‌شود. SENT یعنی پذیرش توسط سرویس ارسال تأیید شده است.',
+  },
+} };
 const adminTicket = { ...ticket, required: [...ticket.required, 'requester'], properties: {
   ...ticket.properties, requester: { oneOf: [
     { type: 'object', required: ['username'], additionalProperties: false, properties: { username: { type: 'string' } } },
@@ -74,9 +86,9 @@ export const supportPaths = {
     get: { summary: 'جزئیات تیکت برای مدیر', security: adminSecurity, parameters: [ticketId], responses: ok(adminTicket) },
   },
   '/admin/support/tickets/{ticketId}/messages': {
-    get: { summary: 'تاریخچهٔ تیکت برای مدیر', security: adminSecurity, parameters: [ticketId, after, limit], responses: ok(page(message)) },
-    post: { summary: 'پاسخ مدیر در تیکت باز', security: adminSecurity, parameters: [ticketId], requestBody: messageInput,
-      responses: created(message) },
+    get: { summary: 'تاریخچهٔ تیکت برای مدیر', security: adminSecurity, parameters: [ticketId, after, limit], responses: ok(page(adminMessage)) },
+    post: { summary: 'پاسخ مدیر در تیکت باز با ارسال بیرونی اختیاری', security: adminSecurity, parameters: [ticketId], requestBody: adminReplyInput,
+      responses: created(adminMessage) },
   },
   '/admin/support/tickets/{ticketId}/close': {
     post: { summary: 'بستن تیکت توسط مدیر', security: adminSecurity, parameters: [ticketId], responses: done },

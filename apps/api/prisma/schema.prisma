@@ -615,16 +615,18 @@ model SupportConversation {
 }
 
 model SupportMessage {
-  attachments     SupportAttachment[]
-  id              String               @id @db.Uuid
-  conversation_id String               @db.Uuid
-  sender_user_id  String?              @db.Uuid
-  sender_admin_id String?              @db.Uuid
-  body            String
-  created_at      DateTime             @default(now()) @db.Timestamptz(6)
-  conversation    SupportConversation  @relation("ConversationHistory", fields: [conversation_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  ownerSender     SupportConversation? @relation("OwnerMessages", fields: [conversation_id, sender_user_id], references: [id, owner_user_id], onDelete: Restrict, onUpdate: NoAction, map: "SupportMessage_owner_sender_fkey")
-  adminSender     AdminAccount?        @relation(fields: [sender_admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  external_channel SupportDeliveryChannel?
+  delivery_status  SupportDeliveryStatus?
+  attachments      SupportAttachment[]
+  id               String                  @id @db.Uuid
+  conversation_id  String                  @db.Uuid
+  sender_user_id   String?                 @db.Uuid
+  sender_admin_id  String?                 @db.Uuid
+  body             String
+  created_at       DateTime                @default(now()) @db.Timestamptz(6)
+  conversation     SupportConversation     @relation("ConversationHistory", fields: [conversation_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ownerSender      SupportConversation?    @relation("OwnerMessages", fields: [conversation_id, sender_user_id], references: [id, owner_user_id], onDelete: Restrict, onUpdate: NoAction, map: "SupportMessage_owner_sender_fkey")
+  adminSender      AdminAccount?           @relation(fields: [sender_admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([conversation_id, created_at, id])
   @@index([sender_admin_id])
@@ -655,4 +657,17 @@ model SupportAttachmentSettings {
   id             Int                 @id @default(1)
   formats        SupportFileFormat[] @default([PDF, JPG, JPEG, PNG, WEBP, TXT])
   max_file_bytes Int                 @default(10000000)
+}
+
+enum SupportDeliveryChannel {
+  email
+  sms
+}
+
+enum SupportDeliveryStatus {
+  PENDING
+  UNAVAILABLE
+  INELIGIBLE
+  SENT
+  FAILED
 }

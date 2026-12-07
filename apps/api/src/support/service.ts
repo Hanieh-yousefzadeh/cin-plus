@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { CatalogError } from '../catalog/input.js';
+import type { SupportDeliveryChannel } from '../generated/prisma/client.js';
 import type { Transaction } from '../user-auth/service.js';
 import type { favoritePage } from '../interactions/input.js';
 
@@ -50,17 +51,18 @@ export async function lockTicket(tx: Transaction, ticketId: string, owner?: stri
   return ticket;
 }
 
-export async function sendMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[]) {
+export async function sendMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[], channel?: SupportDeliveryChannel) {
   const ticket = await lockTicket(tx, ticketId, sender.user);
   if (ticket.status === 'CLOSED') throw new CatalogError(409, 'Support ticket is closed.');
-  return storeMessage(tx, ticketId, sender, body, files);
+  return storeMessage(tx, ticketId, sender, body, files, channel);
 }
 
-async function storeMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[]) {
+async function storeMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[], channel?: SupportDeliveryChannel) {
   await checkAttachmentPolicy(tx, files);
   const row = await tx.supportMessage.create({
     data: { id: randomUUID(), conversation_id: ticketId, sender_user_id: sender.user,
-      sender_admin_id: sender.admin, body, attachments: files.length ? { createMany: { data: files } } : undefined },
+      sender_admin_id: sender.admin, body, external_channel: channel, delivery_status: channel ? 'PENDING' : undefined,
+      attachments: files.length ? { createMany: { data: files } } : undefined },
     select: messageSummary,
   });
   return projectMessage(row);
@@ -116,7 +118,12 @@ export async function listMessages(tx: Transaction, ticketId: string, { limit, a
   if (after && !await tx.supportMessage.findFirst({ where: { ...where, id: after }, select: { id: true } })) missing();
   const rows = await tx.supportMessage.findMany({
     where, cursor: after ? { id: after } : undefined, skip: after ? 1 : 0, take: limit + 1,
-    orderBy: [{ created_at: 'asc' }, { id: 'asc' }], select: messageSummary,
+    orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+    select: { ...messageSummary, external_channel: owner === undefined, delivery_status: owner === undefined },
   });
-  return pageResult(rows.map(projectMessage), limit);
+  return pageResult(rows.map(({ external_channel, delivery_status, ...row }) => {
+    const message = projectMessage(row);
+    if (owner !== undefined) return message;
+    return { ...message, delivery: external_channel ? { channel: external_channel, status: delivery_status } : null };
+  }), limit);
 }

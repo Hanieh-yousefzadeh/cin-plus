@@ -42,6 +42,7 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
   const users = [randomUUID(), randomUUID()];
   const adminId = randomUUID();
   const directory = await mkdtemp(join(tmpdir(), 'cin-support-storage-'));
+  const senders = {};
   let http;
   t.after(async () => {
     try {
@@ -66,7 +67,7 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
   const [first, second] = await Promise.all(users.map(user => createSession(db, user, 'user')));
   await db.adminAccount.create({ data: { id: adminId, username_key: 'support-fixture', password_hash: 'fixture' } });
   const admin = await createSession(db, adminId, 'admin');
-  http = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, new LocalMediaStorage(directory)), disconnectDatabase);
+  http = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, new LocalMediaStorage(directory), senders), disconnectDatabase);
   const base = 'http://127.0.0.1:' + http.server.address().port;
   async function call(path, method, token, body) {
     const response = await fetch(base + path, { method, signal: AbortSignal.timeout(10000), headers: {
@@ -202,6 +203,71 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     assert.equal((await readdir(join(directory, 'support'))).length, stored.length + 1);
   });
 
+  await t.test('external delivery is optional, confirms only eligible destinations, and never owns the internal reply', async () => {
+    const target = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
+    const path = managed + '/' + target.id + '/messages';
+    const userPath = mine + '/' + target.id + '/messages';
+    const reply = (body, deliveryChannel) => call(path, 'POST', admin, { body, deliveryChannel });
+    const absent = await reply('internal only');
+    assert.equal(absent.status, 201);
+    assert.equal(absent.body.delivery, null);
+    assert.equal((await reply('invalid', 'whatsapp')).status, 400);
+    assert.equal((await call(userPath, 'POST', first, { body: 'spoof', deliveryChannel: 'sms' })).status, 400);
+    const unavailable = await reply('unavailable email', 'email');
+    assert.deepEqual(unavailable.body.delivery, { channel: 'email', status: 'UNAVAILABLE' });
+
+    const emails = [];
+    senders.email = { async send(payload) { emails.push(payload); } };
+    const unverified = await reply('unverified email', 'email');
+    assert.deepEqual(unverified.body.delivery, { channel: 'email', status: 'INELIGIBLE' });
+    assert.equal(emails.length, 0);
+    const account = await db.userAccount.findUnique({ where: { id: users[0] } });
+    await db.userAccount.update({ where: { id: users[0] }, data: { verified_email_key: account.registered_email_key } });
+    const confirmed = await reply('verified email', 'email');
+    assert.deepEqual(confirmed.body.delivery, { channel: 'email', status: 'SENT' });
+    assert.equal(emails.length, 1);
+    assert.equal(emails[0].email, account.registered_email_key);
+    assert.equal(emails[0].messageId, confirmed.body.id);
+
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    senders.sms = { async send(payload) {
+      entered.resolve(payload);
+      await release.promise;
+      throw new Error('Fake provider rejected the message.');
+    } };
+    const delivering = reply('persist before delivery', 'sms');
+    try {
+      const payload = await Promise.race([entered.promise, delivering.then(() => assert.fail('Sender was not called'))]);
+      assert.equal(payload.mobile, account.mobile_key);
+      assert.equal((await db.supportMessage.findUnique({ where: { id: payload.messageId } })).delivery_status, 'PENDING');
+      const history = await call(userPath, 'GET', first);
+      const internal = history.body.items.find(row => row.id === payload.messageId);
+      assert.equal(internal.body, 'persist before delivery');
+      assert.ok(!('delivery' in internal));
+    } finally {
+      release.resolve();
+    }
+    const failed = await delivering;
+    assert.equal(failed.status, 201);
+    assert.deepEqual(failed.body.delivery, { channel: 'sms', status: 'FAILED' });
+    senders.sms = { async send() {} };
+    const withFile = multipart('SMS accepted', [['notice.txt', 'example']]);
+    withFile.set('deliveryChannel', 'sms');
+    const successfulSms = await call(path, 'POST', admin, withFile);
+    assert.equal(successfulSms.status, 201);
+    assert.deepEqual(successfulSms.body.delivery, { channel: 'sms', status: 'SENT' });
+    assert.equal(successfulSms.body.attachments.length, 1);
+    const history = await call(path, 'GET', admin);
+    assert.deepEqual(history.body.items.find(row => row.id === failed.body.id).delivery, failed.body.delivery);
+    assert.ok(!JSON.stringify(history.body).includes(account.registered_email_key));
+    assert.ok(!JSON.stringify(history.body).includes(account.mobile_key));
+    await assert.rejects(db.supportMessage.create({ data: {
+      id: randomUUID(), body: 'invalid', conversation_id: target.id, sender_user_id: users[0],
+      external_channel: 'sms', delivery_status: 'PENDING',
+    } }));
+  });
+
   await t.test('soft deletion masks only identity and keeps admin history readable', async () => {
     assert.equal((await call('/admin/users/' + users[0], 'DELETE', admin)).status, 204);
     assert.equal((await call(mine + '/' + id, 'GET', first)).status, 401);
@@ -214,5 +280,9 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     assert.equal(await privateFile.text(), 'سلام');
     assert.equal((await download(mine + '/' + attachment.ticket + '/attachments/' + attachment.id, first)).status, 401);
     assert.ok(!JSON.stringify([result, history]).includes(users[0]));
+    const deadAccountReply = await call(managed + '/' + attachment.ticket + '/messages', 'POST', admin,
+      { body: 'Internal history only', deliveryChannel: 'sms' });
+    assert.equal(deadAccountReply.status, 201);
+    assert.deepEqual(deadAccountReply.body.delivery, { channel: 'sms', status: 'INELIGIBLE' });
   });
 });

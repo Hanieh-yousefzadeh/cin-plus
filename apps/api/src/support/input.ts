@@ -9,3 +9,9 @@ export function supportMessageInput(value: unknown) {
   if (!result || result.length > messageLimit) invalid();
   return result;
 }
+
+export function supportReplyInput(value: unknown): { body: string; deliveryChannel: 'email' | 'sms' | undefined } {
+  const { body, deliveryChannel } = fields(value, ['body', 'deliveryChannel']);
+  if (deliveryChannel !== undefined && deliveryChannel !== 'email' && deliveryChannel !== 'sms') invalid();
+  return { body: supportMessageInput({ body }), deliveryChannel };
+}
