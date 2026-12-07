@@ -783,6 +783,9 @@ model PaymentAttempt {
   merchant_scope          String
   gateway_ref             String?
   dispatch_claimed_at     DateTime?                @db.Timestamptz(6)
+  reconcile_after         DateTime?                @db.Timestamptz(6)
+  reconcile_lease_token   String?                  @db.Uuid
+  reconcile_lease_until   DateTime?                @db.Timestamptz(6)
   status                  PaymentAttemptStatus
   started_at              DateTime                 @db.Timestamptz(6)
   gateway_paid_at         DateTime?                @db.Timestamptz(6)
@@ -794,10 +797,29 @@ model PaymentAttempt {
   selectedBy              SubscriptionOrder[]      @relation("SelectedAttempt")
   receipts                PaymentReceipt[]
   receiptConflicts        PaymentReceiptConflict[]
+  mockSession             MockPaymentSession?
   idempotencyRecords      IdempotencyRecord[]
 
   @@unique([order_id, id])
   @@unique([provider, merchant_scope, gateway_ref])
+}
+
+enum MockPaymentOutcome {
+  pending
+  paid
+  failed
+  cancelled
+  expired
+}
+
+model MockPaymentSession {
+  attempt_id  String             @id @db.Uuid
+  order_id    String             @db.Uuid
+  amount      BigInt
+  outcome     MockPaymentOutcome @default(pending)
+  settled_at  DateTime?          @db.Timestamptz(6)
+  receipt_ref String?            @unique @db.Uuid
+  attempt     PaymentAttempt     @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model PaymentReceipt {

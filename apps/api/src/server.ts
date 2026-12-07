@@ -35,7 +35,7 @@ export async function startHttpServer(
 export async function startServer(host: string, port: number, databaseUrl?: string) {
   readAdminAuthConfig();
   readAuthConfig('USER');
-  const gateway = paymentGatewayFromEnvironment();
+  const gateway = paymentGatewayFromEnvironment(process.env, () => database);
   const { getDatabase, disconnectDatabase } = await import('./database.js');
   const database = getDatabase(databaseUrl);
   try {

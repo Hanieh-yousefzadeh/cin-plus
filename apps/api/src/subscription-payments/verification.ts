@@ -8,6 +8,10 @@ import { callGateway, type GatewayVerification, type PaymentGateway, type Verifi
 
 type VerificationTarget = { userId: string; orderId: string; attemptId: string };
 type LockedAttempt = PaymentAttempt & { started_in_time: boolean };
+type LockedPayment = {
+  tx: Transaction; order: SubscriptionOrder; attempt: LockedAttempt;
+  planActive: boolean; account: { eligible: boolean; status: string };
+};
 type Hold = Exclude<PaymentReceiptHoldReason, 'account_blocked'>;
 
 function reference(value: unknown): value is string {
@@ -28,7 +32,7 @@ function checkEvidence(result: GatewayVerification, attempt: PaymentAttempt) {
   ))) throw new CatalogError(409, 'Payment evidence could not be matched.');
 }
 
-export async function verifySubscriptionPayment(db: Database, target: VerificationTarget, gateway?: PaymentGateway) {
+export async function verifySubscriptionPayment(db: Database, target: VerificationTarget, gateway?: PaymentGateway, leaseToken?: string) {
   const known = await db.paymentAttempt.findFirst({ where: {
     id: target.attemptId, order_id: target.orderId, order: { user_id: target.userId },
   }, include: { order: { select: { plan_id: true } } } });
@@ -42,14 +46,53 @@ export async function verifySubscriptionPayment(db: Database, target: Verificati
   }));
   if (!result || typeof result !== 'object') throw new CatalogError(503, 'Payment verification is unavailable.');
 
+  return withPaymentLock(db, target, known.order.plan_id, async context => {
+    const { tx, order, attempt } = context;
+    checkEvidence(result, attempt);
+    if (leaseToken && result.kind !== 'paid') {
+      // Paid evidence is immutable and remains valuable even if a worker lost its lease.
+      const [live] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "PaymentAttempt" WHERE id = ${attempt.id}::uuid
+          AND reconcile_lease_token = ${leaseToken}::uuid AND reconcile_lease_until > clock_timestamp()
+      `;
+      if (!live) return 'unverified';
+    }
+
+    const receipt = result.kind === 'paid' ? await persistReceipt(tx, order, attempt, result) :
+      await savedReceipt(tx, order, attempt);
+    if (!receipt) return recordUnpaid(tx, order, attempt, result);
+    if ('conflict' in receipt) return 'support_review';
+    if (!receipt.isNew && receipt.receipt.delivery_state !== 'waiting_for_unblock') return receipt.receipt.delivery_state;
+
+    return deliverReceipt(context, receipt.receipt, receipt.isNew);
+  });
+}
+
+export async function resumeBlockedReceipt(db: Database, receiptId: string) {
+  const candidate = await db.paymentReceipt.findUnique({ where: { id: receiptId }, select: {
+    order_id: true, attempt_id: true, delivery_state: true,
+    attempt: { select: { order: { select: { user_id: true, plan_id: true } } } },
+  } });
+  if (candidate?.delivery_state !== 'waiting_for_unblock') return;
+  const { user_id: userId, plan_id: planId } = candidate.attempt.order;
+  return withPaymentLock(db, { userId, orderId: candidate.order_id, attemptId: candidate.attempt_id }, planId, async context => {
+    if (!context.account.eligible) return;
+    const receipt = await context.tx.paymentReceipt.findUnique({ where: { id: receiptId } });
+    if (receipt?.delivery_state === 'waiting_for_unblock') return deliverReceipt(context, receipt, false);
+  });
+}
+
+function withPaymentLock<T>(
+  db: Database, target: VerificationTarget, planId: string, apply: (context: LockedPayment) => Promise<T>,
+) {
   return withUserLock(db, target.userId, async (tx, account) => {
     const [plan] = await tx.$queryRaw<{ is_active: boolean }[]>`
-      SELECT is_active FROM "SubscriptionPlan" WHERE id = ${known.order.plan_id}::uuid FOR SHARE
+      SELECT is_active FROM "SubscriptionPlan" WHERE id = ${planId}::uuid FOR SHARE
     `;
     const [order] = await tx.$queryRaw<SubscriptionOrder[]>`
       SELECT * FROM "SubscriptionOrder"
       WHERE id = ${target.orderId}::uuid AND user_id = ${target.userId}::uuid
-        AND plan_id = ${known.order.plan_id}::uuid
+        AND plan_id = ${planId}::uuid
       FOR UPDATE
     `;
     if (!account || !plan || !order) throw new CatalogError(404, 'Payment attempt not found.');
@@ -60,18 +103,7 @@ export async function verifySubscriptionPayment(db: Database, target: Verificati
       FOR UPDATE OF attempt
     `;
     if (!attempt?.dispatch_claimed_at) throw new CatalogError(409, 'Payment attempt has no dispatch to verify.');
-    checkEvidence(result, attempt);
-
-    const receipt = result.kind === 'paid' ? await persistReceipt(tx, order, attempt, result) :
-      await savedReceipt(tx, order, attempt);
-    if (!receipt) return recordUnpaid(tx, order, attempt, result);
-    if ('conflict' in receipt) return 'support_review';
-    if (!receipt.isNew && receipt.receipt.delivery_state !== 'waiting_for_unblock') return receipt.receipt.delivery_state;
-
-    const [{ now_us: now }] = await tx.$queryRaw<{ now_us: bigint }[]>`
-      SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS now_us
-    `;
-    return deliverReceipt(tx, order, attempt, receipt.receipt, receipt.isNew, plan.is_active, account, now);
+    return apply({ tx, order, attempt, planActive: plan.is_active, account });
   });
 }
 
@@ -133,11 +165,15 @@ async function persistReceipt(tx: Transaction, order: SubscriptionOrder, attempt
   return { receipt, isNew: inserted };
 }
 
-async function deliverReceipt(
-  tx: Transaction, order: SubscriptionOrder, attempt: LockedAttempt, receipt: PaymentReceipt, isNew: boolean,
-  planActive: boolean, account: { eligible: boolean; status: string }, now: bigint,
-) {
-  await tx.$queryRaw`SELECT id FROM "PaymentReceipt" WHERE id = ${receipt.id}::uuid FOR NO KEY UPDATE`;
+async function deliverReceipt(context: LockedPayment, receipt: PaymentReceipt, isNew: boolean) {
+  const { tx, order, attempt, planActive, account } = context;
+  const [locked] = await tx.$queryRaw<Pick<PaymentReceipt, 'delivery_state'>[]>`
+    SELECT delivery_state FROM "PaymentReceipt" WHERE id = ${receipt.id}::uuid FOR NO KEY UPDATE
+  `;
+  if (!isNew && locked.delivery_state !== 'waiting_for_unblock') return locked.delivery_state;
+  const [{ now_us: now }] = await tx.$queryRaw<{ now_us: bigint }[]>`
+    SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint AS now_us
+  `;
   async function hold(reason: Hold | 'account_blocked') {
     const delivery_state = reason === 'account_blocked' ? 'waiting_for_unblock' : 'support_review';
     await tx.paymentReceipt.update({ where: { id: receipt.id }, data: { delivery_state, hold_reason: reason } });

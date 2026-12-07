@@ -1,3 +1,6 @@
+import { durableMockStore, memoryMockStore, type MockPaymentStore } from './mock-store.js';
+import type { Database } from '../user-auth/service.js';
+
 export type GatewaySession = { kind: 'created'; reference: string } | { kind: 'rejected' };
 
 type GatewayAttempt = { attemptId: string; orderId: string };
@@ -20,34 +23,33 @@ export interface PaymentGateway {
   // Only a definitive rejection may release the order for another attempt.
   createSession(input: GatewayAttempt & { amountToman: bigint; signal: AbortSignal }): Promise<GatewaySession>;
   checkoutUrl(reference: string): string;
-  // Query trusted provider state. Browser input and notifications are not evidence.
+  // Query durable, non-consuming provider state. The same evidence must remain available for crash recovery.
+  // Browser input and notifications are not evidence.
   verifyPayment(input: GatewayAttempt & { sessionReference: string | null; signal: AbortSignal }): Promise<GatewayVerification>;
 }
 
 export class PaymentGatewayConfigurationError extends Error {}
 
-export function paymentGatewayFromEnvironment(env: NodeJS.ProcessEnv = process.env): PaymentGateway | undefined {
+export function paymentGatewayFromEnvironment(env: NodeJS.ProcessEnv = process.env, database?: () => Database): PaymentGateway | undefined {
   if (!env.SUBSCRIPTION_PAYMENT_GATEWAY) return undefined;
-  return mockPaymentSandbox(env).gateway;
+  return mockPaymentSandbox(env, database ? durableMockStore(database) : undefined).gateway;
 }
 
-export function mockPaymentSandbox(env: NodeJS.ProcessEnv) {
+export function mockPaymentSandbox(env: NodeJS.ProcessEnv, store: MockPaymentStore = memoryMockStore()) {
   if (env.SUBSCRIPTION_PAYMENT_GATEWAY !== 'mock' || (env.NODE_ENV !== 'development' && env.NODE_ENV !== 'test')) {
     throw new PaymentGatewayConfigurationError('Payment gateway configuration is unavailable in this environment.');
   }
   const provider = 'mock';
   const merchantScope = 'cin-plus-sandbox';
-  const sessions = new Map<string, { orderId: string; amount: bigint; result: GatewayVerification }>();
   const gateway: PaymentGateway = {
     provider,
     merchantScope,
     async createSession({ attemptId, orderId, amountToman, signal }) {
       signal.throwIfAborted();
-      const session = sessions.get(attemptId);
-      if (session && (session.orderId !== orderId || session.amount !== amountToman)) {
+      const session = await store.start({ attempt_id: attemptId, order_id: orderId, amount: amountToman });
+      if (session.order_id !== orderId || session.amount !== amountToman) {
         throw new Error('Mock payment correlation does not match the existing session.');
       }
-      if (!session) sessions.set(attemptId, { orderId, amount: amountToman, result: { kind: 'pending' } });
       return { kind: 'created', reference: attemptId };
     },
     checkoutUrl(reference) {
@@ -55,21 +57,22 @@ export function mockPaymentSandbox(env: NodeJS.ProcessEnv) {
     },
     async verifyPayment({ attemptId, signal }) {
       signal.throwIfAborted();
-      return sessions.get(attemptId)?.result ?? { kind: 'pending' };
+      const session = await store.find(attemptId);
+      if (!session || session.outcome === 'pending') return { kind: 'pending' };
+      const identity = { provider, merchantScope, attemptId, orderId: session.order_id, sessionReference: attemptId };
+      if (session.outcome !== 'paid') return { kind: session.outcome, ...identity };
+      if (!session.receipt_ref || !session.settled_at) throw new Error('Mock settlement is incomplete.');
+      return {
+        ...identity, kind: 'paid', receiptReference: session.receipt_ref, amount: session.amount,
+        unit: 'toman', paidAt: session.settled_at,
+      };
     },
   };
   return {
     gateway,
-    // Trusted in-process test fixture. It is not exposed by the HTTP application.
-    settle(attemptId: string, outcome: 'paid' | 'failed' | 'cancelled' | 'expired') {
-      const session = sessions.get(attemptId);
-      if (!session) throw new Error('Unknown mock session.');
-      if (session.result.kind !== 'pending') throw new Error('Mock session is already settled.');
-      const identity = { provider, merchantScope, attemptId, orderId: session.orderId, sessionReference: attemptId };
-      session.result = outcome === 'paid' ? {
-        ...identity, kind: 'paid', receiptReference: 'receipt-' + attemptId, amount: session.amount,
-        unit: 'toman', paidAt: new Date(),
-      } : { ...identity, kind: outcome };
+    // Trusted in-process fixture, never an HTTP operation.
+    async settle(attemptId: string, outcome: 'paid' | 'failed' | 'cancelled' | 'expired') {
+      if (!await store.settle(attemptId, outcome)) throw new Error('Mock session cannot be settled.');
     },
   };
 }

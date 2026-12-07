@@ -58,3 +58,13 @@ test('verification HTTP documents a bodyless lookup rather than receipt submissi
   assert.deepEqual(schema.required, ['attemptId', 'status']);
   assert.ok(schema.properties.status.enum.includes('unverified'));
 });
+
+test('the dedicated payment worker also rejects mock configuration in production', () => {
+  const child = spawnSync(process.execPath, ['dist/payment-worker.js'], {
+    encoding: 'utf8', timeout: 5000,
+    env: { ...process.env, NODE_ENV: 'production', SUBSCRIPTION_PAYMENT_GATEWAY: 'mock', DATABASE_URL: '' },
+  });
+  assert.equal(child.status, 1);
+  assert.equal(child.stdout, '');
+  assert.equal(child.stderr.trim(), 'CIN+ payment worker could not start or stopped unexpectedly.');
+});
