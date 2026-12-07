@@ -1,4 +1,6 @@
 import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
+import { maxAttachments, maxMessageBytes } from './attachments.js';
+import { formats } from './file-content.js';
 import { messageLimit } from './input.js';
 
 const userSecurity = [{ userBearer: [] }];
@@ -8,12 +10,22 @@ const date = { type: 'string', format: 'date-time' };
 const after = { name: 'after', in: 'query', schema: id, description: 'نشانگر صفحهٔ قبلی' };
 const limit = { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } };
 const body = { type: 'string', minLength: 1, maxLength: messageLimit };
-const messageInput = jsonBody({ body }, ['body']);
+const jsonMessage = jsonBody({ body }, ['body']);
+const messageInput = { ...jsonMessage, content: { ...jsonMessage.content, 'multipart/form-data': { schema: {
+  type: 'object', additionalProperties: false, required: ['body'],
+  properties: { body, attachments: { type: 'array', maxItems: maxAttachments, items: { type: 'string', format: 'binary' },
+    description: 'مجموع حداکثر ۳۰٬۰۰۰٬۰۰۰ بایت. سقف هر پیوست و قالب‌های مجاز تابع تنظیمات مدیر است.' } },
+} } } };
 const ticket = { type: 'object', required: ['id', 'status', 'created_at', 'closed_at'], properties: {
   id, status: { type: 'string', enum: ['OPEN', 'CLOSED'] }, created_at: date, closed_at: { ...date, nullable: true },
 } };
-const message = { type: 'object', required: ['id', 'body', 'created_at', 'sender'], properties: {
+const format = { type: 'string', enum: formats };
+const attachment = { type: 'object', required: ['id', 'format', 'mime_type', 'size_bytes'], properties: {
+  id, format, mime_type: { type: 'string' }, size_bytes: { type: 'integer', minimum: 1, maximum: maxMessageBytes },
+} };
+const message = { type: 'object', required: ['id', 'body', 'created_at', 'sender', 'attachments'], properties: {
   id, body, created_at: date, sender: { type: 'string', enum: ['user', 'admin'] },
+  attachments: { type: 'array', items: attachment },
 } };
 const adminTicket = { ...ticket, required: [...ticket.required, 'requester'], properties: {
   ...ticket.properties, requester: { oneOf: [
@@ -27,6 +39,16 @@ const page = (entry: object) => ({ type: 'object', required: ['items', 'nextCurs
 const ok = (entry: object) => ({ ...errors, '200': jsonResponse('نتیجه', entry) });
 const created = (entry: object) => ({ ...errors, '201': jsonResponse('ثبت شد', entry) });
 const done = { ...errors, '204': { description: 'انجام شد.' } };
+
+const allowedFormats = { type: 'array', uniqueItems: true, maxItems: formats.length, items: format };
+const maxFileBytes = { type: 'integer', minimum: 1, maximum: maxMessageBytes, default: 10_000_000 };
+const settingsSchema = { type: 'object', required: ['formats', 'max_file_bytes'],
+  properties: { formats: allowedFormats, max_file_bytes: maxFileBytes } };
+const downloadResponse = { ...errors, '200': {
+  description: 'دریافت خصوصی پیوست با Content-Disposition: attachment',
+  content: Object.fromEntries(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'].map(type =>
+    [type, { schema: { type: 'string', format: 'binary' } }])),
+} };
 
 export const supportPaths = {
   '/me/support/tickets': {
@@ -58,5 +80,18 @@ export const supportPaths = {
   },
   '/admin/support/tickets/{ticketId}/close': {
     post: { summary: 'بستن تیکت توسط مدیر', security: adminSecurity, parameters: [ticketId], responses: done },
+  },
+  '/me/support/tickets/{ticketId}/attachments/{attachmentId}': {
+    get: { summary: 'دریافت خصوصی پیوست توسط مالک تیکت', security: userSecurity,
+      parameters: [ticketId, pathId('attachmentId')], responses: downloadResponse },
+  },
+  '/admin/support/tickets/{ticketId}/attachments/{attachmentId}': {
+    get: { summary: 'دریافت خصوصی پیوست توسط مدیر', security: adminSecurity,
+      parameters: [ticketId, pathId('attachmentId')], responses: downloadResponse },
+  },
+  '/admin/support/attachment-settings': {
+    get: { summary: 'تنظیمات پیوست پشتیبانی', security: adminSecurity, responses: ok(settingsSchema) },
+    patch: { summary: 'تغییر قالب‌ها یا اندازهٔ مجاز پیوست', security: adminSecurity,
+      requestBody: jsonBody({ formats: allowedFormats, max_file_bytes: maxFileBytes }), responses: ok(settingsSchema) },
   },
 };

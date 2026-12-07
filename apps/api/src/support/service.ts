@@ -3,9 +3,11 @@ import { CatalogError } from '../catalog/input.js';
 import type { Transaction } from '../user-auth/service.js';
 import type { favoritePage } from '../interactions/input.js';
 
+import { attachmentSummary, checkAttachmentPolicy, type AttachmentInput } from './attachments.js';
+
 const ticketSummary = { id: true, status: true, created_at: true, closed_at: true } as const;
 const requester = { username_key: true, deleted_at: true } as const;
-const messageSummary = { id: true, body: true, created_at: true, sender_admin_id: true } as const;
+const messageSummary = { id: true, body: true, created_at: true, sender_admin_id: true, attachments: { select: attachmentSummary, orderBy: { id: 'asc' } } } as const;
 type SelectedRequester = { username_key: string; deleted_at: Date | null };
 type Sender = { user: string; admin?: never } | { user?: never; admin: string };
 
@@ -17,7 +19,7 @@ function mask(account: SelectedRequester) {
   return account.deleted_at ? { label: 'حساب حذف‌شده' } : { username: account.username_key };
 }
 
-function projectMessage({ sender_admin_id, ...message }: { sender_admin_id: string | null; id: string; body: string; created_at: Date }) {
+function projectMessage<T extends { sender_admin_id: string | null }>({ sender_admin_id, ...message }: T) {
   return { ...message, sender: sender_admin_id ? 'admin' : 'user' };
 }
 
@@ -31,11 +33,11 @@ async function uniqueOpen<T>(action: () => Promise<T>) {
   }
 }
 
-export async function createTicket(tx: Transaction, owner: string, body: string) {
+export async function createTicket(tx: Transaction, owner: string, body: string, files: AttachmentInput[] = []) {
   const ticket = await uniqueOpen(() => tx.supportConversation.create({
     data: { id: randomUUID(), owner_user_id: owner }, select: ticketSummary,
   }));
-  const message = await storeMessage(tx, ticket.id, { user: owner }, body);
+  const message = await storeMessage(tx, ticket.id, { user: owner }, body, files);
   return { ...ticket, message };
 }
 
@@ -48,16 +50,17 @@ export async function lockTicket(tx: Transaction, ticketId: string, owner?: stri
   return ticket;
 }
 
-export async function sendMessage(tx: Transaction, ticketId: string, sender: Sender, body: string) {
+export async function sendMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[]) {
   const ticket = await lockTicket(tx, ticketId, sender.user);
   if (ticket.status === 'CLOSED') throw new CatalogError(409, 'Support ticket is closed.');
-  return storeMessage(tx, ticketId, sender, body);
+  return storeMessage(tx, ticketId, sender, body, files);
 }
 
-async function storeMessage(tx: Transaction, ticketId: string, sender: Sender, body: string) {
+async function storeMessage(tx: Transaction, ticketId: string, sender: Sender, body: string, files: AttachmentInput[]) {
+  await checkAttachmentPolicy(tx, files);
   const row = await tx.supportMessage.create({
     data: { id: randomUUID(), conversation_id: ticketId, sender_user_id: sender.user,
-      sender_admin_id: sender.admin, body },
+      sender_admin_id: sender.admin, body, attachments: files.length ? { createMany: { data: files } } : undefined },
     select: messageSummary,
   });
   return projectMessage(row);

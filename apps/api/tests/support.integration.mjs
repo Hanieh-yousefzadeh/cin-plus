@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../dist/app.js';
+import { LocalMediaStorage } from '../dist/media/storage.js';
 import { startHttpServer } from '../dist/server.js';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
 
@@ -37,10 +41,12 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
   const db = await isolatedDatabase();
   const users = [randomUUID(), randomUUID()];
   const adminId = randomUUID();
+  const directory = await mkdtemp(join(tmpdir(), 'cin-support-storage-'));
   let http;
   t.after(async () => {
     try {
       const tickets = await db.supportConversation.findMany({ where: { owner_user_id: { in: users } }, select: { id: true } });
+      await db.supportAttachment.deleteMany({ where: { message: { conversation_id: { in: tickets.map(row => row.id) } } } });
       await db.supportMessage.deleteMany({ where: { conversation_id: { in: tickets.map(row => row.id) } } });
       await db.supportConversation.deleteMany({ where: { owner_user_id: { in: users } } });
       await db.authSession.deleteMany({ where: { OR: [{ user_id: { in: users } }, { admin_id: adminId }] } });
@@ -51,6 +57,7 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
       });
       await db.adminAccount.deleteMany({ where: { id: adminId } });
     } finally {
+      await rm(directory, { recursive: true, force: true });
       if (http) await http.shutdown();
       else await disconnectDatabase();
     }
@@ -59,13 +66,13 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
   const [first, second] = await Promise.all(users.map(user => createSession(db, user, 'user')));
   await db.adminAccount.create({ data: { id: adminId, username_key: 'support-fixture', password_hash: 'fixture' } });
   const admin = await createSession(db, adminId, 'admin');
-  http = await startHttpServer('127.0.0.1', 0, createApp(), disconnectDatabase);
+  http = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, new LocalMediaStorage(directory)), disconnectDatabase);
   const base = 'http://127.0.0.1:' + http.server.address().port;
   async function call(path, method, token, body) {
     const response = await fetch(base + path, { method, signal: AbortSignal.timeout(10000), headers: {
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-    }, body: body === undefined ? undefined : JSON.stringify(body) });
+      ...(body === undefined || body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+    }, body: body === undefined || body instanceof FormData ? body : JSON.stringify(body) });
     return { status: response.status, cache: response.headers.get('cache-control'),
       body: response.headers.get('content-type')?.includes('application/json') ? await response.json() : null };
   }
@@ -136,6 +143,65 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     assert.equal((await call(mine + '?after=' + tickets.body.nextCursor, 'GET', first)).body.items[0].id, id);
   });
 
+  let attachment;
+  const settings = '/admin/support/attachment-settings';
+  const download = (path, token) => fetch(base + path, { headers: { Authorization: 'Bearer ' + token } });
+  function multipart(body, files) {
+    const form = new FormData();
+    if (body !== undefined) form.set('body', body);
+    for (const [name, data] of files) form.append('attachments', new Blob([data], { type: 'application/octet-stream' }), name);
+    return form;
+  }
+  await t.test('accepts attachments for initial and subsequent messages and streams only for authorized owners', async () => {
+    const initial = await call(mine, 'POST', second, multipart('اول', [['first.txt', 'test text']]));
+    assert.equal(initial.status, 201);
+    const another = initial.body.id;
+    const target = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
+    const path = managed + '/' + target.id + '/messages';
+    const reply = await call(path, 'POST', admin, multipart('فایل', [['safe.txt', 'سلام'], ['second.txt', 'tested']]));
+    assert.equal(reply.status, 201);
+    assert.equal(reply.body.attachments.length, 2);
+    for (const file of reply.body.attachments) assert.deepEqual(Object.keys(file).sort(), ['format', 'id', 'mime_type', 'size_bytes']);
+    const firstAttachment = reply.body.attachments.find(file => file.size_bytes === Buffer.byteLength('سلام'));
+    attachment = { ticket: target.id, id: firstAttachment.id };
+    const relative = '/' + attachment.ticket + '/attachments/' + attachment.id;
+    const authorized = await download(mine + relative, first);
+    assert.equal(authorized.status, 200);
+    assert.equal(await authorized.text(), 'سلام');
+    assert.equal(authorized.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(authorized.headers.get('cache-control'), 'no-store');
+    assert.match(authorized.headers.get('content-disposition'), /^attachment; filename="attachment-/);
+    assert.equal((await download(mine + relative, second)).status, 404);
+    assert.equal((await download(mine + '/' + another + '/attachments/' + attachment.id, second)).status, 404);
+    assert.equal((await download(managed + relative, first)).status, 401);
+  });
+
+  await t.test('applies settings and enforces per-file, count, aggregate and content limits', async () => {
+    const target = await db.supportConversation.findFirst({ where: { owner_user_id: users[0], status: 'OPEN' } });
+    const path = mine + '/' + target.id + '/messages';
+    const before = await db.supportMessage.count({ where: { conversation_id: target.id } });
+    const stored = (await readdir(join(directory, 'support'))).sort();
+    assert.equal((await call(settings, 'GET', first)).status, 401);
+    const initial = await call(settings, 'GET', admin);
+    assert.deepEqual(initial.body, { formats: ['PDF', 'JPG', 'JPEG', 'PNG', 'WEBP', 'TXT'], max_file_bytes: 10000000 });
+    try {
+      assert.equal((await call(settings, 'PATCH', admin, { formats: ['TXT'], max_file_bytes: 3 })).status, 200);
+      assert.equal((await call(path, 'POST', first, multipart('bad', [['limit.txt', 'abcd']]))).status, 413);
+      assert.equal((await call(path, 'POST', first, multipart('bad', [['disabled.png', 'a']]))).status, 400);
+      assert.equal((await call(path, 'POST', first, multipart('bad', Array.from({ length: 4 }, () => ['extra.txt', 'a'])))).status, 413);
+      assert.equal((await call(path, 'POST', first, multipart(undefined, [['missing.txt', 'a']]))).status, 400);
+      assert.equal((await call(path, 'POST', first, multipart('bad', [['../safe.txt', 'a']]))).status, 400);
+      assert.equal((await call(settings, 'PATCH', admin, { max_file_bytes: 30000000 })).status, 200);
+      assert.equal((await call(path, 'POST', first, multipart('bad', [['a.txt', Buffer.alloc(16_000_000, 65)], ['b.txt', Buffer.alloc(14_000_001, 65)]]))).status, 413);
+      assert.equal((await call(path, 'POST', first, multipart('bad', [['looksafe.txt', '<svg></svg>']]))).status, 400);
+      assert.equal((await call(path, 'POST', first, multipart('good', [['exact.txt', 'abc']]))).status, 201);
+    } finally {
+      await call(settings, 'PATCH', admin, initial.body);
+    }
+    assert.equal(await db.supportMessage.count({ where: { conversation_id: target.id } }), before + 1);
+    assert.equal((await readdir(join(directory, 'support'))).length, stored.length + 1);
+  });
+
   await t.test('soft deletion masks only identity and keeps admin history readable', async () => {
     assert.equal((await call('/admin/users/' + users[0], 'DELETE', admin)).status, 204);
     assert.equal((await call(mine + '/' + id, 'GET', first)).status, 401);
@@ -143,6 +209,10 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     assert.deepEqual(result.body.requester, { label: 'حساب حذف‌شده' });
     const history = await call(managed + '/' + id + '/messages', 'GET', admin);
     assert.equal(history.body.items[0].body, 'سلام');
+    const privateFile = await download(managed + '/' + attachment.ticket + '/attachments/' + attachment.id, admin);
+    assert.equal(privateFile.status, 200);
+    assert.equal(await privateFile.text(), 'سلام');
+    assert.equal((await download(mine + '/' + attachment.ticket + '/attachments/' + attachment.id, first)).status, 401);
     assert.ok(!JSON.stringify([result, history]).includes(users[0]));
   });
 });

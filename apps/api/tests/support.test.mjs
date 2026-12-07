@@ -16,3 +16,50 @@ test('support OpenAPI separates sessions and documents reopen conflicts', () => 
   assert.deepEqual(paths['/admin/support/tickets/{ticketId}/close'].post.security, [{ adminBearer: [] }]);
   assert.ok(paths['/me/support/tickets/{ticketId}/reopen'].post.responses[409]);
 });
+
+test('support validates document and image contents independently of the submitted filename', async t => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { PDFDocument, PDFName } = await import('pdf-lib');
+  const { attachmentFormat, validateAttachment } = await import('../dist/support/file-content.js');
+  const root = await mkdtemp(join(tmpdir(), 'cin-support-content-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'bytes');
+  async function inspect(content, format) {
+    await writeFile(path, content);
+    await validateAttachment(path, format);
+  }
+  const pdf = await PDFDocument.create();
+  pdf.addPage();
+  const staticPdf = await pdf.save({ useObjectStreams: false });
+  await inspect(staticPdf, 'PDF');
+  pdf.catalog.set(PDFName.of('OpenAction'), pdf.context.obj({ S: 'JavaScript' }));
+  await assert.rejects(inspect(await pdf.save({ useObjectStreams: false }), 'PDF'), { status: 400 });
+  await assert.rejects(inspect(await pdf.save(), 'PDF'), { status: 400 });
+  await assert.rejects(inspect(Buffer.from(staticPdf).subarray(0, -8), 'PDF'), { status: 400 });
+
+  for (const [format, codec] of [['PNG', 'png'], ['JPG', 'mjpeg'], ['JPEG', 'mjpeg'], ['WEBP', 'libwebp']]) {
+    const bytes = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=black:s=16x16',
+      '-frames:v', '1', '-threads', '1', '-c:v', codec, '-f', 'image2pipe', 'pipe:1']);
+    await inspect(bytes, format);
+    await assert.rejects(inspect(bytes.subarray(0, 16), format), { status: 400 });
+    await assert.rejects(inspect(Buffer.concat([bytes, Buffer.from('surplus data')]), format), { status: 400 });
+    await assert.rejects(inspect('PNG in name only', format), { status: 400 });
+  }
+  assert.equal(attachmentFormat('image.JPEG'), 'JPEG');
+  assert.throws(() => attachmentFormat('../image.JPEG'), { status: 400 });
+  await inspect('متن ساده\nUTF-8', 'TXT');
+  await assert.rejects(inspect('<html></html>', 'TXT'), { status: 400 });
+  await assert.rejects(inspect(Buffer.from([0x4d, 0x5a, 0x00, 0x00]), 'TXT'), { status: 400 });
+});
+
+test('support OpenAPI documents private downloads and bounded multipart arrays', () => {
+  const paths = openApiDocument.paths;
+  const multipart = paths['/me/support/tickets'].post.requestBody.content['multipart/form-data'].schema;
+  assert.deepEqual(multipart.required, ['body']);
+  assert.equal(multipart.properties.attachments.maxItems, 3);
+  assert.equal(multipart.properties.attachments.items.format, 'binary');
+  assert.deepEqual(paths['/admin/support/tickets/{ticketId}/attachments/{attachmentId}'].get.security, [{ adminBearer: [] }]);
+});

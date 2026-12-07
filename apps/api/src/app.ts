@@ -1,4 +1,4 @@
-import { adminSupportRouter, userSupportRouter } from './support/routes.js';
+import { createSupportRouters } from './support/routes.js';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
@@ -25,6 +25,7 @@ export function createApp(
   registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery, catalogMedia?: CatalogMediaReadiness, mediaStorage?: MediaStorage,
 ) {
   const app = express();
+  const { userSupportRouter, adminSupportRouter } = createSupportRouters(mediaStorage);
 
   app.disable('x-powered-by');
 
