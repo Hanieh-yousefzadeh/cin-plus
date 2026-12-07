@@ -1,16 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, lstat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, rmdir, lstat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve, relative, sep } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { CatalogError } from '../catalog/input.js';
 
+export const stagedPartTimeoutMs = 300_000;
+
 export interface MediaStorage {
   path(key: string): string;
   stage(upload: string, input: Readable, length: number): Promise<{ key: string; checksum: string }>;
-  assemble(parts: string[], key: string, expected: bigint): Promise<void>;
+  assemble(parts: string[], key: string, expected: bigint, timeout: number): Promise<void>;
   remove(key: string): Promise<void>;
+  removeEmpty(key: string): Promise<void>;
   prepare(key: string): Promise<void>;
   list(key: string): Promise<string[]>;
   inspect(key: string): Promise<{ bytes: bigint; modified: number; directory: boolean } | null>;
@@ -64,6 +67,13 @@ export class LocalMediaStorage implements MediaStorage {
     await rm(this.path(key), { recursive: true, force: true });
   }
 
+  async removeEmpty(key: string) {
+    try { await rmdir(this.path(key)); }
+    catch (error) {
+      if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    }
+  }
+
   async stage(upload: string, input: Readable, length: number) {
     const dir = `uploads/${upload}`;
     const key = dir + '/' + randomUUID();
@@ -77,7 +87,8 @@ export class LocalMediaStorage implements MediaStorage {
           if (bytes > length) callback(new CatalogError(400, 'Invalid media part length.'));
           else { hash.update(chunk); callback(null, chunk); }
         },
-      }), createWriteStream(this.path(key), { flags: 'wx', mode: 0o600 }));
+      }), createWriteStream(this.path(key), { flags: 'wx', mode: 0o600 }),
+      { signal: AbortSignal.timeout(stagedPartTimeoutMs) });
       if (bytes !== length) throw new CatalogError(400, 'Invalid media part length.');
       return { key, checksum: hash.digest('hex') };
     } catch (error) {
@@ -86,9 +97,10 @@ export class LocalMediaStorage implements MediaStorage {
     }
   }
 
-  async assemble(parts: string[], key: string, expected: bigint) {
+  async assemble(parts: string[], key: string, expected: bigint, timeout: number) {
     const target = this.path(key);
-    const temp = target + '.' + randomUUID();
+    const expires = Date.now() + timeout;
+    const temp = target + '.' + expires + '.' + randomUUID();
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     const storage = this;
     let bytes = 0n;
@@ -101,7 +113,7 @@ export class LocalMediaStorage implements MediaStorage {
       }
     }
     try {
-      await pipeline(chunks(), createWriteStream(temp, { flags: 'wx', mode: 0o600 }));
+      await pipeline(chunks(), createWriteStream(temp, { flags: 'wx', mode: 0o600 }), { signal: AbortSignal.timeout(timeout) });
       if (bytes !== expected || !(await lstat(temp)).isFile()) throw new CatalogError(409, 'Incomplete media upload.');
       await rename(temp, target);
     } finally {

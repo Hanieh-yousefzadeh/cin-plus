@@ -21,7 +21,10 @@ export async function claimJob(db: Database, capacity: number, leaseMs: number) 
         lease_token = NULL, lease_until = NULL, finished_at = clock_timestamp()
       WHERE status = 'running' AND lease_until <= clock_timestamp() RETURNING id`;
     for (const job of expired) await notify(tx, job.id, 'processing_failed');
-    if (await tx.processingJob.count({ where: { status: 'running' } }) >= capacity) return null;
+    const [reserved] = await tx.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*) AS count FROM "ProcessingJob"
+      WHERE status = 'running' OR (status = 'cancelled' AND lease_until > clock_timestamp())`;
+    if (reserved.count >= BigInt(capacity)) return null;
     const token = randomUUID();
     const [job] = await tx.$queryRaw<Lease[]>`
       UPDATE "ProcessingJob" SET status = 'running', started_at = clock_timestamp(), lease_token = ${token}::uuid,
@@ -39,10 +42,10 @@ export async function extendLease(db: Database, lease: Lease, ms: number) {
       AND lease_until > clock_timestamp()`) === 1;
 }
 
-export async function finishJob(db: Database, lease: Lease, apply?: (tx: Transaction) => Promise<void>, playable?: string, planning = false) {
+export async function finishJob(db: Database, lease: Lease, apply?: (tx: Transaction) => Promise<void>, playable?: string, planning = false, reserveQueue = planning) {
   return db.$transaction(async tx => {
     if (playable) await lockPlayable(tx, playable);
-    if (planning) await lockQueue(tx);
+    if (reserveQueue) await lockQueue(tx);
     const status = apply ? 'succeeded' : 'failed';
     const failure = apply ? null : 'processing_failed';
     const changed = await tx.$executeRaw`
@@ -67,8 +70,13 @@ async function itemJob(tx: Transaction, playable: string, id: string) {
 export async function cancelJob(tx: Transaction, playable: string, id: string) {
   await itemJob(tx, playable, id);
   const changed = await tx.processingJob.updateMany({ where: { id, status: { in: ['queued', 'running'] } },
-    data: { status: 'cancelled', lease_token: null, lease_until: null, finished_at: new Date() } });
+    data: { status: 'cancelled', finished_at: new Date() } });
   if (!changed.count) throw mediaConflict();
+}
+
+export async function releaseCancelledLease(db: Database, lease: Lease) {
+  await db.processingJob.updateMany({ where: { id: lease.id, status: 'cancelled', lease_token: lease.lease_token },
+    data: { lease_token: null, lease_until: null } });
 }
 
 export async function retryJob(tx: Transaction, playable: string, id: string) {

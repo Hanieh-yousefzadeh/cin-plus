@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { readFile, lstat, open } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { MediaStorage } from './storage.js';
+import { inspectTransportStream } from './transport-stream.js';
 import { positiveEnv } from './uploads.js';
 
 const formatList = 'mov,matroska,avi,mpegts,webm';
@@ -10,9 +12,10 @@ const bitrate: Record<number, number> = { 480: 800, 720: 2000, 1080: 4000 };
 
 function invoke(executable: 'ffmpeg' | 'ffprobe', args: string[], signal?: AbortSignal, cwd?: string) {
   return new Promise<string>((resolve, reject) => {
+    const timeoutMs = positiveEnv('MEDIA_PROCESS_TIMEOUT_MS', 3_600_000, 2_147_483_647);
     const child = spawn(executable, args, { cwd, signal, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] });
-    const timeout = setTimeout(() => child.kill('SIGKILL'),
-      positiveEnv('MEDIA_PROCESS_TIMEOUT_MS', 3_600_000, 2_147_483_647));
+    const timeout = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    let processError: Error | undefined;
     let size = 0;
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => {
@@ -20,10 +23,11 @@ function invoke(executable: 'ffmpeg' | 'ffprobe', args: string[], signal?: Abort
       if (size > 64 * 1024) child.kill('SIGKILL');
       else chunks.push(chunk);
     });
-    child.once('error', error => { clearTimeout(timeout); reject(error); });
+    child.once('error', error => { processError = error; });
     child.once('close', code => {
       clearTimeout(timeout);
-      if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
+      if (processError) reject(processError);
+      else if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
       else reject(new Error('Media executable failed.'));
     });
   });
@@ -51,14 +55,46 @@ async function readableSize(storage: MediaStorage, key: string) {
   try {
     const first = Buffer.alloc(1);
     const { bytesRead } = await handle.read(first, 0, 1, 0);
-    if (bytesRead !== 1 || (key.endsWith('.ts') && first[0] !== 0x47)) throw new Error('Unreadable media output.');
+    if (bytesRead !== 1) throw new Error('Unreadable media output.');
   } finally {
     await handle.close();
   }
   return stats.size;
 }
 
-export async function inspectVariant(storage: MediaStorage, key: string) {
+// FFmpeg produces non-fragmented fast-start MP4. Check the file framing again before an older asset is activated.
+export async function inspectDownload(storage: MediaStorage, key: string, expected: bigint) {
+  const size = await readableSize(storage, key);
+  if (size !== expected || size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Invalid download size.');
+  const file = await open(storage.path(key), 'r');
+  try {
+    const header = Buffer.alloc(16);
+    let offset = 0n;
+    const kinds = new Set<string>();
+    while (offset < size) {
+      if (size - offset < 8n || (await file.read(header, 0, 8, Number(offset))).bytesRead !== 8) {
+        throw new Error('Incomplete MP4 box.');
+      }
+      let length = BigInt(header.readUInt32BE(0));
+      const kind = header.toString('ascii', 4, 8);
+      if (length === 1n) {
+        if (size - offset < 16n || (await file.read(header, 8, 8, Number(offset + 8n))).bytesRead !== 8) {
+          throw new Error('Incomplete MP4 box.');
+        }
+        length = header.readBigUInt64BE(8);
+        if (length < 16n) throw new Error('Invalid MP4 box.');
+      }
+      if (length < 8n || offset + length > size || (!offset && kind !== 'ftyp')) throw new Error('Invalid MP4 box.');
+      kinds.add(kind);
+      offset += length;
+    }
+    if (!kinds.has('moov') || !kinds.has('mdat')) throw new Error('Invalid MP4 media.');
+  } finally {
+    await file.close();
+  }
+}
+
+export async function inspectVariant(storage: MediaStorage, key: string, seal = false) {
   let total = await readableSize(storage, key);
   if (total > 16n * 1024n * 1024n) throw new Error('Oversized HLS playlist.');
   const content = await readFile(storage.path(key), 'utf8');
@@ -69,9 +105,23 @@ export async function inspectVariant(storage: MediaStorage, key: string) {
       lines.some(line => line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP') || line.startsWith('#EXT-X-BYTERANGE'))) {
     throw new Error('Invalid HLS playlist.');
   }
+  const fingerprint = createHash('sha256').update(content);
   for (const segment of segments) {
     if (!/^[0-9]+\.ts$/.test(segment)) throw new Error('Invalid HLS segment key.');
-    total += await readableSize(storage, posix.join(posix.dirname(key), segment));
+    const segmentKey = posix.join(posix.dirname(key), segment);
+    const bytes = await readableSize(storage, segmentKey);
+    const transport = await inspectTransportStream(storage.path(segmentKey));
+    if (transport.size !== bytes) throw new Error('Incomplete HLS segment.');
+    fingerprint.update(transport.checksum);
+    total += bytes;
+  }
+  const metadataKey = posix.join(posix.dirname(key), 'hls.sha256');
+  const digest = fingerprint.digest('hex');
+  if (seal) await storage.write(metadataKey, digest);
+  else if (await storage.inspect(metadataKey)) {
+    if (await readableSize(storage, metadataKey) !== 64n || await readFile(storage.path(metadataKey), 'utf8') !== digest) {
+      throw new Error('HLS segment integrity check failed.');
+    }
   }
   return total;
 }
@@ -109,7 +159,7 @@ export async function render(storage: MediaStorage, source: string, subtitle: st
       : ['-movflags', '+faststart', 'video.mp4'];
     await invoke('ffmpeg', [...encode, ...output], signal, storage.path(dir));
     if (scope === 'download') await probe(storage, key, signal);
-    const size = scope === 'hls' ? await inspectVariant(storage, key) : await readableSize(storage, key);
+    const size = scope === 'hls' ? await inspectVariant(storage, key, true) : await readableSize(storage, key);
     outputs.push({ resolution, key, size, duration });
   }
   if (subtitle) await storage.remove(root + '/persian.srt');
@@ -126,15 +176,28 @@ export async function writeMaster(storage: MediaStorage, key: string, variants: 
   await storage.write(key, ['#EXTM3U', '#EXT-X-VERSION:6', '#EXT-X-INDEPENDENT-SEGMENTS', ...entries, ''].join('\n'));
 }
 
-export async function inspectMaster(storage: MediaStorage, key: string, expected: string[]) {
+export async function masterPlaylists(storage: MediaStorage, key: string) {
   const size = await readableSize(storage, key);
   if (size > 64n * 1024n) throw new Error('Invalid HLS master.');
   const lines = (await readFile(storage.path(key), 'utf8')).split(/\r?\n/).filter(Boolean);
-  const playlists = lines.filter(line => !line.startsWith('#')).map(line => {
-    if (!/^[a-f0-9-]+\/(480|720|1080)\/stream\.m3u8$/.test(line)) throw new Error('Invalid HLS master entry.');
-    return posix.join(posix.dirname(key), line);
-  });
-  if (lines[0] !== '#EXTM3U' || playlists.length !== expected.length || new Set(playlists).size !== expected.length
-      || expected.some(playlist => !playlists.includes(playlist))
-      || lines.filter(line => line.startsWith('#EXT-X-STREAM-INF:')).length !== expected.length) throw new Error('Invalid HLS master.');
+  const variants = lines.filter(line => !line.startsWith('#') || line.startsWith('#EXT-X-STREAM-INF:'));
+  if (lines.some(line => line.startsWith('#') && !/^#(?:EXTM3U|EXT-X-VERSION:6|EXT-X-INDEPENDENT-SEGMENTS|EXT-X-STREAM-INF:.*)$/.test(line))) {
+    throw new Error('Invalid HLS master tag.');
+  }
+  if (lines[0] !== '#EXTM3U' || !variants.length || variants.length % 2) throw new Error('Invalid HLS master.');
+  const playlists = [];
+  for (let index = 0; index < variants.length; index += 2) {
+    if (!/^#EXT-X-STREAM-INF:BANDWIDTH=[1-9][0-9]*$/.test(variants[index])
+        || !/^[a-f0-9-]+\/(480|720|1080)\/stream\.m3u8$/.test(variants[index + 1])) throw new Error('Invalid HLS master entry.');
+    playlists.push(posix.join(posix.dirname(key), variants[index + 1]));
+  }
+  if (new Set(playlists).size !== playlists.length) throw new Error('Invalid HLS master.');
+  return playlists;
+}
+
+export async function inspectMaster(storage: MediaStorage, key: string, expected: string[]) {
+  const playlists = await masterPlaylists(storage, key);
+  if (playlists.length !== expected.length || expected.some(playlist => !playlists.includes(playlist))) {
+    throw new Error('Invalid HLS master.');
+  }
 }

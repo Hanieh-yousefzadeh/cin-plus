@@ -26,3 +26,38 @@ test('media OpenAPI documents resumable chunks and scoped cancel and retry', () 
     assert.ok(operation.responses[code]);
   }
 });
+
+test('generated MPEG-TS must contain complete aligned transport packets and readable video', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { join } = await import('node:path');
+  const { LocalMediaStorage } = await import('../dist/media/storage.js');
+  const { inspectDownload, inspectVariant, render } = await import('../dist/media/ffmpeg.js');
+  const root = await mkdtemp('/tmp/cin-media-ts-test-');
+  try {
+    const storage = new LocalMediaStorage(root);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=854x480:d=0.5',
+      '-threads', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'source.mp4')]);
+    const [output] = await render(storage, 'source.mp4', undefined, 'generated', 'hls', 480);
+    assert.ok(await inspectVariant(storage, output.key));
+    const key = 'generated/480/00000.ts';
+    const original = await readFile(storage.path(key));
+    const misaligned = Buffer.from(original);
+    misaligned[188] = 0x00;
+    const badHeader = Buffer.from(original);
+    badHeader[3] &= 0xcf;
+    for (const broken of [Buffer.from([0x47]), original.subarray(0, -1), original.subarray(0, -188),
+      misaligned, badHeader, Buffer.alloc(188 * 3, 0x47)]) {
+      await writeFile(storage.path(key), broken);
+      await assert.rejects(inspectVariant(storage, output.key), /Invalid MPEG-TS|HLS segment integrity/);
+    }
+    await writeFile(storage.path(key), original);
+    assert.ok(await inspectVariant(storage, output.key));
+    const [download] = await render(storage, 'source.mp4', undefined, 'generated-download', 'download', 480);
+    await inspectDownload(storage, download.key, download.size);
+    await writeFile(storage.path(download.key), Buffer.alloc(Number(download.size)));
+    await assert.rejects(inspectDownload(storage, download.key, download.size), /Invalid MP4/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

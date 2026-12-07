@@ -2,8 +2,8 @@ import { posix } from 'node:path';
 import { missing } from '../catalog/service.js';
 import type { Database, Transaction } from '../user-auth/service.js';
 import { lockPlayable, lockQueue } from './locking.js';
-import type { MediaStorage } from './storage.js';
-import { lockUpload } from './uploads.js';
+import { stagedPartTimeoutMs, type MediaStorage } from './storage.js';
+import { lockUpload, positiveEnv } from './uploads.js';
 
 const idKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -63,28 +63,53 @@ export async function listEditions(db: Database, playable: string) {
 }
 
 export async function cleanupTemporary(db: Database, storage: MediaStorage, retentionMs: number) {
-  const cutoff = new Date(Date.now() - retentionMs);
+  const cutoff = Date.now() - retentionMs;
+  const assemblyGrace = positiveEnv('MEDIA_ASSEMBLY_TIMEOUT_MS', 300_000, 2_147_483_647);
+  let failures = 0;
+  const clean = async (operation: () => Promise<unknown>) => {
+    try { await operation(); } catch { failures++; }
+  };
+  const remove = (key: string) => clean(() => storage.remove(key));
   const sessions = await db.uploadSession.findMany({ where: {
     OR: [{ status: 'open', expires_at: { lte: new Date() } }, { status: { in: ['expired', 'completed'] } }],
   }, select: { id: true, playable_id: true } });
-  for (const row of sessions) {
-    const discardSource = await db.$transaction(async tx => {
+  for (const row of sessions) await clean(async () => {
+    const retired = await db.$transaction(async tx => {
       const upload = await lockUpload(tx, row.playable_id, row.id);
       if (upload.status === 'open') {
         if (upload.expires_at > new Date()) return null;
         await tx.uploadSession.update({ where: { id: upload.id }, data: { status: 'expired' } });
       }
       await tx.uploadPart.deleteMany({ where: { upload_id: upload.id } });
-      return upload.status !== 'completed' && !upload.source;
+      return { chunks: upload.parts.map(part => part.storage_part_ref), discardSource: upload.status !== 'completed' && !upload.source };
     });
-    if (discardSource === null) continue;
-    await storage.remove('uploads/' + row.id);
-    if (discardSource) await storage.remove('sources/' + row.id);
-  }
+    if (!retired) return;
+    for (const key of retired.chunks) await remove(key);
+    const upload = 'uploads/' + row.id;
+    for (const file of await storage.list(upload)) await clean(async () => {
+      if (!idKey.test(file)) return;
+      const key = upload + '/' + file;
+      const info = await storage.inspect(key);
+      // A PUT may still be streaming a private staging file when the session closes.
+      if (info && info.modified < Math.min(cutoff, Date.now() - stagedPartTimeoutMs - 1000)) await storage.remove(key);
+    });
+    await clean(() => storage.removeEmpty(upload));
+    const source = 'sources/' + row.id;
+    if (retired.discardSource) await remove(source + '/source');
+    for (const file of await storage.list(source)) await clean(async () => {
+      const match = /^source\.(?:(\d+)\.)?([0-9a-f-]+)$/.exec(file);
+      if (!match || !idKey.test(match[2])) return;
+      const key = source + '/' + file;
+      const info = await storage.inspect(key);
+      const expires = match[1] ? Number(match[1]) : (info?.modified ?? Date.now()) + assemblyGrace;
+      if (info && info.modified < cutoff && expires < Date.now()) await storage.remove(key);
+    });
+    if (retired.discardSource) await clean(() => storage.removeEmpty(source));
+  });
 
   const existing = (await storage.list('outputs')).filter(key => idKey.test(key));
   const releases = await db.mediaRelease.findMany({ where: { id: { in: existing } }, select: { playable_id: true, id: true } });
-  for (const release of releases) {
+  for (const release of releases) await clean(async () => {
     await db.$transaction(async tx => {
       await lockPlayable(tx, release.playable_id, true);
       await lockQueue(tx);
@@ -101,19 +126,20 @@ export async function cleanupTemporary(db: Database, storage: MediaStorage, rete
       for (const entry of await storage.list(root)) {
         const key = root + '/' + entry;
         const stat = await storage.inspect(key);
-        if (!stat || stat.modified >= cutoff.valueOf() || key === pkg?.manifest_key) continue;
-        if (!stat.directory && /^[-0-9a-f]+\.m3u8$/.test(entry)) await storage.remove(key);
+        if (!stat || stat.modified >= cutoff || key === pkg?.manifest_key) continue;
+        if (!stat.directory && /^[-0-9a-f]+\.m3u8$/.test(entry)) await remove(key);
         if (stat.directory && idKey.test(entry)) {
           for (const child of await storage.list(key)) {
             const path = key + '/' + child;
-            if (/^(480|720|1080)$/.test(child) && !referenced.has(path)) await storage.remove(path);
-            if (child === 'persian.srt') await storage.remove(path);
+            if (/^(480|720|1080)$/.test(child) && !referenced.has(path)) await remove(path);
+            if (child === 'persian.srt') await remove(path);
           }
-          if (!(await storage.list(key)).length) await storage.remove(key);
+          await clean(() => storage.removeEmpty(key));
         }
       }
     });
-  }
+  });
+  return failures;
 }
 
 export function notifications(db: Database, admin: string) {

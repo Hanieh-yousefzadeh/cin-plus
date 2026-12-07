@@ -99,7 +99,7 @@ export async function enqueue(tx: Transaction, release: string, source: string, 
   } });
 }
 
-export async function completeUpload(tx: Transaction, storage: MediaStorage, playable: string, id: string) {
+export async function completeUpload(tx: Transaction, storage: MediaStorage, playable: string, id: string, timeout: number) {
   await lockPlayable(tx, playable);
   const upload = await lockUpload(tx, playable, id);
   if (upload.source) {
@@ -110,7 +110,7 @@ export async function completeUpload(tx: Transaction, storage: MediaStorage, pla
   if (upload.parts.some((part, index) => part.part_number !== index + 1)
       || upload.parts.reduce((sum, part) => sum + BigInt(part.size_bytes), 0n) !== upload.size_expected) throw mediaConflict();
   const key = `sources/${id}/source`;
-  await storage.assemble(upload.parts.map(part => part.storage_part_ref), key, upload.size_expected);
+  await storage.assemble(upload.parts.map(part => part.storage_part_ref), key, upload.size_expected, timeout);
   const source = await tx.sourceFile.create({ data: {
     id: randomUUID(), upload_id: id, playable_id: playable, object_key: key, size_bytes: upload.size_expected,
   } });

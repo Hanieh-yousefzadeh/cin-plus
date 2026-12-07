@@ -46,8 +46,16 @@ export function createMediaRouter(storage?: MediaStorage) {
         || !request.is('application/octet-stream') || (request.get('content-encoding') ?? 'identity') !== 'identity') invalid();
     const part = Number(value);
     const staged = await stagePart(db, files, playable, upload, part, request.get('content-length'), request);
-    const accepted = await catalogWrite(db, response.locals.adminSession, tx => acceptPart(tx, playable, upload, part, staged));
-    if (!accepted) await files.remove(staged.key);
+    let accepted: boolean;
+    try {
+      accepted = await catalogWrite(db, response.locals.adminSession, tx => acceptPart(tx, playable, upload, part, staged));
+    } catch (error) {
+      // CatalogError means the transaction rejected this part. With an unknown commit outcome,
+      // keep the file for reference-aware cleanup instead of risking deletion of a registered chunk.
+      if (error instanceof CatalogError) await files.remove(staged.key).catch(() => console.error('Media staging cleanup failed.'));
+      throw error;
+    }
+    if (!accepted) await files.remove(staged.key).catch(() => console.error('Media staging cleanup failed.'));
     response.status(204).end();
   }));
 
@@ -55,8 +63,8 @@ export function createMediaRouter(storage?: MediaStorage) {
     const files = configured();
     const item = uuid(request.params.item);
     const upload = uuid(request.params.upload);
-    response.json(await catalogWrite(db, response.locals.adminSession, tx => completeUpload(tx, files, item, upload),
-      positiveEnv('MEDIA_ASSEMBLY_TIMEOUT_MS', 300_000, 2_147_483_647)));
+    const timeout = positiveEnv('MEDIA_ASSEMBLY_TIMEOUT_MS', 300_000, 2_147_483_647);
+    response.json(await catalogWrite(db, response.locals.adminSession, tx => completeUpload(tx, files, item, upload, timeout), timeout));
   }));
 
   router.post('/items/:item/jobs/:job/cancel', endpoint(async (db, request, response) => {
