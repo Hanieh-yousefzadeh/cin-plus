@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../dist/app.js';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
+import { claimJob, finishJob } from '../dist/media/jobs.js';
 import { LocalMediaStorage } from '../dist/media/storage.js';
 import { startHttpServer } from '../dist/server.js';
 
@@ -79,6 +80,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
   process.env.MEDIA_PART_BYTES = '4';
   t.after(() => { if (previous === undefined) delete process.env.MEDIA_PART_BYTES; else process.env.MEDIA_PART_BYTES = previous; });
 
+  let initialJobs;
   await t.test('resumes independent chunks, rejects conflicts and completes once', async () => {
     assert.equal((await call(uploads, 'POST', { sizeBytes: '7', edition: 'original' }, null)).status, 401);
     const newUpload = await call(uploads, 'POST', { sizeBytes: '7', edition: 'original' });
@@ -99,10 +101,35 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.equal(two.status, 200);
     assert.deepEqual(one.data, two.data);
     assert.equal(one.data.jobIds.length, 2);
+    const jobs = await db.processingJob.findMany({ where: { id: { in: one.data.jobIds } }, orderBy: { queue_number: 'asc' } });
+    initialJobs = jobs.map(job => job.id);
     const source = await db.sourceFile.findUniqueOrThrow({ where: { id: one.data.sourceId } });
     assert.equal(await readFile(storage.path(source.object_key), 'utf8'), 'abcdxyz');
     assert.equal(await db.processingJob.count({ where: { source_id: source.id } }), 2);
     await assert.rejects(db.sourceFile.create({ data: { id: randomUUID(), playable_id: differentMovie,
       upload_id: source.upload_id, object_key: 'wrong', size_bytes: 1n } }), /constraint|Unique/);
+  });
+  await t.test('claims in FIFO order, rejects late results and retries at the tail', async () => {
+    const [left, right] = await Promise.all([claimJob(db, 2, 30000), claimJob(db, 2, 30000)]);
+    assert.deepEqual(new Set([left.id, right.id]), new Set(initialJobs));
+    const started = await db.processingJob.findMany({ where: { id: { in: initialJobs } },
+      orderBy: [{ started_at: 'asc' }, { queue_number: 'asc' }] });
+    assert.deepEqual(started.map(job => job.id), initialJobs);
+    assert.equal(await claimJob(db, 2, 30000), null);
+    const path = id => `/admin/media/items/${movie}/jobs/${id}`;
+    assert.equal((await call(path(left.id) + '/cancel', 'POST')).status, 204);
+    assert.equal(await finishJob(db, left, () => assert.fail('Cancelled attempt wrote a result')), false);
+    await db.processingJob.update({ where: { id: right.id }, data: { lease_until: new Date(0) } });
+    assert.equal(await claimJob(db, 2, 30000), null);
+    assert.equal(await finishJob(db, right, () => assert.fail('Expired attempt wrote a result')), false);
+    assert.equal(await db.adminNotification.count({ where: { job_id: right.id, kind: 'processing_failed' } }), 1);
+    for (const job of [left, right]) {
+      const [one, two] = await Promise.all([call(path(job.id) + '/retry', 'POST'), call(path(job.id) + '/retry', 'POST')]);
+      assert.equal(one.status, 202);
+      assert.deepEqual(one, two);
+      const attempt = await db.processingJob.findUniqueOrThrow({ where: { id: one.data.id } });
+      assert.equal(attempt.predecessor_id, job.id);
+      assert.ok(attempt.queue_number > started[1].queue_number);
+    }
   });
 });

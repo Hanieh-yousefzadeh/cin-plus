@@ -4,6 +4,7 @@ import { CatalogError, invalid, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
 import { catalogWrite } from '../catalog/service.js';
 import { acceptPart, beginUpload, completeUpload, positiveEnv, readUpload, stagePart, uploadInput } from './uploads.js';
+import { cancelJob, retryJob } from './jobs.js';
 import type { MediaStorage } from './storage.js';
 
 export function createMediaRouter(storage?: MediaStorage) {
@@ -54,6 +55,17 @@ export function createMediaRouter(storage?: MediaStorage) {
     const upload = uuid(request.params.upload);
     response.json(await catalogWrite(db, response.locals.adminSession, tx => completeUpload(tx, files, item, upload),
       positiveEnv('MEDIA_ASSEMBLY_TIMEOUT_MS', 300_000, 2_147_483_647)));
+  }));
+
+  router.post('/items/:item/jobs/:job/cancel', endpoint(async (db, request, response) => {
+    await catalogWrite(db, response.locals.adminSession,
+      tx => cancelJob(tx, uuid(request.params.item), uuid(request.params.job)));
+    response.status(204).end();
+  }));
+
+  router.post('/items/:item/jobs/:job/retry', endpoint(async (db, request, response) => {
+    response.status(202).json(await catalogWrite(db, response.locals.adminSession,
+      tx => retryJob(tx, uuid(request.params.item), uuid(request.params.job))));
   }));
 
   router.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
