@@ -10,6 +10,7 @@ datasource db {
 }
 
 model UserAccount {
+  supportConversations    SupportConversation[]
   contentRequests         ContentRequest[]
   commentLikes            CommentLike[]
   comments                Comment[]
@@ -46,6 +47,7 @@ model UserProfile {
 }
 
 model AdminAccount {
+  supportMessages         SupportMessage[]
   contentRequestDecisions ContentRequestGroup[]
   commentModerations      CommentModeration[]
   media_notifications     AdminNotification[]
@@ -590,4 +592,39 @@ model ContentRequest {
   @@unique([group_id, account_id])
   @@index([group_id, id])
   @@index([account_id])
+}
+
+enum SupportTicketStatus {
+  OPEN
+  CLOSED
+}
+
+model SupportConversation {
+  id            String              @id @db.Uuid
+  owner_user_id String              @db.Uuid
+  status        SupportTicketStatus @default(OPEN)
+  created_at    DateTime            @default(now()) @db.Timestamptz(6)
+  closed_at     DateTime?           @db.Timestamptz(6)
+  owner         UserAccount         @relation(fields: [owner_user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  messages      SupportMessage[]    @relation("ConversationHistory")
+  ownerMessages SupportMessage[]    @relation("OwnerMessages")
+
+  @@unique([id, owner_user_id])
+  @@index([owner_user_id, created_at, id])
+  @@index([created_at, id])
+}
+
+model SupportMessage {
+  id              String               @id @db.Uuid
+  conversation_id String               @db.Uuid
+  sender_user_id  String?              @db.Uuid
+  sender_admin_id String?              @db.Uuid
+  body            String
+  created_at      DateTime             @default(now()) @db.Timestamptz(6)
+  conversation    SupportConversation  @relation("ConversationHistory", fields: [conversation_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ownerSender     SupportConversation? @relation("OwnerMessages", fields: [conversation_id, sender_user_id], references: [id, owner_user_id], onDelete: Restrict, onUpdate: NoAction, map: "SupportMessage_owner_sender_fkey")
+  adminSender     AdminAccount?        @relation(fields: [sender_admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([conversation_id, created_at, id])
+  @@index([sender_admin_id])
 }
