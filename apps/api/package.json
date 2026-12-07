@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc",
     "start": "node --env-file-if-exists=../../.env dist/index.js",
+    "start:media": "node --env-file-if-exists=../../.env dist/media-worker.js",
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
     "db:check": "node --env-file-if-exists=../../.env scripts/check-db.ts",

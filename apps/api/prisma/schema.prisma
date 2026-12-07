@@ -40,13 +40,14 @@ model UserProfile {
 }
 
 model AdminAccount {
-  id                 String         @id @db.Uuid
-  username_key       String
-  email_key          String?
-  password_hash      String
-  login_locked_until DateTime?      @db.Timestamptz(6)
-  sessions           AuthSession[]
-  loginAttempts      LoginAttempt[]
+  media_notifications AdminNotification[]
+  id                  String              @id @db.Uuid
+  username_key        String
+  email_key           String?
+  password_hash       String
+  login_locked_until  DateTime?           @db.Timestamptz(6)
+  sessions            AuthSession[]
+  loginAttempts       LoginAttempt[]
 }
 
 model AuthSession {
@@ -194,14 +195,16 @@ model Season {
 }
 
 model PlayableItem {
-  catalog_item_id    String      @id @db.Uuid
+  uploads            UploadSession[]
+  editions           VideoEdition[]
+  catalog_item_id    String          @id @db.Uuid
   kind               String
-  season_id          String?     @db.Uuid
+  season_id          String?         @db.Uuid
   episode_number     Int?
   access_level       String
-  republish_required Boolean     @default(false)
-  item               CatalogItem @relation(fields: [catalog_item_id, kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
-  season             Season?     @relation(fields: [season_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  republish_required Boolean         @default(false)
+  item               CatalogItem     @relation(fields: [catalog_item_id, kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
+  season             Season?         @relation(fields: [season_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@unique([catalog_item_id, kind])
   @@unique([season_id, episode_number])
@@ -288,4 +291,162 @@ model Trailer {
   item            CatalogItem @relation(fields: [catalog_item_id, owner_kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
 
   @@unique([catalog_item_id, owner_kind])
+}
+
+model UploadSession {
+  id                 String       @id @db.Uuid
+  playable_id        String       @db.Uuid
+  size_expected      BigInt
+  part_bytes         Int
+  edition_kind       String
+  subtitle_source_id String?      @db.Uuid
+  status             String
+  created_at         DateTime     @default(now()) @db.Timestamptz(6)
+  expires_at         DateTime     @db.Timestamptz(6)
+  playable           PlayableItem @relation(fields: [playable_id], references: [catalog_item_id], onDelete: Restrict)
+  parts              UploadPart[]
+  source             SourceFile?  @relation("uploadedSource")
+  subtitle           SourceFile?  @relation("uploadedSubtitle", fields: [subtitle_source_id, playable_id], references: [id, playable_id], onDelete: Restrict, onUpdate: NoAction, map: "MediaUpload_subtitle_owner")
+
+  @@unique([id, playable_id])
+  @@index([status, expires_at])
+}
+
+model UploadPart {
+  upload_id        String        @db.Uuid
+  part_number      Int
+  size_bytes       Int
+  storage_part_ref String        @unique
+  checksum         String
+  upload           UploadSession @relation(fields: [upload_id], references: [id], onDelete: Restrict)
+
+  @@id([upload_id, part_number])
+}
+
+model SourceFile {
+  id               String          @id @db.Uuid
+  playable_id      String          @db.Uuid
+  upload_id        String          @unique @db.Uuid
+  object_key       String          @unique
+  size_bytes       BigInt
+  duration_ms      BigInt?
+  created_at       DateTime        @default(now()) @db.Timestamptz(6)
+  upload           UploadSession   @relation("uploadedSource", fields: [upload_id, playable_id], references: [id, playable_id], onDelete: Restrict)
+  releases         MediaRelease[]  @relation("videoSource")
+  subtitles        MediaRelease[]  @relation("subtitleSource")
+  subtitle_uploads UploadSession[] @relation("uploadedSubtitle")
+
+  @@unique([upload_id, playable_id])
+  @@unique([id, playable_id])
+}
+
+model VideoEdition {
+  id                String         @id @db.Uuid
+  playable_id       String         @db.Uuid
+  edition_kind      String
+  active_release_id String?        @db.Uuid
+  playable          PlayableItem   @relation(fields: [playable_id], references: [catalog_item_id], onDelete: Restrict)
+  releases          MediaRelease[] @relation("editionReleases")
+  active            MediaRelease?  @relation("activeRelease", fields: [id, active_release_id], references: [edition_id, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([id, active_release_id])
+  @@unique([playable_id, edition_kind])
+  @@unique([id, playable_id])
+}
+
+model MediaRelease {
+  id                 String          @id @db.Uuid
+  edition_id         String          @db.Uuid
+  playable_id        String          @db.Uuid
+  source_id          String          @db.Uuid
+  subtitle_source_id String?         @db.Uuid
+  status             String
+  created_at         DateTime        @default(now()) @db.Timestamptz(6)
+  validated_at       DateTime?       @db.Timestamptz(6)
+  edition            VideoEdition    @relation("editionReleases", fields: [edition_id, playable_id], references: [id, playable_id], onDelete: Restrict)
+  active_for         VideoEdition?   @relation("activeRelease")
+  source             SourceFile      @relation("videoSource", fields: [source_id, playable_id], references: [id, playable_id], onDelete: Restrict)
+  subtitle           SourceFile?     @relation("subtitleSource", fields: [subtitle_source_id, playable_id], references: [id, playable_id], onDelete: Restrict)
+  jobs               ProcessingJob[]
+  qualities          QualityOutput[]
+  hls                HlsPackage?
+
+  @@unique([edition_id, id])
+  @@unique([id, source_id])
+  @@index([edition_id, created_at])
+}
+
+model ProcessingJob {
+  id             String              @id @db.Uuid
+  release_id     String              @db.Uuid
+  source_id      String              @db.Uuid
+  scope          String
+  resolution     Int?                @db.SmallInt
+  queue_number   BigInt              @unique @default(autoincrement())
+  status         String
+  enqueued_at    DateTime            @default(now()) @db.Timestamptz(6)
+  started_at     DateTime?           @db.Timestamptz(6)
+  finished_at    DateTime?           @db.Timestamptz(6)
+  lease_until    DateTime?           @db.Timestamptz(6)
+  lease_token    String?             @db.Uuid
+  failure_code   String?
+  predecessor_id String?             @unique @db.Uuid
+  predecessor    ProcessingJob?      @relation("retry", fields: [predecessor_id], references: [id], onDelete: Restrict)
+  retry          ProcessingJob?      @relation("retry")
+  release        MediaRelease        @relation(fields: [release_id, source_id], references: [id, source_id], onDelete: Restrict)
+  notifications  AdminNotification[]
+
+  @@index([status, queue_number])
+  @@index([release_id])
+}
+
+model QualityOutput {
+  id               String         @id @db.Uuid
+  release_id       String         @db.Uuid
+  resolution       Int            @db.SmallInt
+  hls_package_id   String?        @db.Uuid
+  hls_playlist_key String?
+  hls_status       String
+  download_status  String
+  enabled          Boolean        @default(true)
+  deleted_at       DateTime?      @db.Timestamptz(6)
+  hls_bytes        BigInt?
+  release          MediaRelease   @relation(fields: [release_id], references: [id], onDelete: Restrict)
+  hls              HlsPackage?    @relation(fields: [hls_package_id, release_id], references: [id, release_id], onDelete: Restrict)
+  download         DownloadAsset?
+
+  @@unique([release_id, resolution])
+}
+
+model HlsPackage {
+  id           String          @id @db.Uuid
+  release_id   String          @unique @db.Uuid
+  manifest_key String
+  health       String
+  release      MediaRelease    @relation(fields: [release_id], references: [id], onDelete: Restrict)
+  qualities    QualityOutput[]
+
+  @@unique([id, release_id])
+}
+
+model DownloadAsset {
+  quality_id  String        @id @db.Uuid
+  object_key  String        @unique
+  size_bytes  BigInt
+  duration_ms BigInt
+  quality     QualityOutput @relation(fields: [quality_id], references: [id], onDelete: Restrict)
+}
+
+model AdminNotification {
+  id         String         @id @db.Uuid
+  admin_id   String         @db.Uuid
+  job_id     String?        @db.Uuid
+  event_key  String         @unique
+  kind       String
+  created_at DateTime       @default(now()) @db.Timestamptz(6)
+  read_at    DateTime?      @db.Timestamptz(6)
+  admin      AdminAccount   @relation(fields: [admin_id], references: [id], onDelete: Restrict)
+  job        ProcessingJob? @relation(fields: [job_id], references: [id], onDelete: SetNull)
+
+  @@index([admin_id, read_at, created_at])
 }

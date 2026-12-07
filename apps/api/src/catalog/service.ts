@@ -3,7 +3,7 @@ import type { AdminSession } from '../admin-auth/service.js';
 import type { Database, Transaction } from '../user-auth/service.js';
 import { access, CatalogError, type draft } from './input.js';
 
-export function catalogWrite<T>(db: Database, session: AdminSession, write: (tx: Transaction) => Promise<T>) {
+export function catalogWrite<T>(db: Database, session: AdminSession, write: (tx: Transaction) => Promise<T>, timeout?: number) {
   return db.$transaction(async tx => {
     const [active] = await tx.$queryRaw<{ id: string }[]>`
       WITH locked_session AS MATERIALIZED (
@@ -15,7 +15,7 @@ export function catalogWrite<T>(db: Database, session: AdminSession, write: (tx:
     `;
     if (!active) throw new CatalogError(401, 'Authentication failed.');
     return write(tx);
-  }, { isolationLevel: 'ReadCommitted' });
+  }, { isolationLevel: 'ReadCommitted', timeout });
 }
 
 export async function createItem(
