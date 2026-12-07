@@ -5,7 +5,7 @@ import { endpoint } from '../catalog/routes.js';
 import { catalogWrite } from '../catalog/service.js';
 import { requireUserSession } from '../user-auth/routes.js';
 import { commentCursor, commentInput, moderationDecision } from './comment-input.js';
-import { createComment, deleteOwnComment, listAdminComments, listPublicComments, moderateComment } from './comments.js';
+import { changeCommentLike, createComment, deleteOwnComment, listAdminComments, listPublicComments, moderateComment } from './comments.js';
 import { handleBodyError, noStore, rejectBody } from './routes.js';
 import { asUser } from './service.js';
 
@@ -33,6 +33,16 @@ catalogCommentRouter.delete(collection + '/:commentId', noStore, requireUserSess
   await asUser(db, response.locals.userSession, (tx, account) => deleteOwnComment(tx, account, item, comment));
   response.status(204).end();
 }));
+for (const method of ['put', 'delete'] as const) {
+  catalogCommentRouter[method](collection + '/:commentId/like', noStore, requireUserSession, endpoint(async (db, request, response) => {
+    rejectBody(request);
+    fields(request.query, []);
+    const item = uuid(request.params.itemId);
+    const comment = uuid(request.params.commentId);
+    await asUser(db, response.locals.userSession, (tx, account) => changeCommentLike(tx, account, item, comment, method === 'put'));
+    response.status(204).end();
+  }));
+}
 catalogCommentRouter.use(handleBodyError);
 
 adminCommentRouter.use(noStore, requireAdminSession);

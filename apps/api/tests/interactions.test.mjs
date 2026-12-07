@@ -59,3 +59,17 @@ test('comment inputs reject spoofed authors and invalid cursors and document gro
   assert.equal(collection.get.responses[200].content['application/json'].schema.properties.items.maxItems, 5);
   assert.deepEqual(paths['/admin/comments/{commentId}/moderation'].patch.security, [{ adminBearer: [] }]);
 });
+
+test('OpenAPI scopes comment-like writes to user sessions and exposes counts on visible roots and replies', () => {
+  const paths = openApiDocument.paths;
+  const resource = paths['/catalog/items/{itemId}/comments/{commentId}/like'];
+  for (const method of ['put', 'delete']) {
+    assert.deepEqual(resource[method].security, [{ userBearer: [] }]);
+    assert.ok(resource[method].responses[204]);
+    assert.ok(resource[method].responses[404]);
+    assert.ok(resource[method].responses[409]);
+  }
+  const entry = paths['/catalog/items/{itemId}/comments'].get.responses[200].content['application/json'].schema.properties.items.items;
+  assert.ok(entry.required.includes('commentLikeCount'));
+  assert.ok(entry.properties.replies.items.required.includes('commentLikeCount'));
+});

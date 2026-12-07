@@ -3,6 +3,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { createApp } from '../dist/app.js';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
+import { findUserSession } from '../dist/user-auth/service.js';
+import { asUser } from '../dist/interactions/service.js';
+import { changeCommentLike } from '../dist/interactions/comments.js';
 import { startHttpServer } from '../dist/server.js';
 
 test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t => {
@@ -20,6 +23,7 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
   let shutdown;
   t.after(async () => {
     try {
+      await db.commentLike.deleteMany({ where: { account_id: { in: users } } });
       await db.commentModeration.deleteMany({ where: { comment: { catalog_item_id: { in: items } } } });
       await db.comment.deleteMany({ where: { catalog_item_id: { in: items }, parent_id: { not: null } } });
       await db.comment.deleteMany({ where: { catalog_item_id: { in: items } } });
@@ -351,5 +355,105 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
       assert.equal((await call(comments(target))).body.commentCount, 0);
       assert.equal((await addComment(target, other, 'too late', root)).status, 404);
     }
+  });
+
+  const commentLike = (item, id) => comments(item) + '/' + id + '/like';
+
+  await t.test('comment likes are private writes with idempotent removal and public active counts', async () => {
+    const item = await createItem('movies');
+    const root = (await addComment(item, user, 'a liked root')).body.id;
+    const path = commentLike(item, root);
+    assert.equal((await call(path, 'PUT', other)).status, 404);
+    assert.equal((await moderate(root, 'approved')).status, 204);
+    for (const token of [undefined, admin]) {
+      for (const method of ['PUT', 'DELETE']) assert.equal((await call(path, method, token)).status, 401);
+    }
+    assert.equal((await call(path, 'PUT', user)).status, 409);
+    assert.equal((await call(path, 'PUT', other, { accountId: users[0] })).status, 400);
+    assert.equal((await call(path + '?accountId=' + users[0], 'PUT', other)).status, 400);
+    assert.equal((await call(commentLike(series, root), 'PUT', other)).status, 404);
+    assert.equal((await call(path, 'DELETE', other)).status, 204);
+    const data = { account_id: users[1], comment_id: root };
+    assert.equal(await db.commentLike.count({ where: data }), 0);
+    const likeStatuses = await Promise.all(Array.from({ length: 3 }, () => call(path, 'PUT', other)));
+    assert.deepEqual(likeStatuses.map(result => result.status), [204, 204, 204]);
+    const original = await db.commentLike.findFirstOrThrow({ where: data });
+    assert.equal((await call(comments(item))).body.items[0].commentLikeCount, 1);
+    await assert.rejects(db.commentLike.create({ data }), { code: 'P2002' });
+    await assert.rejects(db.commentLike.create({ data: { ...data, comment_id: randomUUID() } }), { code: 'P2003' });
+
+    const removals = await Promise.all([call(path, 'DELETE', other), call(path, 'DELETE', other)]);
+    assert.deepEqual(removals.map(result => result.status), [204, 204]);
+    const removed = await db.commentLike.findFirstOrThrow({ where: data });
+    assert.ok(removed.removed_at);
+    assert.equal((await call(comments(item))).body.items[0].commentLikeCount, 0);
+    assert.equal((await call(path, 'PUT', other)).status, 204);
+    const restored = await db.commentLike.findFirstOrThrow({ where: data });
+    assert.equal(restored.removed_at, null);
+    assert.deepEqual(restored.created_at, original.created_at);
+    assert.equal((await call(comments(item))).body.items[0].commentLikeCount, 1);
+  });
+
+  await t.test('rejection and deletion hide counts of the parent and its approved replies', async () => {
+    const item = await createItem('movies');
+    const parent = (await addComment(item, user, 'visible parent')).body.id;
+    assert.equal((await moderate(parent, 'approved')).status, 204);
+    const reply = (await addComment(item, other, 'visible reply', parent)).body.id;
+    assert.equal((await call(commentLike(item, reply), 'PUT', user)).status, 404);
+    assert.equal((await moderate(reply, 'approved')).status, 204);
+    assert.equal((await call(commentLike(item, reply), 'PUT', user)).status, 204);
+    assert.equal((await call(commentLike(item, parent), 'PUT', other)).status, 204);
+    assert.equal((await call(comments(item))).body.items[0].replies[0].commentLikeCount, 1);
+    assert.equal((await moderate(reply, 'rejected')).status, 204);
+    assert.deepEqual((await call(comments(item))).body.items[0].replies, []);
+    assert.equal((await call(commentLike(item, reply), 'PUT', user)).status, 404);
+    assert.equal((await moderate(reply, 'approved')).status, 204);
+    assert.equal((await moderate(parent, 'rejected')).status, 204);
+    assert.equal((await call(comments(item))).body.commentCount, 0);
+    for (const method of ['PUT', 'DELETE']) {
+      assert.equal((await call(commentLike(item, parent), method, other)).status, 404);
+      assert.equal((await call(commentLike(item, reply), method, user)).status, 404);
+    }
+    assert.equal((await moderate(parent, 'approved')).status, 204);
+    assert.equal((await call(comments(item))).body.items[0].replies[0].commentLikeCount, 1);
+    assert.equal((await deleteComment(item, parent)).status, 204);
+    assert.equal((await call(commentLike(item, parent), 'PUT', other)).status, 404);
+    assert.equal((await call(commentLike(item, reply), 'PUT', user)).status, 404);
+    assert.deepEqual((await call(comments(item))).body.items, []);
+    assert.equal(await db.commentLike.count({ where: { comment_id: { in: [parent, reply] }, removed_at: null } }), 2);
+  });
+
+  await t.test('likes revalidate stale sessions and serialize with catalog and comment visibility changes', async () => {
+    const item = await createItem('movies');
+    const root = (await addComment(item, user, 'race target')).body.id;
+    const path = commentLike(item, root);
+    assert.equal((await moderate(root, 'approved')).status, 204);
+    const [likeResult, deleted] = await Promise.all([call(path, 'PUT', other), call(itemAdmin(item, 'delete'), 'POST', admin)]);
+    assert.ok([204, 404].includes(likeResult.status));
+    assert.equal(deleted.status, 204);
+    assert.equal((await call(path, 'PUT', other)).status, 404);
+    assert.equal((await call(comments(item))).status, 404);
+    assert.equal((await call(itemAdmin(item, 'restore'), 'POST', admin)).status, 204);
+    assert.equal((await call(path, 'DELETE', other)).status, 204);
+    const [replyLike, rejected] = await Promise.all([call(path, 'PUT', other), moderate(root, 'rejected')]);
+    assert.ok([204, 404].includes(replyLike.status));
+    assert.equal(rejected.status, 204);
+    assert.deepEqual((await call(comments(item))).body.items, []);
+    assert.equal((await call(path, 'PUT', other)).status, 404);
+    assert.equal((await moderate(root, 'approved')).status, 204);
+
+    const stale = await findUserSession(db, other);
+    assert.ok(stale);
+    await db.authSession.update({ where: { id: stale.id }, data: { revoked_at: new Date() } });
+    const change = session => asUser(db, session, (tx, actor) => changeCommentLike(tx, actor, item, root, true));
+    await assert.rejects(change(stale), { status: 401 });
+    assert.equal((await call(path, 'PUT', other)).status, 401);
+
+    const token = await session(users[1], 'user');
+    const active = await findUserSession(db, token);
+    assert.ok(active);
+    assert.equal((await call('/admin/users/' + users[1] + '/block', 'POST', admin)).status, 204);
+    await assert.rejects(change(active), { status: 401 });
+    assert.equal((await call(path, 'PUT', token)).status, 401);
   });
 });

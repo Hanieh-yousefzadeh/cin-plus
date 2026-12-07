@@ -7,6 +7,12 @@ import { lockInteractionTarget, visibleWork } from './service.js';
 
 const approved = { moderation_status: 'approved', deleted_at: null } as const;
 const publicFields = { id: true, body: true, created_at: true } as const;
+const visibleComment = { ...approved, OR: [{ parent_id: null }, { parent: { ...approved, parent_id: null } }] };
+const publicCounts = { _count: { select: { likes: { where: { removed_at: null } } } } } as const;
+
+function commentWithLikes<T extends { _count: { likes: number } }>({ _count, ...comment }: T) {
+  return { ...comment, commentLikeCount: _count.likes };
+}
 const newest = [{ created_at: 'desc' }, { id: 'desc' }] as const;
 const oldest = [{ created_at: 'asc' }, { id: 'asc' }] as const;
 
@@ -53,12 +59,14 @@ export function listPublicComments(db: Database, item: string, cursor: ReturnTyp
     const roots = await tx.comment.findMany({
       where: { ...visible, parent_id: null, ...before(cursor) },
       orderBy: [...newest], take: commentPageSize + 1,
-      select: { ...publicFields, replies: { where: approved, orderBy: [...oldest], select: publicFields } },
+      select: { ...publicFields, ...publicCounts, replies: { where: approved, orderBy: [...oldest], select: { ...publicFields, ...publicCounts } } },
     });
     const commentCount = await tx.comment.count({
-      where: { ...visible, OR: [{ parent_id: null }, { parent: { ...approved, parent_id: null } }] },
+      where: { catalog_item_id: item, ...visibleComment },
     });
-    return { ...resultPage(roots), commentCount };
+    const { items, nextCursor } = resultPage(roots);
+    return { items: items.map(({ replies, ...root }) => ({ ...commentWithLikes(root), replies: replies.map(commentWithLikes) })),
+      nextCursor, commentCount };
   }, { isolationLevel: 'RepeatableRead' });
 }
 
@@ -82,4 +90,25 @@ export async function moderateComment(tx: Transaction, admin: string, id: string
   await tx.commentModeration.create({ data: {
     id: randomUUID(), comment_id: id, admin_id: admin, previous: comment.moderation_status, decision: status,
   } });
+}
+
+export async function changeCommentLike(tx: Transaction, account: string, item: string, id: string, add: boolean) {
+  await lockInteractionTarget(tx, item);
+  const comment = await tx.comment.findFirst({
+    where: { id, catalog_item_id: item, ...visibleComment }, select: { account_id: true },
+  });
+  if (!comment) missing();
+  if (comment.account_id === account) throw new CatalogError(409, 'A user cannot like their own comment.');
+  if (add) {
+    await tx.$executeRaw`
+      INSERT INTO "CommentLike" (account_id, comment_id) VALUES (${account}::uuid, ${id}::uuid)
+      ON CONFLICT (account_id, comment_id) DO UPDATE SET removed_at = NULL
+      WHERE "CommentLike".removed_at IS NOT NULL
+    `;
+  } else {
+    await tx.$executeRaw`
+      UPDATE "CommentLike" SET removed_at = clock_timestamp()
+      WHERE account_id = ${account}::uuid AND comment_id = ${id}::uuid AND removed_at IS NULL
+    `;
+  }
 }

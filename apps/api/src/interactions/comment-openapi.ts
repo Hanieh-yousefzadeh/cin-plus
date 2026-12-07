@@ -15,16 +15,20 @@ const commentId = pathId('commentId');
 const userSecurity = [{ userBearer: [] }];
 const noContent = { description: 'درخواست انجام شد.' };
 
-const publicEntry = {
+const baseEntry = {
   type: 'object', required: ['id', 'body', 'created_at'],
   properties: { id, body: { type: 'string', maxLength: commentBodyLimit }, created_at: time },
+};
+const publicEntry = {
+  ...baseEntry, required: [...baseEntry.required, 'commentLikeCount'],
+  properties: { ...baseEntry.properties, commentLikeCount: { type: 'integer', minimum: 0 } },
 };
 const rootEntry = {
   ...publicEntry, required: [...publicEntry.required, 'replies'],
   properties: { ...publicEntry.properties, replies: { type: 'array', items: publicEntry } },
 };
 const adminEntry = { type: 'object', properties: {
-  ...publicEntry.properties, catalog_item_id: id, account_id: id, parent_id: { ...id, nullable: true },
+  ...baseEntry.properties, catalog_item_id: id, account_id: id, parent_id: { ...id, nullable: true },
   moderation_status: status, deleted_at: { ...time, nullable: true },
   moderationEvents: { type: 'array', items: { type: 'object', properties: {
     admin_id: id, previous: status, decision, created_at: time,
@@ -57,6 +61,12 @@ export const commentPaths = {
     summary: 'حذف نرم نظر توسط نویسنده', security: userSecurity, parameters: [itemId, commentId],
     responses: { ...privateErrors, '204': noContent },
   } },
+  '/catalog/items/{itemId}/comments/{commentId}/like': {
+    put: { summary: 'پسندیدن نظر قابل مشاهدهٔ کاربر دیگر', security: userSecurity, parameters: [itemId, commentId],
+      responses: { ...privateErrors, '204': noContent } },
+    delete: { summary: 'برداشتن پسند از نظر قابل مشاهدهٔ کاربر دیگر', security: userSecurity, parameters: [itemId, commentId],
+      responses: { ...privateErrors, '204': noContent } },
+  },
   '/admin/comments': { get: {
     summary: 'فهرست مدیریتی نظرها و سابقهٔ تصمیم‌ها', security: adminSecurity, parameters: [after],
     responses: { ...privateErrors, '200': jsonResponse('صفحهٔ نظرها برای مدیر', {
