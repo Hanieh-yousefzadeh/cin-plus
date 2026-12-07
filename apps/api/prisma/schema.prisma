@@ -10,6 +10,8 @@ datasource db {
 }
 
 model UserAccount {
+  subscriptionOrders      SubscriptionOrder[]
+  subscriptionPeriods     SubscriptionPeriod[]
   supportConversations    SupportConversation[]
   contentRequests         ContentRequest[]
   commentLikes            CommentLike[]
@@ -683,6 +685,7 @@ enum SubscriptionPlanTerm {
 }
 
 model SubscriptionPlan {
+  orders      SubscriptionOrder[]
   id          String               @id @db.Uuid
   name        String
   term        SubscriptionPlanTerm
@@ -690,4 +693,118 @@ model SubscriptionPlan {
   is_active   Boolean
 
   @@index([is_active])
+}
+
+enum SubscriptionOrderStatus {
+  pending
+  cancelled
+  expired
+  paid_pending_activation
+  completed
+  refunded
+}
+
+enum SubscriptionNonpayableReason {
+  account_blocked
+  plan_deactivated
+}
+
+enum PaymentAttemptStatus {
+  in_progress
+  failed
+  cancelled
+  expired
+  unknown
+  confirmed
+}
+
+enum SubscriptionPeriodOrigin {
+  manual
+  purchased
+}
+
+enum SubscriptionDurationUnit {
+  month
+  year
+}
+
+model SubscriptionOrder {
+  id                     String                        @id @db.Uuid
+  user_id                String                        @db.Uuid
+  plan_id                String                        @db.Uuid
+  plan_name_snapshot     String
+  term_snapshot          SubscriptionPlanTerm
+  amount_snapshot        BigInt
+  unit_snapshot          String
+  status                 SubscriptionOrderStatus
+  created_at             DateTime                      @db.Timestamptz(6)
+  payment_start_deadline DateTime                      @db.Timestamptz(6)
+  nonpayable_at          DateTime?                     @db.Timestamptz(6)
+  nonpayable_reason      SubscriptionNonpayableReason?
+  selected_attempt_id    String?                       @db.Uuid
+  user                   UserAccount                   @relation(fields: [user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  plan                   SubscriptionPlan              @relation(fields: [plan_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  attempts               PaymentAttempt[]              @relation("OrderAttempts")
+  selectedAttempt        PaymentAttempt?               @relation("SelectedAttempt", fields: [id, selected_attempt_id], references: [order_id, id], onDelete: Restrict, onUpdate: NoAction, map: "SubscriptionOrder_selected_attempt_fkey")
+  periods                SubscriptionPeriod[]
+  idempotencyRecords     IdempotencyRecord[]
+
+  @@unique([id, user_id, selected_attempt_id])
+  @@index([user_id, created_at])
+  @@index([plan_id])
+  @@index([status, payment_start_deadline])
+}
+
+model PaymentAttempt {
+  id              String               @id @db.Uuid
+  order_id        String               @db.Uuid
+  provider        String
+  merchant_scope  String
+  gateway_ref     String?
+  status          PaymentAttemptStatus
+  started_at      DateTime             @db.Timestamptz(6)
+  gateway_paid_at DateTime?            @db.Timestamptz(6)
+  verified_at     DateTime?            @db.Timestamptz(6)
+  verified_amount BigInt?
+  verified_unit   String?
+  order           SubscriptionOrder    @relation("OrderAttempts", fields: [order_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  selectedBy      SubscriptionOrder[]  @relation("SelectedAttempt")
+
+  @@unique([order_id, id])
+  @@unique([provider, merchant_scope, gateway_ref])
+}
+
+model IdempotencyRecord {
+  id             String             @id @db.Uuid
+  scope_key      String
+  operation      String
+  request_key    String
+  request_digest Bytes
+  status         String
+  order_id       String?            @db.Uuid
+  result_ref     String?
+  order          SubscriptionOrder? @relation(fields: [order_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([scope_key, operation, request_key])
+  @@index([order_id])
+}
+
+model SubscriptionPeriod {
+  id                  String                   @id @db.Uuid
+  user_id             String                   @db.Uuid
+  origin              SubscriptionPeriodOrigin
+  order_id            String?                  @unique @db.Uuid
+  funding_attempt_id  String?                  @unique @db.Uuid
+  starts_at           DateTime?                @db.Timestamptz(6)
+  ends_at             DateTime?                @db.Timestamptz(6)
+  admin_approved_at   DateTime?                @db.Timestamptz(6)
+  duration_value      Int
+  duration_unit       SubscriptionDurationUnit
+  queue_position      BigInt
+  first_started_at    DateTime?                @db.Timestamptz(6)
+  paused_remaining_us BigInt?
+  user                UserAccount              @relation(fields: [user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  order               SubscriptionOrder?       @relation(fields: [order_id, user_id, funding_attempt_id], references: [id, user_id, selected_attempt_id], onDelete: Restrict, onUpdate: NoAction, map: "SubscriptionPeriod_order_owner_funding_fkey")
+
+  @@unique([user_id, queue_position])
 }
