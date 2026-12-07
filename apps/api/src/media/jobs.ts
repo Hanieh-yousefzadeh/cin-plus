@@ -39,9 +39,10 @@ export async function extendLease(db: Database, lease: Lease, ms: number) {
       AND lease_until > clock_timestamp()`) === 1;
 }
 
-export async function finishJob(db: Database, lease: Lease, apply?: (tx: Transaction) => Promise<void>, playable?: string) {
+export async function finishJob(db: Database, lease: Lease, apply?: (tx: Transaction) => Promise<void>, playable?: string, planning = false) {
   return db.$transaction(async tx => {
     if (playable) await lockPlayable(tx, playable);
+    if (planning) await lockQueue(tx);
     const status = apply ? 'succeeded' : 'failed';
     const failure = apply ? null : 'processing_failed';
     const changed = await tx.$executeRaw`
@@ -51,7 +52,7 @@ export async function finishJob(db: Database, lease: Lease, apply?: (tx: Transac
         AND lease_until > clock_timestamp()`;
     if (!changed) return false;
     if (apply) await apply(tx);
-    await notify(tx, lease.id, apply ? 'processing_succeeded' : 'processing_failed');
+    if (!planning) await notify(tx, lease.id, apply ? 'processing_succeeded' : 'processing_failed');
     return true;
   });
 }

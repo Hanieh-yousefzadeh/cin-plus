@@ -5,6 +5,8 @@ import { endpoint } from '../catalog/routes.js';
 import { catalogWrite } from '../catalog/service.js';
 import { acceptPart, beginUpload, completeUpload, positiveEnv, readUpload, stagePart, uploadInput } from './uploads.js';
 import { cancelJob, retryJob } from './jobs.js';
+import { manageQuality } from './outputs.js';
+import { deleteNotification, listEditions, notifications, readNotification, storageUsage } from './operations.js';
 import type { MediaStorage } from './storage.js';
 
 export function createMediaRouter(storage?: MediaStorage) {
@@ -29,7 +31,7 @@ export function createMediaRouter(storage?: MediaStorage) {
 
   router.get(uploads + '/:upload', endpoint(async (db, request, response) => {
     const upload = await readUpload(db, uuid(request.params.item), uuid(request.params.upload));
-    const received = upload.parts.reduce((sum, part) => sum + BigInt(part.size_bytes), 0n);
+    const received = upload.status === 'completed' ? upload.size_expected : upload.parts.reduce((sum, part) => sum + BigInt(part.size_bytes), 0n);
     response.json({ id: upload.id, status: upload.status, partBytes: upload.part_bytes,
       sizeBytes: upload.size_expected.toString(), receivedBytes: received.toString(), expiresAt: upload.expires_at,
       acceptedParts: upload.parts.map(part => part.part_number), sourceId: upload.source?.id ?? null });
@@ -68,6 +70,28 @@ export function createMediaRouter(storage?: MediaStorage) {
       tx => retryJob(tx, uuid(request.params.item), uuid(request.params.job))));
   }));
 
+  router.get('/items/:item/editions', endpoint(async (db, request, response) => {
+    response.json(await listEditions(db, uuid(request.params.item)));
+  }));
+
+  for (const action of ['enable', 'disable', 'delete', 'regenerate'] as const) {
+    router.post(`/items/:item/editions/:edition/qualities/:resolution/${action}`, endpoint(async (db, request, response) => {
+      const playable = uuid(request.params.item);
+      const edition = uuid(request.params.edition);
+      const resolution = Number(request.params.resolution);
+      if (!['480', '720', '1080'].includes(String(request.params.resolution))) invalid();
+      if (action === 'delete' && request.query.confirm !== 'true') invalid();
+      const result = await catalogWrite(db, response.locals.adminSession,
+        tx => manageQuality(tx, configured(), playable, edition, resolution, action));
+      if (action === 'regenerate') response.status(202).json(result);
+      else response.status(204).end();
+    }));
+  }
+
+  router.get(['/storage', '/items/:item/storage'], endpoint(async (db, request, response) => {
+    response.json({ bytes: await storageUsage(db, configured(), request.params.item ? uuid(request.params.item) : undefined) });
+  }));
+
   router.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
     if (typeof error === 'object' && error && 'type' in error) {
       if (error.type === 'entity.parse.failed') { response.status(400).json({ error: 'Invalid media request.' }); return; }
@@ -78,5 +102,27 @@ export function createMediaRouter(storage?: MediaStorage) {
     }
     next(error);
   });
+  return router;
+}
+
+export function createNotificationsRouter() {
+  const router = express.Router();
+  router.use((_request, response, next) => { response.set('Cache-Control', 'no-store'); next(); });
+  router.use(requireAdminSession);
+  router.get('/', endpoint(async (db, _request, response) => {
+    response.json(await notifications(db, response.locals.adminSession.admin_id));
+  }));
+  router.post('/:id/read', endpoint(async (db, request, response) => {
+    const session = response.locals.adminSession;
+    await catalogWrite(db, session, tx => readNotification(tx, session.admin_id, uuid(request.params.id)));
+    response.status(204).end();
+  }));
+  router.delete(['/', '/:id'], endpoint(async (db, request, response) => {
+    const session = response.locals.adminSession;
+    const id = request.params.id ? uuid(request.params.id) : undefined;
+    if (!id && request.query.confirm !== 'true') invalid();
+    await catalogWrite(db, session, tx => deleteNotification(tx, session.admin_id, id));
+    response.status(204).end();
+  }));
   return router;
 }

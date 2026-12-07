@@ -91,13 +91,16 @@ export async function playbackReady(db: Database, storage: MediaStorage, playabl
       if (!season.published_at || season.deleted_at || !season.series.item.published_at || season.series.item.deleted_at) return false;
     }
     const healthy = await refreshLocked(tx, storage, playable, true);
-    return healthy && await mediaReadiness(storage).hasHealthyHls(tx, playable);
+    if (!healthy) return false;
+    if (await mediaReadiness(storage).hasHealthyHls(tx, playable)) return true;
+    await tx.playableItem.update({ where: { catalog_item_id: playable }, data: { republish_required: true } });
+    return false;
   });
 }
 
 async function activate(tx: Transaction, storage: MediaStorage, releaseId: string) {
   const release = await tx.mediaRelease.findUniqueOrThrow({ where: { id: releaseId },
-    include: { edition: true, qualities: true } });
+    include: { edition: true, qualities: { include: { download: true } } } });
   if (release.edition.active_release_id === release.id) return;
   const [latest] = await tx.$queryRaw<{ id: string }[]>`
     SELECT r.id FROM "MediaRelease" r JOIN "ProcessingJob" j ON j.release_id = r.id
@@ -107,6 +110,12 @@ async function activate(tx: Transaction, storage: MediaStorage, releaseId: strin
   const active = release.edition.active_release_id;
   if (active && !release.qualities.every(row => row.hls_status === 'ready' && row.download_status === 'ready')) return;
   for (const row of release.qualities) {
+    if (active) {
+      const download = row.download && await storage.inspect(row.download.object_key);
+      if (!download || download.directory || download.bytes !== row.download?.size_bytes) {
+        throw new Error('Invalid download output at activation.');
+      }
+    }
     if (row.hls_status === 'ready' && row.hls_playlist_key && !await viable(storage, row.hls_playlist_key)) {
       throw new Error('Invalid HLS output at activation.');
     }
@@ -161,7 +170,11 @@ export async function manageQuality(tx: Transaction, storage: MediaStorage, play
       (await enqueue(tx, release.id, release.source_id, 'download', resolution)).id] };
   }
   if (!quality || quality.deleted_at) missing();
-  if (action === 'enable' && !(quality.hls_playlist_key && await viable(storage, quality.hls_playlist_key)) && !quality.download) throw mediaConflict();
+  if (action === 'enable') {
+    const hls = quality.hls_playlist_key && await viable(storage, quality.hls_playlist_key);
+    const download = quality.download && await storage.inspect(quality.download.object_key);
+    if (!hls && (!download || download.directory || download.bytes <= 0n)) throw mediaConflict();
+  }
   if (action === 'delete' && quality.enabled) throw mediaConflict();
   const data = action === 'delete' ? { deleted_at: new Date(), hls_playlist_key: null, hls_package_id: null,
     hls_bytes: null, hls_status: 'deleted', download_status: 'deleted' } : { enabled: action === 'enable' };

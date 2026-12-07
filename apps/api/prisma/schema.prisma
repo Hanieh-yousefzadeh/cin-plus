@@ -305,7 +305,8 @@ model UploadSession {
   expires_at         DateTime     @db.Timestamptz(6)
   playable           PlayableItem @relation(fields: [playable_id], references: [catalog_item_id], onDelete: Restrict)
   parts              UploadPart[]
-  source             SourceFile?
+  source             SourceFile?  @relation("uploadedSource")
+  subtitle           SourceFile?  @relation("uploadedSubtitle", fields: [subtitle_source_id, playable_id], references: [id, playable_id], onDelete: Restrict, onUpdate: NoAction, map: "MediaUpload_subtitle_owner")
 
   @@unique([id, playable_id])
   @@index([status, expires_at])
@@ -323,16 +324,17 @@ model UploadPart {
 }
 
 model SourceFile {
-  id          String         @id @db.Uuid
-  playable_id String         @db.Uuid
-  upload_id   String         @unique @db.Uuid
-  object_key  String         @unique
-  size_bytes  BigInt
-  duration_ms BigInt?
-  created_at  DateTime       @default(now()) @db.Timestamptz(6)
-  upload      UploadSession  @relation(fields: [upload_id, playable_id], references: [id, playable_id], onDelete: Restrict)
-  releases    MediaRelease[] @relation("videoSource")
-  subtitles   MediaRelease[] @relation("subtitleSource")
+  id               String          @id @db.Uuid
+  playable_id      String          @db.Uuid
+  upload_id        String          @unique @db.Uuid
+  object_key       String          @unique
+  size_bytes       BigInt
+  duration_ms      BigInt?
+  created_at       DateTime        @default(now()) @db.Timestamptz(6)
+  upload           UploadSession   @relation("uploadedSource", fields: [upload_id, playable_id], references: [id, playable_id], onDelete: Restrict)
+  releases         MediaRelease[]  @relation("videoSource")
+  subtitles        MediaRelease[]  @relation("subtitleSource")
+  subtitle_uploads UploadSession[] @relation("uploadedSubtitle")
 
   @@unique([upload_id, playable_id])
   @@unique([id, playable_id])

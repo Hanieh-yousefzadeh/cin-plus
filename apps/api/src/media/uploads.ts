@@ -31,6 +31,11 @@ export async function beginUpload(tx: Transaction, playable: string, input: Retu
   if (input.subtitle && !await tx.sourceFile.findFirst({ where: {
     id: input.subtitle, playable_id: playable, upload: { edition_kind: 'subtitle' },
   } })) missing();
+  await lockQueue(tx);
+  const count = await tx.uploadSession.count({ where: { status: 'open', expires_at: { gt: new Date() } } });
+  if (count >= positiveEnv('MEDIA_OPEN_UPLOADS', 32, 10_000)) {
+    throw new CatalogError(503, 'Media upload capacity is temporarily unavailable.');
+  }
   const partBytes = positiveEnv('MEDIA_PART_BYTES', 8 * 1024 * 1024, 128 * 1024 * 1024);
   if ((input.size + BigInt(partBytes) - 1n) / BigInt(partBytes) > 2147483647n) invalid();
   return tx.uploadSession.create({ data: {
@@ -98,7 +103,7 @@ export async function completeUpload(tx: Transaction, storage: MediaStorage, pla
   await lockPlayable(tx, playable);
   const upload = await lockUpload(tx, playable, id);
   if (upload.source) {
-    const jobs = await tx.processingJob.findMany({ where: { source_id: upload.source.id, predecessor_id: null }, select: { id: true } });
+    const jobs = await tx.processingJob.findMany({ where: { source_id: upload.source.id, predecessor_id: null, resolution: null }, select: { id: true }, orderBy: { queue_number: 'asc' } });
     return { sourceId: upload.source.id, jobIds: jobs.map(job => job.id) };
   }
   open(upload);

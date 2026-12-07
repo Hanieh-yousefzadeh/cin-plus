@@ -13,6 +13,7 @@ export interface MediaStorage {
   remove(key: string): Promise<void>;
   prepare(key: string): Promise<void>;
   list(key: string): Promise<string[]>;
+  inspect(key: string): Promise<{ bytes: bigint; modified: number; directory: boolean } | null>;
   write(key: string, value: string): Promise<void>;
 }
 
@@ -40,6 +41,17 @@ export class LocalMediaStorage implements MediaStorage {
     try { return await readdir(this.path(key)); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  async inspect(key: string) {
+    try {
+      const info = await lstat(this.path(key), { bigint: true });
+      if (!info.isFile() && !info.isDirectory()) return null;
+      return { bytes: info.isFile() ? info.size : 0n, modified: Number(info.mtimeMs), directory: info.isDirectory() };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
     }
   }

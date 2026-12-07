@@ -5,7 +5,7 @@ import { adminUsersRouter } from './admin-users/routes.js';
 import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
 import { publicCatalogRouter } from './catalog/public.js';
 import { createAdminCatalogRouter } from './catalog/routes.js';
-import { createMediaRouter } from './media/routes.js';
+import { createMediaRouter, createNotificationsRouter } from './media/routes.js';
 import type { MediaStorage } from './media/storage.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
@@ -48,6 +48,7 @@ export function createApp(
   app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));
   app.use('/catalog', publicCatalogRouter);
   app.use('/admin/media', createMediaRouter(mediaStorage));
+  app.use('/admin/notifications', createNotificationsRouter());
   app.use('/auth', createUserAuthRouter(registrationDelivery, emailChangeDelivery));
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));

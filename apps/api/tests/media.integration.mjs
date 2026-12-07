@@ -10,6 +10,7 @@ import { disconnectDatabase, getDatabase } from '../dist/database.js';
 import { claimJob, finishJob } from '../dist/media/jobs.js';
 import { mediaReadiness, playbackReady } from '../dist/media/outputs.js';
 import { processNext } from '../dist/media/worker.js';
+import { cleanupTemporary } from '../dist/media/operations.js';
 import { LocalMediaStorage } from '../dist/media/storage.js';
 import { startHttpServer } from '../dist/server.js';
 
@@ -109,8 +110,13 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     const source = await db.sourceFile.findUniqueOrThrow({ where: { id: one.data.sourceId } });
     assert.equal(await readFile(storage.path(source.object_key), 'utf8'), 'abcdxyz');
     assert.equal(await db.processingJob.count({ where: { source_id: source.id } }), 2);
+    const foreignUpload = await call(uploads, 'POST', { sizeBytes: '1', edition: 'original' });
+    assert.equal(foreignUpload.status, 201);
     await assert.rejects(db.sourceFile.create({ data: { id: randomUUID(), playable_id: differentMovie,
-      upload_id: source.upload_id, object_key: 'wrong', size_bytes: 1n } }), /constraint|Unique/);
+      upload_id: foreignUpload.data.id, object_key: 'wrong', size_bytes: 1n } }), { code: 'P2003' });
+    await assert.rejects(db.$executeRaw`INSERT INTO "UploadPart"
+      (upload_id,part_number,size_bytes,storage_part_ref,checksum)
+      VALUES (${foreignUpload.data.id}::uuid,0,1,'invalid-part','invalid')`, /MediaUploadPart_shape/);
   });
   await t.test('claims in FIFO order, rejects late results and retries at the tail', async () => {
     const [left, right] = await Promise.all([claimJob(db, 2, 30000), claimJob(db, 2, 30000)]);
@@ -119,6 +125,8 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       orderBy: [{ started_at: 'asc' }, { queue_number: 'asc' }] });
     assert.deepEqual(started.map(job => job.id), initialJobs);
     assert.equal(await claimJob(db, 2, 30000), null);
+    const editionsPath = `/admin/media/items/${movie}/editions`;
+    assert.deepEqual((await call(editionsPath)).data[0].cancelJobIds, initialJobs);
     const path = id => `/admin/media/items/${movie}/jobs/${id}`;
     assert.equal((await call(path(left.id) + '/cancel', 'POST')).status, 204);
     assert.equal(await finishJob(db, left, () => assert.fail('Cancelled attempt wrote a result')), false);
@@ -126,14 +134,25 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.equal(await claimJob(db, 2, 30000), null);
     assert.equal(await finishJob(db, right, () => assert.fail('Expired attempt wrote a result')), false);
     assert.equal(await db.adminNotification.count({ where: { job_id: right.id, kind: 'processing_failed' } }), 1);
+    const available = (await call(editionsPath)).data[0];
+    assert.deepEqual(available.cancelJobIds, []);
+    assert.deepEqual(available.retryJobIds, initialJobs);
+    const waiting = await call(uploads, 'POST', { sizeBytes: '4', edition: 'persian_dubbed' });
+    assert.equal(waiting.status, 201);
+    const waitingPath = uploads + '/' + waiting.data.id;
+    assert.equal((await call(waitingPath + '/parts/1', 'PUT', Buffer.from('test'))).status, 204);
+    const queued = await call(waitingPath + '/complete', 'POST');
+    assert.equal(queued.status, 200);
+    const lastBeforeRetry = await db.processingJob.findFirstOrThrow({ orderBy: { queue_number: 'desc' } });
     for (const job of [left, right]) {
       const [one, two] = await Promise.all([call(path(job.id) + '/retry', 'POST'), call(path(job.id) + '/retry', 'POST')]);
       assert.equal(one.status, 202);
       assert.deepEqual(one, two);
       const attempt = await db.processingJob.findUniqueOrThrow({ where: { id: one.data.id } });
       assert.equal(attempt.predecessor_id, job.id);
-      assert.ok(attempt.queue_number > started[1].queue_number);
+      assert.ok(attempt.queue_number > lastBeforeRetry.queue_number);
     }
+    for (const id of queued.data.jobIds) assert.equal((await call(path(id) + '/cancel', 'POST')).status, 204);
   });
   await t.test('generates real FFmpeg outputs, validates replacements and enforces manual republication', async () => {
     const fixture = join(root, 'test.mp4');
@@ -163,20 +182,25 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     const publish = () => call('/admin/catalog/items/' + movie + '/publish', 'POST');
     assert.equal((await publish()).status, 409);
     const first = await upload(video, 'original');
-    assert.equal(await step(), true);
+    for (let attempt = 0; attempt < 3; attempt++) assert.equal(await step(), true);
     const initial = await active();
     assert.equal(initial.source_id, first.sourceId);
     assert.deepEqual(initial.qualities.map(row => row.resolution), [480, 720]);
-    assert.match(await readFile(storage.path(initial.hls.manifest_key), 'utf8'), /480\/stream\.m3u8[\s\S]*720\/stream\.m3u8/);
-    assert.ok(initial.qualities.every(row => row.hls_status === 'ready' && !row.download));
+    const firstManifest = await readFile(storage.path(initial.hls.manifest_key), 'utf8');
+    assert.match(firstManifest, /480\/stream\.m3u8/);
+    assert.doesNotMatch(firstManifest, /720\/stream\.m3u8/);
+    assert.deepEqual(initial.qualities.map(row => row.hls_status), ['ready', 'pending']);
+    assert.ok(initial.qualities.every(row => !row.download));
     assert.equal((await publish()).status, 204);
     assert.equal(await playbackReady(db, storage, movie), true);
-    assert.equal(await step(), true);
+    for (let attempt = 0; attempt < 3; attempt++) assert.equal(await step(), true);
     assert.ok((await active()).qualities.every(row => row.download?.size_bytes > 0n));
 
     const replacement = await upload(video, 'original');
-    assert.equal(await step(), true);
-    assert.equal((await active()).source_id, first.sourceId);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      assert.equal(await step(), true);
+      assert.equal((await active()).source_id, first.sourceId);
+    }
     assert.equal(await step(), true);
     const current = await active();
     assert.equal(current.source_id, replacement.sourceId);
@@ -189,7 +213,9 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       await storage.remove(path);
       if (segments.length === 1) assert.equal(await playbackReady(db, storage, movie), true);
     }
-    assert.equal(await playbackReady(db, storage, movie), false);
+    const [rejectedPublication, readyAfterLoss] = await Promise.all([publish(), playbackReady(db, storage, movie)]);
+    assert.equal(rejectedPublication.status, 409);
+    assert.equal(readyAfterLoss, false);
     const state = await db.playableItem.findUniqueOrThrow({ where: { catalog_item_id: movie }, include: { item: true } });
     assert.equal(state.republish_required, true);
     assert.ok(state.item.published_at);
@@ -204,12 +230,60 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     const subtitles = await upload(Buffer.from('1\n00:00:00,000 --> 00:00:00,900\nسلام فارسی\n'), 'subtitle');
     assert.deepEqual(subtitles.jobIds, []);
     await upload(video, 'original_fa_burned', subtitles.sourceId);
-    assert.equal(await step(), true);
-    assert.equal(await step(), true);
+    for (let attempt = 0; attempt < 6; attempt++) assert.equal(await step(), true);
     const burned = await active('original_fa_burned');
     assert.ok(burned.qualities.every(row => row.download?.size_bytes > 0n));
     const frame = key => execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.4', '-i', storage.path(key),
       '-frames:v', '1', '-f', 'md5', '-']).toString();
     assert.notEqual(frame(current.qualities[0].download.object_key), frame(burned.qualities[0].download.object_key));
+  });
+  await t.test('manages isolated qualities, cleans unreferenced files and retains sources', async () => {
+    const edition = await db.videoEdition.findUniqueOrThrow({
+      where: { playable_id_edition_kind: { playable_id: movie, edition_kind: 'original' } },
+      include: { active: { include: { hls: true, source: true, qualities: { include: { download: true } } } } },
+    });
+    const current = edition.active;
+    const path = `/admin/media/items/${movie}/editions/${edition.id}/qualities/480`;
+    const quality = current.qualities.find(row => row.resolution === 480);
+    assert.equal((await call(path + '/delete?confirm=true', 'POST')).status, 409);
+    assert.equal((await call(path + '/disable', 'POST')).status, 204);
+    assert.equal((await call(path + '/delete', 'POST')).status, 400);
+    assert.equal((await call(path + '/delete?confirm=true', 'POST')).status, 204);
+    await cleanupTemporary(db, storage, 0);
+    assert.equal(await storage.inspect(quality.hls_playlist_key), null);
+    assert.equal(await storage.inspect(quality.download.object_key), null);
+    assert.ok(await storage.inspect(current.source.object_key));
+    assert.equal(await playbackReady(db, storage, movie), true);
+    assert.equal((await call(path + '/regenerate', 'POST')).status, 202);
+    assert.equal(await processNext(db, storage, 1, 10000), true);
+    assert.equal(await processNext(db, storage, 1, 10000), true);
+    assert.equal((await call(path + '/enable', 'POST')).status, 204);
+    const total = await call('/admin/media/storage');
+    const item = await call('/admin/media/items/' + movie + '/storage');
+    assert.ok(BigInt(total.data.bytes) >= BigInt(item.data.bytes));
+    assert.ok(BigInt(item.data.bytes) > 0n);
+
+    const created = await call(uploads, 'POST', { sizeBytes: '4', edition: 'original' });
+    const uploadPath = uploads + '/' + created.data.id;
+    assert.equal((await call(uploadPath + '/parts/1', 'PUT', Buffer.from('junk'))).status, 204);
+    await db.uploadSession.update({ where: { id: created.data.id }, data: { expires_at: new Date(0) } });
+    await cleanupTemporary(db, storage, 0);
+    assert.equal((await call(uploadPath)).data.status, 'expired');
+    assert.equal(await storage.inspect('uploads/' + created.data.id), null);
+  });
+
+  await t.test('admin notifications can be read or deleted independently of Jobs', async () => {
+    assert.equal((await call('/admin/notifications', 'GET', undefined, null)).status, 401);
+    const result = await call('/admin/notifications');
+    assert.ok(result.data.some(row => row.kind === 'processing_succeeded'));
+    assert.ok(result.data.some(row => row.kind === 'processing_failed'));
+    const note = result.data[0];
+    assert.equal((await call('/admin/notifications/' + note.id + '/read', 'POST')).status, 204);
+    assert.ok((await call('/admin/notifications')).data.find(row => row.id === note.id).read_at);
+    assert.equal((await call('/admin/notifications/' + note.id, 'DELETE')).status, 204);
+    assert.equal((await call('/admin/notifications', 'DELETE')).status, 400);
+    assert.equal((await call('/admin/notifications?confirm=true', 'DELETE')).status, 204);
+    assert.deepEqual((await call('/admin/notifications')).data, []);
+    assert.ok(await db.processingJob.findUnique({ where: { id: note.job_id } }));
   });
 });

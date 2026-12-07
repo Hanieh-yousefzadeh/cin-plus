@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile, lstat } from 'node:fs/promises';
+import { readFile, lstat, open } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { MediaStorage } from './storage.js';
 import { positiveEnv } from './uploads.js';
@@ -47,6 +47,14 @@ async function readableSize(storage: MediaStorage, key: string) {
   const path = storage.path(key);
   const stats = await lstat(path, { bigint: true });
   if (!stats.isFile() || stats.size <= 0) throw new Error('Unreadable media output.');
+  const handle = await open(path, 'r');
+  try {
+    const first = Buffer.alloc(1);
+    const { bytesRead } = await handle.read(first, 0, 1, 0);
+    if (bytesRead !== 1 || (key.endsWith('.ts') && first[0] !== 0x47)) throw new Error('Unreadable media output.');
+  } finally {
+    await handle.close();
+  }
   return stats.size;
 }
 
@@ -100,6 +108,7 @@ export async function render(storage: MediaStorage, source: string, subtitle: st
         '-hls_playlist_type', 'vod', '-hls_flags', 'independent_segments', '-hls_segment_filename', '%05d.ts', 'stream.m3u8']
       : ['-movflags', '+faststart', 'video.mp4'];
     await invoke('ffmpeg', [...encode, ...output], signal, storage.path(dir));
+    if (scope === 'download') await probe(storage, key, signal);
     const size = scope === 'hls' ? await inspectVariant(storage, key) : await readableSize(storage, key);
     outputs.push({ resolution, key, size, duration });
   }
