@@ -28,6 +28,8 @@ model UserAccount {
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
   profile                 UserProfile?
+  favorites               Favorite[]
+  contentLikes            ContentLike[]
 }
 
 model UserProfile {
@@ -164,6 +166,8 @@ model CatalogItem {
   genres     GenreAssignment[]
   credits    Credit[]
   trailer    Trailer?
+  favorites  Favorite[]
+  likes      ContentLike[]
 
   @@unique([id, kind])
   @@index([release_year])
@@ -449,4 +453,28 @@ model AdminNotification {
   job        ProcessingJob? @relation(fields: [job_id], references: [id], onDelete: SetNull)
 
   @@index([admin_id, read_at, created_at])
+}
+
+model Favorite {
+  account_id      String      @db.Uuid
+  catalog_item_id String      @db.Uuid
+  catalog_kind    String
+  created_at      DateTime    @default(now()) @db.Timestamptz(6)
+  account         UserAccount @relation(fields: [account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  item            CatalogItem @relation(fields: [catalog_item_id, catalog_kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([account_id, catalog_item_id])
+  @@index([catalog_item_id])
+}
+
+model ContentLike {
+  account_id      String      @db.Uuid
+  catalog_item_id String      @db.Uuid
+  catalog_kind    String
+  created_at      DateTime    @default(now()) @db.Timestamptz(6)
+  account         UserAccount @relation(fields: [account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  item            CatalogItem @relation(fields: [catalog_item_id, catalog_kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([account_id, catalog_item_id])
+  @@index([catalog_item_id])
 }

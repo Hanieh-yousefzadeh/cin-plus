@@ -1,3 +1,4 @@
+import { interactionPaths } from './interactions/openapi.js';
 import { adminUsersPaths } from './admin-users/openapi.js';
 import { catalogPaths, discoveryPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.js';
 import { mediaPaths } from './media/openapi.js';
@@ -36,6 +37,7 @@ export const openApiDocument = {
     ...metadataPaths,
     ...publicDetailPaths,
     ...discoveryPaths,
+    ...interactionPaths,
     ...mediaPaths,
     ...registrationPaths,
     ...userAuthPaths,

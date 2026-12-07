@@ -6,7 +6,7 @@ import { missing } from './service.js';
 const published = { published_at: { not: null }, deleted_at: null } as const;
 const routeExists = { urls: { some: { is_current: true } } } as const;
 export const rootVisible = { ...published, ...routeExists } as const;
-const publicVisible: Prisma.CatalogItemWhereInput = {
+export const publicVisible: Prisma.CatalogItemWhereInput = {
   ...rootVisible,
   OR: [
     { kind: 'movie', playable: { isNot: null } },
