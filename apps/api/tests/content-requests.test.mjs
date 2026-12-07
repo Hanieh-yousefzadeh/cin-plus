@@ -37,3 +37,34 @@ test('OpenAPI documents minimal receipts and has no user history route', () => {
     assert.equal(response.additionalProperties, false);
   }
 });
+
+test('admin request validation accepts only final statuses and bounded, well-formed cursors', async () => {
+  const { groupPage, requestDecision } = await import('../dist/content-requests/input.js');
+  const id = 'b847f26e-97ca-43e3-8877-4787a512789f';
+  assert.deepEqual(groupPage({}), { limit: 20, after: null });
+  assert.deepEqual(groupPage({ limit: '100', after: '5:' + id }), { limit: 100, after: { count: 5, id } });
+  for (const after of ['-1:' + id, '1.5:' + id, '01:' + id, '9007199254740992:' + id, '1:' + id + '\n', '4:bad', [id]]) {
+    assert.throws(() => groupPage({ after }), { status: 400 });
+  }
+  assert.throws(() => groupPage({ limit: '101' }), { status: 400 });
+  assert.equal(requestDecision({ status: 'accepted' }), 'accepted');
+  assert.equal(requestDecision({ status: 'rejected' }), 'rejected');
+  for (const body of [{ status: 'pending' }, { status: 'closed' }, {}, { status: 'accepted', adminId: id }]) {
+    assert.throws(() => requestDecision(body), { status: 400 });
+  }
+});
+
+test('admin OpenAPI declares admin-only security, closed decisions, and private requester variants', () => {
+  const paths = openApiDocument.paths;
+  const groups = paths['/admin/content-requests'].get;
+  const requests = paths['/admin/content-requests/{groupId}/requests'].get;
+  const decision = paths['/admin/content-requests/{groupId}/status'].patch;
+  for (const route of [groups, requests, decision]) assert.deepEqual(route.security, [{ adminBearer: [] }]);
+  const success = requests.responses[200].content['application/json'].schema;
+  assert.deepEqual(success.properties.items.items.properties.requester.oneOf.map(entry => Object.keys(entry.properties)), [
+    ['username'], ['label'],
+  ]);
+  assert.deepEqual(decision.requestBody.content['application/json'].schema.properties.status.enum, ['accepted', 'rejected']);
+  assert.ok(decision.responses[409]);
+  assert.ok(!decision.responses[204].content);
+});
