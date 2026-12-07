@@ -10,6 +10,7 @@ datasource db {
 }
 
 model UserAccount {
+  comments                Comment[]
   id                      String                   @id @db.Uuid
   username_key            String                   @unique
   mobile_key              String                   @unique
@@ -43,6 +44,7 @@ model UserProfile {
 }
 
 model AdminAccount {
+  commentModerations  CommentModeration[]
   media_notifications AdminNotification[]
   id                  String              @id @db.Uuid
   username_key        String
@@ -149,6 +151,7 @@ model EmailVerificationToken {
 }
 
 model CatalogItem {
+  comments     Comment[]
   id           String        @id @db.Uuid
   kind         String
   title        String
@@ -493,4 +496,40 @@ model Rating {
 
   @@id([account_id, catalog_item_id])
   @@index([catalog_item_id])
+}
+
+model Comment {
+  id                String              @id @db.Uuid
+  account_id        String              @db.Uuid
+  catalog_item_id   String              @db.Uuid
+  catalog_kind      String
+  parent_id         String?             @db.Uuid
+  body              String
+  moderation_status String              @default("pending")
+  created_at        DateTime            @default(now()) @db.Timestamptz(3)
+  deleted_at        DateTime?           @db.Timestamptz(6)
+  account           UserAccount         @relation(fields: [account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  item              CatalogItem         @relation(fields: [catalog_item_id, catalog_kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
+  parent            Comment?            @relation("CommentReplies", fields: [parent_id, catalog_item_id], references: [id, catalog_item_id], onDelete: Restrict, onUpdate: NoAction)
+  replies           Comment[]           @relation("CommentReplies")
+  moderationEvents  CommentModeration[]
+
+  @@unique([id, catalog_item_id])
+  @@index([catalog_item_id, parent_id, moderation_status, created_at, id], map: "Comment_public_page_idx")
+  @@index([parent_id])
+  @@index([account_id])
+  @@index([created_at, id])
+}
+
+model CommentModeration {
+  id         String       @id @db.Uuid
+  comment_id String       @db.Uuid
+  admin_id   String       @db.Uuid
+  previous   String
+  decision   String
+  created_at DateTime     @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  comment    Comment      @relation(fields: [comment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  admin      AdminAccount @relation(fields: [admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([comment_id, created_at, id])
 }

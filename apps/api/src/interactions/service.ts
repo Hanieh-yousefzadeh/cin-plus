@@ -4,7 +4,7 @@ import { lockItem, missing } from '../catalog/service.js';
 import type { Database, Transaction, UserSession } from '../user-auth/service.js';
 import type { favoritePage } from './input.js';
 
-const visibleWork = { AND: [publicVisible, { kind: { in: ['movie', 'series'] } }] };
+export const visibleWork = { AND: [publicVisible, { kind: { in: ['movie', 'series'] } }] };
 
 const itemSummary = { id: true, kind: true, title: true } as const;
 

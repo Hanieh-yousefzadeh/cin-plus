@@ -42,3 +42,20 @@ test('ratings validate integer inputs and document nullable public aggregates', 
   assert.equal(aggregate.properties.ratingAverage.nullable, true);
   assert.deepEqual(aggregate.properties.ratingCount, { type: 'integer', minimum: 0 });
 });
+
+test('comment inputs reject spoofed authors and invalid cursors and document grouped paging', async () => {
+  const { commentCursor, commentInput, moderationDecision } = await import('../dist/interactions/comment-input.js');
+  const id = 'bbbbbbbb-0000-0000-0000-000000000000';
+  const time = '2026-01-01T00:00:00.125Z';
+  assert.deepEqual(commentInput({ body: ' متن ', parentId: id }), { body: 'متن', parentId: id });
+  assert.throws(() => commentInput({ body: 'ok', accountId: id }), { status: 400 });
+  assert.throws(() => commentInput({ body: 'a'.repeat(2001) }), { status: 400 });
+  assert.deepEqual(commentCursor({ after: time + '~' + id }), { created_at: new Date(time), id });
+  assert.throws(() => commentCursor({ after: '2026-02-31T00:00:00.125Z~' + id }), { status: 400 });
+  assert.throws(() => moderationDecision({ status: 'pending' }), { status: 400 });
+  const paths = openApiDocument.paths;
+  const collection = paths['/catalog/items/{itemId}/comments'];
+  assert.deepEqual(collection.post.security, [{ userBearer: [] }]);
+  assert.equal(collection.get.responses[200].content['application/json'].schema.properties.items.maxItems, 5);
+  assert.deepEqual(paths['/admin/comments/{commentId}/moderation'].patch.security, [{ adminBearer: [] }]);
+});

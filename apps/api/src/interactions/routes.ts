@@ -5,12 +5,12 @@ import { endpoint } from '../catalog/routes.js';
 import { favoritePage, ratingScore } from './input.js';
 import { asUser, changeReaction, listFavorites, readInteractions, setRating } from './service.js';
 
-const noStore: RequestHandler = (_request, response, next) => {
+export const noStore: RequestHandler = (_request, response, next) => {
   response.set('Cache-Control', 'no-store');
   next();
 };
 
-function rejectBody(request: Request) {
+export function rejectBody(request: Request) {
   if (request.get('transfer-encoding') || (request.get('content-length') ?? '0') !== '0') invalid();
 }
 
@@ -53,7 +53,7 @@ catalogInteractionRouter.put('/items/:itemId/rating', noStore, requireUserSessio
     response.status(204).end();
   }));
 
-const handleBodyError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
+export const handleBodyError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
   if (typeof error === 'object' && error && 'type' in error) {
     if (error.type === 'entity.parse.failed') { response.status(400).json({ error: 'Invalid catalog request.' }); return; }
     if (error.type === 'entity.too.large') { response.status(413).json({ error: 'Catalog request is too large.' }); return; }

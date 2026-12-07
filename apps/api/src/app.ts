@@ -7,6 +7,7 @@ import { publicCatalogRouter } from './catalog/public.js';
 import { createAdminCatalogRouter } from './catalog/routes.js';
 import { createMediaRouter, createNotificationsRouter } from './media/routes.js';
 import type { MediaStorage } from './media/storage.js';
+import { adminCommentRouter, catalogCommentRouter } from './interactions/comment-routes.js';
 import { catalogInteractionRouter, favoriteRouter } from './interactions/routes.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
@@ -46,8 +47,10 @@ export function createApp(
 
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
+  app.use('/admin/comments', adminCommentRouter);
   app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));
   app.use('/catalog', catalogInteractionRouter);
+  app.use('/catalog', catalogCommentRouter);
   app.use('/catalog', publicCatalogRouter);
   app.use('/admin/media', createMediaRouter(mediaStorage));
   app.use('/admin/notifications', createNotificationsRouter());

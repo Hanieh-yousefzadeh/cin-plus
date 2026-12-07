@@ -20,6 +20,9 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
   let shutdown;
   t.after(async () => {
     try {
+      await db.commentModeration.deleteMany({ where: { comment: { catalog_item_id: { in: items } } } });
+      await db.comment.deleteMany({ where: { catalog_item_id: { in: items }, parent_id: { not: null } } });
+      await db.comment.deleteMany({ where: { catalog_item_id: { in: items } } });
       await db.rating.deleteMany({ where: { account_id: { in: users } } });
       await db.favorite.deleteMany({ where: { account_id: { in: users } } });
       await db.contentLike.deleteMany({ where: { account_id: { in: users } } });
@@ -247,5 +250,106 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
       VALUES (${users[0]}::uuid,${episode}::uuid,'episode',1)`, /Rating_catalog_kind_check/);
     await assert.rejects(db.$executeRaw`UPDATE "Rating" SET score = 5
       WHERE account_id = ${users[0]}::uuid AND catalog_item_id = ${movie}::uuid`, /Rating_score_check/);
+  });
+
+  const comments = item => '/catalog/items/' + item + '/comments';
+  const addComment = (item, token, body, parentId) => call(comments(item), 'POST', token, { body, parentId });
+  const moderate = (id, status, token = admin) => call('/admin/comments/' + id + '/moderation', 'PATCH', token, { status });
+  const deleteComment = (item, id, token = user) => call(comments(item) + '/' + id, 'DELETE', token);
+
+  await t.test('moderates comments and replies, hides children with their parent and keeps audit events', async () => {
+    for (const token of [undefined, admin]) assert.equal((await addComment(movie, token, 'body')).status, 401);
+    assert.equal((await call('/admin/comments', 'GET', user)).status, 401);
+    assert.equal((await call(comments(movie), 'POST', user, { body: 'spoof', accountId: users[1] })).status, 400);
+    for (const id of [season, episode, trailerKey, draft]) {
+      assert.equal((await addComment(id, user, 'body')).status, 404);
+      assert.equal((await call(comments(id))).status, 404);
+    }
+    const created = await addComment(movie, user, ' root ');
+    assert.equal(created.status, 201);
+    const id = created.body.id;
+    assert.equal(created.body.moderation_status, 'pending');
+    assert.deepEqual((await call(comments(movie))).body, { items: [], nextCursor: null, commentCount: 0 });
+    assert.equal((await addComment(movie, other, 'reply', id)).status, 404);
+    assert.equal((await moderate(id, 'approved', user)).status, 401);
+    assert.equal((await moderate(id, 'pending')).status, 400);
+    assert.equal((await moderate(id, 'approved')).status, 204);
+    assert.equal((await moderate(id, 'approved')).status, 204);
+    assert.equal((await addComment(series, other, 'cross-item', id)).status, 404);
+    assert.equal((await deleteComment(movie, id, other)).status, 404);
+    const reply = await addComment(movie, other, 'child', id);
+    assert.equal(reply.status, 201);
+    const replyId = reply.body.id;
+    assert.deepEqual((await call(comments(movie))).body.items[0].replies, []);
+    assert.equal((await moderate(replyId, 'approved')).status, 204);
+    assert.equal((await addComment(movie, user, 'nested', replyId)).status, 404);
+    const visible = (await call(comments(movie))).body;
+    assert.equal(visible.commentCount, 2);
+    assert.equal(visible.items[0].body, 'root');
+    assert.deepEqual(visible.items[0].replies.map(row => row.id), [replyId]);
+    assert.equal(visible.items[0].account_id, undefined);
+    assert.equal(visible.items[0].moderation_status, undefined);
+    await assert.rejects(db.$executeRaw`INSERT INTO "Comment" (id,account_id,catalog_item_id,catalog_kind,parent_id,body)
+      VALUES (${randomUUID()}::uuid,${users[0]}::uuid,${movie}::uuid,'movie',${replyId}::uuid,'invalid')`, /Comment parent must be a top-level comment/);
+    await assert.rejects(db.$executeRaw`INSERT INTO "Comment" (id,account_id,catalog_item_id,catalog_kind,body)
+      VALUES (${randomUUID()}::uuid,${users[0]}::uuid,${episode}::uuid,'episode','invalid')`, /Comment_kind_check/);
+
+    assert.equal((await moderate(id, 'rejected')).status, 204);
+    assert.equal((await call(comments(movie))).body.commentCount, 0);
+    assert.equal((await moderate(id, 'approved')).status, 204);
+    assert.equal((await deleteComment(movie, id)).status, 204);
+    assert.equal((await call(comments(movie))).body.commentCount, 0);
+    assert.equal((await moderate(id, 'approved')).status, 409);
+    const audit = (await call('/admin/comments', 'GET', admin)).body.items.find(row => row.id === id);
+    assert.ok(audit.deleted_at);
+    assert.deepEqual(audit.moderationEvents.map(row => [row.previous, row.decision, row.admin_id]), [
+      ['pending', 'approved', adminId], ['approved', 'rejected', adminId], ['rejected', 'approved', adminId],
+    ]);
+    assert.equal(await db.comment.count({ where: { parent_id: id } }), 1);
+  });
+
+  await t.test('paginates five roots with tied timestamps while grouping approved replies', async () => {
+    const roots = [];
+    for (let index = 0; index < 7; index++) {
+      const created = await addComment(series, user, 'root ' + index);
+      assert.equal(created.status, 201);
+      roots.push(created.body.id);
+      assert.equal((await moderate(created.body.id, 'approved')).status, 204);
+    }
+    const timestamp = new Date('2026-01-01T00:00:00.125Z');
+    await db.comment.updateMany({ where: { id: { in: roots } }, data: { created_at: timestamp } });
+    roots.sort().reverse();
+    const reply = await addComment(series, other, 'newer reply', roots[0]);
+    assert.equal((await moderate(reply.body.id, 'approved')).status, 204);
+    assert.equal((await addComment(series, other, 'pending reply', roots[0])).status, 201);
+    const first = (await call(comments(series))).body;
+    assert.deepEqual(first.items.map(row => row.id), roots.slice(0, 5));
+    assert.deepEqual(first.items[0].replies.map(row => row.id), [reply.body.id]);
+    assert.equal(first.commentCount, 8);
+    const second = (await call(comments(series) + '?after=' + encodeURIComponent(first.nextCursor))).body;
+    assert.deepEqual(second.items.map(row => row.id), roots.slice(5));
+    assert.equal(second.nextCursor, null);
+    assert.equal(second.commentCount, 8);
+    assert.equal((await call(comments(series) + '?after=bad')).status, 400);
+    assert.equal((await call(itemAdmin(series, 'delete'), 'POST', admin)).status, 204);
+    assert.equal((await call(comments(series))).status, 404);
+    assert.equal((await moderate(roots[0], 'rejected')).status, 404);
+    assert.equal(await db.comment.count({ where: { catalog_item_id: series } }), 9);
+    assert.equal((await call(itemAdmin(series, 'restore'), 'POST', admin)).status, 204);
+    assert.equal((await call(comments(series))).body.commentCount, 8);
+  });
+
+  await t.test('serializes reply creation with parent moderation and author deletion', async () => {
+    const target = await createItem('movies');
+    for (const hide of [id => moderate(id, 'rejected'), id => deleteComment(target, id)]) {
+      const root = (await addComment(target, user, 'race')).body.id;
+      assert.equal((await moderate(root, 'approved')).status, 204);
+      const [reply, transition] = await Promise.all([addComment(target, other, 'racing', root), hide(root)]);
+      assert.equal(transition.status, 204);
+      assert.ok([201, 404].includes(reply.status));
+      if (reply.status === 201) assert.equal((await moderate(reply.body.id, 'approved')).status, 204);
+      assert.equal((await call(comments(target))).body.commentCount, 0);
+      assert.equal((await addComment(target, other, 'too late', root)).status, 404);
+    }
   });
 });
