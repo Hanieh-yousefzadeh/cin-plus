@@ -2,6 +2,7 @@ import { commentPaths } from './interactions/comment-openapi.js';
 import { interactionPaths } from './interactions/openapi.js';
 import { adminUsersPaths } from './admin-users/openapi.js';
 import { catalogPaths, discoveryPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.js';
+import { contentRequestPaths } from './content-requests/openapi.js';
 import { mediaPaths } from './media/openapi.js';
 import { registrationPaths } from './registration/openapi.js';
 import { userAuthPaths } from './user-auth/openapi.js';
@@ -40,6 +41,7 @@ export const openApiDocument = {
     ...discoveryPaths,
     ...interactionPaths,
     ...commentPaths,
+    ...contentRequestPaths,
     ...mediaPaths,
     ...registrationPaths,
     ...userAuthPaths,

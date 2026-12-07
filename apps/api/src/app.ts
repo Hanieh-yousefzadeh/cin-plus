@@ -5,6 +5,7 @@ import { adminUsersRouter } from './admin-users/routes.js';
 import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
 import { publicCatalogRouter } from './catalog/public.js';
 import { createAdminCatalogRouter } from './catalog/routes.js';
+import { adminContentRequestRouter, userContentRequestRouter } from './content-requests/routes.js';
 import { createMediaRouter, createNotificationsRouter } from './media/routes.js';
 import type { MediaStorage } from './media/storage.js';
 import { adminCommentRouter, catalogCommentRouter } from './interactions/comment-routes.js';
@@ -48,6 +49,7 @@ export function createApp(
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/comments', adminCommentRouter);
+  app.use('/admin/content-requests', adminContentRequestRouter);
   app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));
   app.use('/catalog', catalogInteractionRouter);
   app.use('/catalog', catalogCommentRouter);
@@ -59,6 +61,7 @@ export function createApp(
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));
   app.use('/me/profile', userProfileRouter);
   app.use('/me/favorites', favoriteRouter);
+  app.use('/me/content-requests', userContentRequestRouter);
   app.use(handleHttpError);
   return app;
 }
