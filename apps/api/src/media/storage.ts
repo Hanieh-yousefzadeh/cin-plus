@@ -1,0 +1,103 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, readdir, rename, rm, lstat, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, resolve, relative, sep } from 'node:path';
+import { Transform, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { CatalogError } from '../catalog/input.js';
+
+export interface MediaStorage {
+  path(key: string): string;
+  stage(upload: string, input: Readable, length: number): Promise<{ key: string; checksum: string }>;
+  assemble(parts: string[], key: string, expected: bigint): Promise<void>;
+  remove(key: string): Promise<void>;
+  prepare(key: string): Promise<void>;
+  list(key: string): Promise<string[]>;
+  write(key: string, value: string): Promise<void>;
+}
+
+export class LocalMediaStorage implements MediaStorage {
+  constructor(private readonly root: string) {
+    if (!isAbsolute(root)) throw new Error('MEDIA_ROOT must be an absolute private storage path.');
+    const fromRepository = relative(process.cwd(), resolve(root));
+    if (!fromRepository || (!fromRepository.startsWith('..' + sep) && fromRepository !== '..' && !isAbsolute(fromRepository))) {
+      throw new Error('MEDIA_ROOT must be outside the application directory.');
+    }
+  }
+
+  path(key: string) {
+    if (!/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*(?:\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)*$/.test(key)) {
+      throw new Error('Invalid private storage key.');
+    }
+    return resolve(this.root, key);
+  }
+
+  async prepare(key: string) {
+    await mkdir(this.path(key), { recursive: true, mode: 0o700 });
+  }
+
+  async list(key: string) {
+    try { return await readdir(this.path(key)); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  async write(key: string, value: string) {
+    await writeFile(this.path(key), value, { flag: 'wx', mode: 0o600 });
+  }
+
+  async remove(key: string) {
+    await rm(this.path(key), { recursive: true, force: true });
+  }
+
+  async stage(upload: string, input: Readable, length: number) {
+    const dir = `uploads/${upload}`;
+    const key = dir + '/' + randomUUID();
+    const hash = createHash('sha256');
+    let bytes = 0;
+    await this.prepare(dir);
+    try {
+      await pipeline(input, new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          bytes += chunk.length;
+          if (bytes > length) callback(new CatalogError(400, 'Invalid media part length.'));
+          else { hash.update(chunk); callback(null, chunk); }
+        },
+      }), createWriteStream(this.path(key), { flags: 'wx', mode: 0o600 }));
+      if (bytes !== length) throw new CatalogError(400, 'Invalid media part length.');
+      return { key, checksum: hash.digest('hex') };
+    } catch (error) {
+      await this.remove(key);
+      throw error;
+    }
+  }
+
+  async assemble(parts: string[], key: string, expected: bigint) {
+    const target = this.path(key);
+    const temp = target + '.' + randomUUID();
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    const storage = this;
+    let bytes = 0n;
+    async function* chunks() {
+      for (const part of parts) {
+        for await (const block of createReadStream(storage.path(part))) {
+          bytes += BigInt(block.length);
+          yield block;
+        }
+      }
+    }
+    try {
+      await pipeline(chunks(), createWriteStream(temp, { flags: 'wx', mode: 0o600 }));
+      if (bytes !== expected || !(await lstat(temp)).isFile()) throw new CatalogError(409, 'Incomplete media upload.');
+      await rename(temp, target);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+}
+
+export function mediaStorageFromEnvironment() {
+  return process.env.MEDIA_ROOT ? new LocalMediaStorage(process.env.MEDIA_ROOT) : undefined;
+}

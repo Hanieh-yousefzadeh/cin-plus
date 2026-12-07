@@ -1,0 +1,70 @@
+import express from 'express';
+import { requireAdminSession } from '../admin-auth/routes.js';
+import { CatalogError, invalid, uuid } from '../catalog/input.js';
+import { endpoint } from '../catalog/routes.js';
+import { catalogWrite } from '../catalog/service.js';
+import { acceptPart, beginUpload, completeUpload, positiveEnv, readUpload, stagePart, uploadInput } from './uploads.js';
+import type { MediaStorage } from './storage.js';
+
+export function createMediaRouter(storage?: MediaStorage) {
+  const router = express.Router();
+  router.use((_request, response, next) => { response.set('Cache-Control', 'no-store'); next(); });
+  router.use(requireAdminSession);
+  const json = express.json({ limit: '8kb', inflate: false });
+  const uploads = '/items/:item/uploads';
+
+  function configured() {
+    if (!storage) throw new CatalogError(503, 'Media storage is unavailable.');
+    return storage;
+  }
+
+  router.post(uploads, json, endpoint(async (db, request, response) => {
+    configured();
+    const id = uuid(request.params.item);
+    const input = uploadInput(request.body);
+    const upload = await catalogWrite(db, response.locals.adminSession, tx => beginUpload(tx, id, input));
+    response.status(201).json({ id: upload.id, partBytes: upload.part_bytes, expiresAt: upload.expires_at });
+  }));
+
+  router.get(uploads + '/:upload', endpoint(async (db, request, response) => {
+    const upload = await readUpload(db, uuid(request.params.item), uuid(request.params.upload));
+    const received = upload.parts.reduce((sum, part) => sum + BigInt(part.size_bytes), 0n);
+    response.json({ id: upload.id, status: upload.status, partBytes: upload.part_bytes,
+      sizeBytes: upload.size_expected.toString(), receivedBytes: received.toString(), expiresAt: upload.expires_at,
+      acceptedParts: upload.parts.map(part => part.part_number), sourceId: upload.source?.id ?? null });
+  }));
+
+  router.put(uploads + '/:upload/parts/:part', endpoint(async (db, request, response) => {
+    const files = configured();
+    const playable = uuid(request.params.item);
+    const upload = uuid(request.params.upload);
+    const value = request.params.part;
+    if (typeof value !== 'string' || !/^[1-9][0-9]{0,9}$/.test(value) || Number(value) > 2147483647
+        || !request.is('application/octet-stream') || (request.get('content-encoding') ?? 'identity') !== 'identity') invalid();
+    const part = Number(value);
+    const staged = await stagePart(db, files, playable, upload, part, request.get('content-length'), request);
+    const accepted = await catalogWrite(db, response.locals.adminSession, tx => acceptPart(tx, playable, upload, part, staged));
+    if (!accepted) await files.remove(staged.key);
+    response.status(204).end();
+  }));
+
+  router.post(uploads + '/:upload/complete', endpoint(async (db, request, response) => {
+    const files = configured();
+    const item = uuid(request.params.item);
+    const upload = uuid(request.params.upload);
+    response.json(await catalogWrite(db, response.locals.adminSession, tx => completeUpload(tx, files, item, upload),
+      positiveEnv('MEDIA_ASSEMBLY_TIMEOUT_MS', 300_000, 2_147_483_647)));
+  }));
+
+  router.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
+    if (typeof error === 'object' && error && 'type' in error) {
+      if (error.type === 'entity.parse.failed') { response.status(400).json({ error: 'Invalid media request.' }); return; }
+      if (error.type === 'entity.too.large') { response.status(413).json({ error: 'Media request is too large.' }); return; }
+      if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') {
+        response.status(415).json({ error: 'Unsupported media request encoding.' }); return;
+      }
+    }
+    next(error);
+  });
+  return router;
+}
