@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +8,8 @@ import { test } from 'node:test';
 import { createApp } from '../dist/app.js';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
 import { claimJob, finishJob } from '../dist/media/jobs.js';
+import { mediaReadiness, playbackReady } from '../dist/media/outputs.js';
+import { processNext } from '../dist/media/worker.js';
 import { LocalMediaStorage } from '../dist/media/storage.js';
 import { startHttpServer } from '../dist/server.js';
 
@@ -56,7 +59,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
   await db.adminAccount.create({ data: { id: adminId, username_key: 'media-test', password_hash: 'fixture' } });
   await db.authSession.create({ data: { id: randomUUID(), admin_id: adminId, domain: 'admin',
     token_digest: createHash('sha256').update(apiToken).digest(), created_at: new Date(), expires_at: new Date(Date.now() + 120000) } });
-  const api = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, storage), disconnectDatabase);
+  const api = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, mediaReadiness(storage), storage), disconnectDatabase);
   shutdown = api.shutdown;
   const origin = 'http://127.0.0.1:' + api.server.address().port;
   async function call(path, method, body, token = apiToken) {
@@ -131,5 +134,82 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       assert.equal(attempt.predecessor_id, job.id);
       assert.ok(attempt.queue_number > started[1].queue_number);
     }
+  });
+  await t.test('generates real FFmpeg outputs, validates replacements and enforces manual republication', async () => {
+    const fixture = join(root, 'test.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=1280x720:d=1',
+      '-threads', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', fixture]);
+    const video = await readFile(fixture);
+    process.env.MEDIA_PART_BYTES = String(1024 * 1024);
+    async function upload(data, edition, subtitleSourceId) {
+      const created = await call(uploads, 'POST', { sizeBytes: String(data.length), edition, subtitleSourceId });
+      assert.equal(created.status, 201);
+      const path = uploads + '/' + created.data.id;
+      assert.equal((await call(path + '/parts/1', 'PUT', data)).status, 204);
+      const completed = await call(path + '/complete', 'POST');
+      assert.equal(completed.status, 200);
+      return completed.data;
+    }
+    async function active(edition = 'original') {
+      const result = await db.videoEdition.findUniqueOrThrow({
+        where: { playable_id_edition_kind: { playable_id: movie, edition_kind: edition } },
+        include: { active: { include: { hls: true, qualities: { orderBy: { resolution: 'asc' }, include: { download: true } } } } },
+      });
+      return result.active;
+    }
+    const step = () => processNext(db, storage, 1, 10000);
+    await step();
+    await step();
+    const publish = () => call('/admin/catalog/items/' + movie + '/publish', 'POST');
+    assert.equal((await publish()).status, 409);
+    const first = await upload(video, 'original');
+    assert.equal(await step(), true);
+    const initial = await active();
+    assert.equal(initial.source_id, first.sourceId);
+    assert.deepEqual(initial.qualities.map(row => row.resolution), [480, 720]);
+    assert.match(await readFile(storage.path(initial.hls.manifest_key), 'utf8'), /480\/stream\.m3u8[\s\S]*720\/stream\.m3u8/);
+    assert.ok(initial.qualities.every(row => row.hls_status === 'ready' && !row.download));
+    assert.equal((await publish()).status, 204);
+    assert.equal(await playbackReady(db, storage, movie), true);
+    assert.equal(await step(), true);
+    assert.ok((await active()).qualities.every(row => row.download?.size_bytes > 0n));
+
+    const replacement = await upload(video, 'original');
+    assert.equal(await step(), true);
+    assert.equal((await active()).source_id, first.sourceId);
+    assert.equal(await step(), true);
+    const current = await active();
+    assert.equal(current.source_id, replacement.sourceId);
+    assert.ok(await readFile(storage.path((await db.sourceFile.findUniqueOrThrow({ where: { id: first.sourceId } })).object_key)));
+
+    const segments = [];
+    for (const row of current.qualities) {
+      const path = row.hls_playlist_key.replace(/stream\.m3u8$/, '00000.ts');
+      segments.push({ path, bytes: await readFile(storage.path(path)) });
+      await storage.remove(path);
+      if (segments.length === 1) assert.equal(await playbackReady(db, storage, movie), true);
+    }
+    assert.equal(await playbackReady(db, storage, movie), false);
+    const state = await db.playableItem.findUniqueOrThrow({ where: { catalog_item_id: movie }, include: { item: true } });
+    assert.equal(state.republish_required, true);
+    assert.ok(state.item.published_at);
+    const { writeFile } = await import('node:fs/promises');
+    for (const segment of segments) await writeFile(storage.path(segment.path), segment.bytes);
+    const { refreshMedia } = await import('../dist/media/outputs.js');
+    assert.equal(await refreshMedia(db, storage, movie), true);
+    assert.equal(await playbackReady(db, storage, movie), false);
+    assert.equal((await publish()).status, 204);
+    assert.equal(await playbackReady(db, storage, movie), true);
+
+    const subtitles = await upload(Buffer.from('1\n00:00:00,000 --> 00:00:00,900\nسلام فارسی\n'), 'subtitle');
+    assert.deepEqual(subtitles.jobIds, []);
+    await upload(video, 'original_fa_burned', subtitles.sourceId);
+    assert.equal(await step(), true);
+    assert.equal(await step(), true);
+    const burned = await active('original_fa_burned');
+    assert.ok(burned.qualities.every(row => row.download?.size_bytes > 0n));
+    const frame = key => execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.4', '-i', storage.path(key),
+      '-frames:v', '1', '-f', 'md5', '-']).toString();
+    assert.notEqual(frame(current.qualities[0].download.object_key), frame(burned.qualities[0].download.object_key));
   });
 });
