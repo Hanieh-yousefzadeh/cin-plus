@@ -4,10 +4,9 @@ import type { PaymentAttempt, SubscriptionOrder } from '../generated/prisma/clie
 import { withSubscriptionUser } from '../subscription-orders/session.js';
 import { purchasedQueueCapacity } from '../subscription-periods/service.js';
 import type { Database, Transaction, UserSession } from '../user-auth/service.js';
-import type { GatewaySession, PaymentGateway } from './gateway.js';
+import { callGateway, type GatewaySession, type PaymentGateway } from './gateway.js';
 
 const operation = 'start_subscription_payment';
-const dispatchTimeoutMs = 5000;
 type PaymentInput = { orderId: string; key: string };
 
 async function reserveAttempt(
@@ -83,29 +82,6 @@ async function reserveAttempt(
   return { created: true as const, attempt, amountToman: order.amount_snapshot, gateway };
 }
 
-async function createGatewaySession(gateway: PaymentGateway, attempt: PaymentAttempt, amountToman: bigint) {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        // Settle the timeout first: an abort handler may synchronously settle the adapter's promise.
-        reject(new Error('Payment dispatch timed out.'));
-        controller.abort();
-      }, dispatchTimeoutMs);
-    });
-    return await Promise.race([
-      gateway.createSession({ attemptId: attempt.id, amountToman, signal: controller.signal }),
-      timeout,
-    ]);
-  } catch {
-    // The provider may already have accepted the dispatch. Leave it for verification.
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function startSubscriptionPayment(
   db: Database, session: UserSession, input: PaymentInput, gateway?: PaymentGateway,
 ) {
@@ -116,7 +92,9 @@ export async function startSubscriptionPayment(
 
   // A replay never dispatches. A process that loses the result after claiming the
   // attempt must not open another session, even if no gateway reference was saved.
-  const outcome = await createGatewaySession(result.gateway, result.attempt, result.amountToman);
+  const outcome = await callGateway(signal => result.gateway.createSession({
+    attemptId: result.attempt.id, orderId: result.attempt.order_id, amountToman: result.amountToman, signal,
+  }));
   const update = gatewaySessionUpdate(outcome);
   await db.paymentAttempt.updateMany({
     where: {

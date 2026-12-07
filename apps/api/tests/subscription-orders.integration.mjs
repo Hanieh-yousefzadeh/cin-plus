@@ -5,7 +5,8 @@ import { setUserBlocked } from '../dist/admin-users/service.js';
 import { disconnectDatabase, getDatabase } from '../dist/database.js';
 import { createApp } from '../dist/app.js';
 import { startHttpServer, startServer } from '../dist/server.js';
-import { paymentGatewayFromEnvironment } from '../dist/subscription-payments/gateway.js';
+import { mockPaymentSandbox, paymentGatewayFromEnvironment } from '../dist/subscription-payments/gateway.js';
+import { verifySubscriptionPayment } from '../dist/subscription-payments/verification.js';
 import { startSubscriptionPayment } from '../dist/subscription-payments/service.js';
 import { createSubscriptionOrder } from '../dist/subscription-orders/service.js';
 
@@ -26,6 +27,9 @@ async function fixture(t) {
       const orderIds = { in: orders.map(({ id }) => id) };
       await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
       await db.idempotencyRecord.deleteMany({ where: { scope_key: userIds } });
+      await db.paymentReceiptConflict.deleteMany({ where: { OR: [
+        { observed_order_id: orderIds }, { existingReceipt: { order_id: orderIds } },
+      ] } });
       await db.$transaction(async tx => {
         // Only fixture orders are removed. Their delivered funding cannot be detached.
         await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
@@ -99,7 +103,9 @@ async function fixture(t) {
         },
         body: JSON.stringify(body),
       });
-      return { status: response.status, body: await response.json(), cacheControl: response.headers.get('cache-control') };
+      const responseType = response.headers.get('content-type');
+      const bodyResult = responseType?.includes('application/json') ? await response.json() : await response.text();
+      return { status: response.status, body: bodyResult, cacheControl: response.headers.get('cache-control') };
     };
   }
   async function counts(owner) {
@@ -613,4 +619,283 @@ test('payment checks current queue capacity and preserves the in-flight session 
     release.resolve();
     await pending;
   }
+});
+
+const verificationPath = (orderId, attemptId) => paymentsPath(orderId) + '/' + attemptId + '/verify';
+
+async function dispatched(f, user, order, adapter = mockGateway()) {
+  const { attempt } = await startSubscriptionPayment(f.db, user, { orderId: order.id, key: randomUUID() }, adapter);
+  return attempt;
+}
+
+function verifiedProof(attempt, overrides = {}) {
+  return {
+    kind: 'paid', provider: attempt.provider, merchantScope: attempt.merchant_scope,
+    attemptId: attempt.id, orderId: attempt.order_id, sessionReference: attempt.gateway_ref,
+    receiptReference: 'ref-' + attempt.id, amount: maxPrice, unit: 'toman', paidAt: new Date('2026-01-01T10:00:00Z'),
+    ...overrides,
+  };
+}
+
+function verifyEvidence(f, user, attempt, proof) {
+  return verifySubscriptionPayment(f.db,
+    { userId: user.user_id, orderId: attempt.order_id, attemptId: attempt.id },
+    { ...mockGateway(), async verifyPayment() { return proof; } });
+}
+
+test('verification HTTP trusts only independent sandbox evidence and delivers exactly once under concurrent replay', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const outsider = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const sandbox = mockPaymentSandbox({ NODE_ENV: 'test', SUBSCRIPTION_PAYMENT_GATEWAY: 'mock' });
+  const call = await f.start(sandbox.gateway);
+  const created = await call(paymentsPath(order.id), user.token, undefined, randomUUID());
+  assert.equal(created.status, 201);
+  const path = verificationPath(order.id, created.body.id);
+
+  assert.equal((await call(path, undefined)).status, 401);
+  assert.equal((await call(path, outsider.token)).status, 404);
+  assert.equal((await call(path, user.token, { verified: true, amount: maxPrice.toString() })).status, 400);
+  assert.equal((await call(path + '?verified=true', user.token)).status, 400);
+  assert.equal((await call(path, user.token, undefined, undefined, 'GET')).status, 404);
+  const pending = await call(path, user.token);
+  assert.deepEqual(pending.body, { attemptId: created.body.id, status: 'unverified' });
+  assert.equal(await f.db.paymentReceipt.count({ where: { order_id: order.id } }), 0);
+
+  sandbox.settle(created.body.id, 'paid');
+  const results = await Promise.all(Array.from({ length: 4 }, () => call(path, user.token)));
+  for (const result of results) {
+    assert.equal(result.status, 200);
+    assert.equal(result.cacheControl, 'no-store');
+    assert.deepEqual(result.body, { attemptId: created.body.id, status: 'delivered' });
+  }
+  const [receipt] = await f.db.paymentReceipt.findMany({ where: { order_id: order.id } });
+  assert.ok(receipt);
+  assert.equal(receipt.amount, maxPrice);
+  assert.equal(receipt.delivery_state, 'delivered');
+  assert.equal(await f.db.paymentReceipt.count({ where: { order_id: order.id } }), 1);
+  const period = await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: order.id } });
+  const settled = await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } });
+  assert.equal(period.funding_receipt_id, receipt.id);
+  assert.equal(period.funding_attempt_id, created.body.id);
+  assert.equal(settled.selected_receipt_id, receipt.id);
+  assert.equal(settled.status, 'completed');
+});
+
+test('verification rejects invalid identity, references, outcomes and unsupported units without granting a period', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const attempt = await dispatched(f, user, order);
+  for (const bad of [
+    { provider: 'unrelated' }, { merchantScope: 'unrelated' }, { attemptId: randomUUID() },
+    { orderId: randomUUID() }, { sessionReference: 'wrong' }, { receiptReference: ' ' },
+    { kind: 'unrecognized' }, { amount: 0n }, { amount: Number(maxPrice) }, { unit: 'rial' },
+  ]) {
+    await assert.rejects(verifyEvidence(f, user, attempt, verifiedProof(attempt, bad)), { status: 409 });
+  }
+  assert.equal(await f.db.paymentReceipt.count({ where: { order_id: order.id } }), 0);
+  assert.equal((await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).status, 'in_progress');
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt, { amount: maxPrice - 1n })), 'support_review');
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: order.id } });
+  assert.equal(receipt.hold_reason, 'payment_mismatch');
+  assert.equal(receipt.amount, maxPrice - 1n);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
+});
+
+test('global receipt conflicts and same-owner financial inconsistencies preserve original evidence', async t => {
+  const f = await fixture(t);
+  const userA = await f.user();
+  const userB = await f.user();
+  const planId = await f.plan();
+  const orderA = await purchaseOrder(f, userA, planId);
+  const orderB = await purchaseOrder(f, userB, planId);
+  const [a, b] = await Promise.all([dispatched(f, userA, orderA), dispatched(f, userB, orderB)]);
+  const sharedReference = 'conflict-' + randomUUID();
+  const first = verifiedProof(a, { receiptReference: sharedReference });
+  const second = verifiedProof(b, { receiptReference: sharedReference });
+  const [statusA, statusB] = await Promise.all([verifyEvidence(f, userA, a, first), verifyEvidence(f, userB, b, second)]);
+  assert.deepEqual([statusA, statusB].sort(), ['delivered', 'support_review']);
+  const winner = statusA === 'delivered' ? { user: userA, attempt: a, proof: first } : { user: userB, attempt: b, proof: second };
+  const loser = statusA === 'delivered' ? { user: userB, attempt: b, proof: second } : { user: userA, attempt: a, proof: first };
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { receipt_ref: sharedReference } });
+  assert.equal(receipt.attempt_id, winner.attempt.id);
+  assert.equal(await verifyEvidence(f, loser.user, loser.attempt, loser.proof), 'support_review');
+  const observed = await f.db.paymentReceiptConflict.findMany({ where: { existing_receipt_id: receipt.id } });
+  assert.equal(observed.length, 1);
+  assert.equal(observed[0].observed_attempt_id, loser.attempt.id);
+  assert.equal(observed[0].observed_amount, maxPrice);
+  assert.equal(await verifyEvidence(f, winner.user, winner.attempt, { ...winner.proof, amount: 1n }), 'support_review');
+  assert.equal(await f.db.paymentReceiptConflict.count({ where: { existing_receipt_id: receipt.id } }), 2);
+  assert.deepEqual(await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: receipt.id } }), receipt);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: loser.attempt.order_id } }), 0);
+});
+
+test('expired start window preserves valid late payment and the Gregorian month-end schedule follows the existing timeline', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const planId = await f.plan();
+  const order = await purchaseOrder(f, user, planId);
+  const attempt = await dispatched(f, user, order);
+  const start = new Date(Date.now() - 3_600_000);
+  await f.db.subscriptionOrder.update({ where: { id: order.id }, data: {
+    created_at: start, payment_start_deadline: new Date(start.getTime() + 900_000),
+  } });
+  await f.db.paymentAttempt.update({ where: { id: attempt.id }, data: {
+    started_at: new Date(start.getTime() + 1000), dispatch_claimed_at: new Date(start.getTime() + 1000),
+  } });
+  await f.db.$executeRaw`
+    INSERT INTO "SubscriptionPeriod" (id, user_id, origin, starts_at, ends_at, duration_value, duration_unit, queue_position)
+    VALUES (${randomUUID()}::uuid, ${user.user_id}::uuid, 'manual',
+      '2099-01-01T00:00:00Z'::timestamptz, '2099-01-31T12:00:00.123456Z'::timestamptz, 1, 'month', 1)
+  `;
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'delivered');
+  const [interval] = await f.db.$queryRaw`
+    SELECT to_char(starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') AS start,
+      to_char(ends_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') AS end, queue_position
+    FROM "SubscriptionPeriod" WHERE order_id = ${order.id}::uuid
+  `;
+  assert.deepEqual(interval, { start: '2099-01-31 12:00:00.123456', end: '2099-04-30 12:00:00.123456', queue_position: 2n });
+});
+
+test('block-only holds can be reconsidered after unblock while plan review stays permanent', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planA = await f.plan();
+  const planB = await f.plan();
+  const orderA = await purchaseOrder(f, user, planA);
+  const orderB = await purchaseOrder(f, user, planB);
+  const a = await dispatched(f, user, orderA);
+  const b = await dispatched(f, user, orderB);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  assert.equal(await verifyEvidence(f, user, a, verifiedProof(a)), 'waiting_for_unblock');
+  assert.equal(await verifyEvidence(f, user, b, verifiedProof(b)), 'waiting_for_unblock');
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { user_id: user.user_id } }), 0);
+  for (const is_active of [false, true]) {
+    await f.db.subscriptionPlan.update({ where: { id: planB }, data: { is_active } });
+  }
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  assert.equal(await verifyEvidence(f, user, b, verifiedProof(b)), 'support_review');
+  assert.equal((await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: orderB.id } })).hold_reason, 'plan_deactivated');
+  assert.equal(await verifyEvidence(f, user, a, { kind: 'pending' }), 'delivered');
+  assert.equal((await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: orderA.id } })).delivery_state, 'delivered');
+});
+
+test('concurrent receipts compete for one future slot and excess receipts never add a period', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const planId = await f.plan();
+  const first = await purchaseOrder(f, user, planId);
+  const second = await purchaseOrder(f, user, planId);
+  const [a, b] = await Promise.all([dispatched(f, user, first), dispatched(f, user, second)]);
+  await f.db.subscriptionPeriod.create({ data: {
+    id: randomUUID(), origin: 'manual', user_id: user.user_id, starts_at: new Date('2099-01-01Z'),
+    ends_at: new Date('2099-02-01Z'), queue_position: 1n, duration_value: 1, duration_unit: 'month',
+  } });
+  const [ra, rb] = await Promise.all([verifyEvidence(f, user, a, verifiedProof(a)), verifyEvidence(f, user, b, verifiedProof(b))]);
+  assert.deepEqual([ra, rb].sort(), ['delivered', 'support_review']);
+  const held = ra === 'support_review' ? a : b;
+  const winner = ra === 'delivered' ? a : b;
+  assert.equal((await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: held.order_id } })).hold_reason, 'queue_full');
+  assert.equal(await verifyEvidence(f, user, winner, verifiedProof(winner, { receiptReference: randomUUID() })), 'support_review');
+  assert.equal(await f.db.paymentReceipt.count({ where: { order_id: winner.order_id } }), 2);
+  assert.equal(await f.db.paymentReceipt.count({ where: { order_id: winner.order_id, hold_reason: 'additional_receipt' } }), 1);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: winner.order_id } }), 1);
+  await f.db.subscriptionPeriod.update({ where: { order_id: winner.order_id }, data: { first_started_at: new Date() } });
+  assert.equal(await verifyEvidence(f, user, held, verifiedProof(held)), 'support_review');
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: held.order_id } }), 0);
+});
+
+test('receipt or period insertion failure rolls back the financial status and selected funding', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const attempt = await dispatched(f, user, order);
+  const proof = verifiedProof(attempt);
+  const target = { userId: user.user_id, orderId: order.id, attemptId: attempt.id };
+  const adapter = { ...mockGateway(), async verifyPayment() { return proof; } };
+  for (const failure of ['receipt', 'period']) {
+    const db = {
+      paymentAttempt: f.db.paymentAttempt,
+      $transaction(run, options) {
+        return f.db.$transaction(tx => run(new Proxy(tx, {
+          get(delegate, field, receiver) {
+            if (failure === 'period' && field === '$executeRaw') {
+              return (sql, ...args) => sql.join('').includes('INSERT INTO "SubscriptionPeriod"')
+                ? delegate.$executeRaw`SELECT 1 / 0` : delegate.$executeRaw(sql, ...args);
+            }
+            if (failure === 'receipt' && field === 'paymentReceipt') {
+              return new Proxy(delegate.paymentReceipt, {
+                get(receipts, method, inner) {
+                  if (method === 'createMany') return input => receipts.createMany({
+                    ...input, data: { ...input.data, attempt_id: randomUUID() },
+                  });
+                  return Reflect.get(receipts, method, inner);
+                },
+              });
+            }
+            return Reflect.get(delegate, field, receiver);
+          },
+        })), options);
+      },
+    };
+    await assert.rejects(verifySubscriptionPayment(db, target, adapter), {
+      code: failure === 'receipt' ? 'P2003' : 'P2010',
+    });
+    const saved = await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } });
+    assert.equal(saved.status, 'pending');
+    assert.equal(saved.selected_receipt_id, null);
+    assert.equal((await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: attempt.id } })).status, 'in_progress');
+    assert.equal(await f.db.paymentReceipt.count({ where: { order_id: order.id } }), 0);
+    assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
+  }
+  assert.equal(await verifySubscriptionPayment(f.db, target, adapter), 'delivered');
+});
+
+test('verification retains evidence when the account is blocked while the gateway query is in flight', async t => {
+  const f = await fixture(t);
+  const admin = await f.admin();
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const attempt = await dispatched(f, user, order);
+  const started = Promise.withResolvers();
+  const response = Promise.withResolvers();
+  const adapter = { ...mockGateway(), verifyPayment() {
+    started.resolve();
+    return response.promise;
+  } };
+  const call = await f.start(adapter);
+  const verification = call(verificationPath(order.id, attempt.id), user.token);
+  try {
+    await Promise.race([started.promise, verification.then(outcome => {
+      throw new Error('Verification did not query the gateway: ' + outcome.status);
+    })]);
+    assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+    response.resolve(verifiedProof(attempt));
+    assert.equal((await verification).status, 401);
+    const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { attempt_id: attempt.id } });
+    assert.equal(receipt.delivery_state, 'waiting_for_unblock');
+    assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
+    assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+    const fresh = await f.session(user.user_id);
+    assert.equal((await call(verificationPath(order.id, attempt.id), fresh.token)).body.status, 'delivered');
+  } finally {
+    response.resolve(verifiedProof(attempt));
+    await verification;
+  }
+});
+
+test('verified expiration retains later payment for review without reopening the order', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const attempt = await dispatched(f, user, order);
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt, { kind: 'expired' })), 'expired');
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'expired');
+  assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'support_review');
+  assert.equal((await f.db.paymentReceipt.findFirstOrThrow({ where: { attempt_id: attempt.id } })).hold_reason, 'order_expired');
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
+  await assert.rejects(startSubscriptionPayment(f.db, user, { orderId: order.id, key: randomUUID() }, mockGateway()), { status: 409 });
 });

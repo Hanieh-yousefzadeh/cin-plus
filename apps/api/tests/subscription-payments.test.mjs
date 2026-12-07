@@ -17,7 +17,7 @@ test('mock gateway requires explicit sandbox selection and a recognized sandbox 
 
   for (const NODE_ENV of ['test', 'development']) {
     const sandbox = paymentGatewayFromEnvironment({ NODE_ENV, SUBSCRIPTION_PAYMENT_GATEWAY: 'mock' });
-    const input = { attemptId: randomUUID(), amountToman: 9223372036854775807n, signal: new AbortController().signal };
+    const input = { attemptId: randomUUID(), orderId: randomUUID(), amountToman: 9223372036854775807n, signal: new AbortController().signal };
     const result = await sandbox.createSession(input);
     assert.deepEqual(result, { kind: 'created', reference: input.attemptId });
     assert.deepEqual(await sandbox.createSession(input), result);
@@ -47,4 +47,14 @@ test('OpenAPI documents authenticated idempotent payment initiation with no call
   const schema = route.responses['201'].content['application/json'].schema;
   assert.equal(schema.properties.checkoutUrl.nullable, true);
   assert.equal(schema.properties.gateway_ref, undefined);
+});
+
+test('verification HTTP documents a bodyless lookup rather than receipt submission', () => {
+  const route = openApiDocument.paths['/me/subscription-orders/{orderId}/payment-attempts/{attemptId}/verify'].post;
+  assert.deepEqual(route.security, [{ userBearer: [] }]);
+  assert.deepEqual(route.parameters.map(value => value.name), ['orderId', 'attemptId']);
+  assert.equal(route.requestBody, undefined);
+  const schema = route.responses['200'].content['application/json'].schema;
+  assert.deepEqual(schema.required, ['attemptId', 'status']);
+  assert.ok(schema.properties.status.enum.includes('unverified'));
 });

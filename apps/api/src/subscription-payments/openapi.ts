@@ -30,4 +30,22 @@ export const subscriptionPaymentPaths = {
       '503': jsonResponse('درگاه قابل استفاده نیست.', error),
     },
   } },
+  '/me/subscription-orders/{orderId}/payment-attempts/{attemptId}/verify': { post: {
+    summary: 'استعلام نتیجهٔ تلاش پرداخت اشتراک',
+    description: 'درخواست بدنه ندارد. نتیجه از درگاه استعلام می‌شود. در صورت رفع مسدودی، بازپخش می‌تواند رسیدِ در انتظار رفع مسدودی را با بررسی دوبارهٔ شرایط تحویل دهد.',
+    security: [{ userBearer: [] }],
+    parameters: [pathId('orderId'), pathId('attemptId')],
+    responses: {
+      ...errors,
+      '200': jsonResponse('نتیجهٔ ثبت و تحویل پرداخت.', {
+        type: 'object', additionalProperties: false, required: ['attemptId', 'status'],
+        properties: { attemptId: uuid, status: { type: 'string', enum: [
+          'unverified', 'failed', 'cancelled', 'expired', 'waiting_for_unblock', 'support_review', 'delivered',
+        ] } },
+      }),
+      '404': jsonResponse('تلاش پرداخت به این سفارش تعلق ندارد یا قابل مشاهده نیست.', error),
+      '409': jsonResponse('شواهد درگاه با تلاش پرداخت تطبیق ندارد.', error),
+      '503': jsonResponse('استعلام درگاه موقتاً در دسترس نیست.', error),
+    },
+  } },
 };
