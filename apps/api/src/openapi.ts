@@ -1,3 +1,4 @@
+import { supportPaths } from './support/openapi.js';
 import { commentPaths } from './interactions/comment-openapi.js';
 import { interactionPaths } from './interactions/openapi.js';
 import { adminUsersPaths } from './admin-users/openapi.js';
@@ -42,6 +43,7 @@ export const openApiDocument = {
     ...interactionPaths,
     ...commentPaths,
     ...contentRequestPaths,
+    ...supportPaths,
     ...mediaPaths,
     ...registrationPaths,
     ...userAuthPaths,

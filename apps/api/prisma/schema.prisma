@@ -10,6 +10,7 @@ datasource db {
 }
 
 model UserAccount {
+  supportConversations    SupportConversation[]
   contentRequests         ContentRequest[]
   commentLikes            CommentLike[]
   comments                Comment[]
@@ -46,6 +47,7 @@ model UserProfile {
 }
 
 model AdminAccount {
+  supportMessages         SupportMessage[]
   contentRequestDecisions ContentRequestGroup[]
   commentModerations      CommentModeration[]
   media_notifications     AdminNotification[]
@@ -590,4 +592,86 @@ model ContentRequest {
   @@unique([group_id, account_id])
   @@index([group_id, id])
   @@index([account_id])
+}
+
+enum SupportTicketStatus {
+  OPEN
+  CLOSED
+}
+
+model SupportConversation {
+  id            String              @id @db.Uuid
+  owner_user_id String              @db.Uuid
+  status        SupportTicketStatus @default(OPEN)
+  created_at    DateTime            @default(now()) @db.Timestamptz(6)
+  closed_at     DateTime?           @db.Timestamptz(6)
+  owner         UserAccount         @relation(fields: [owner_user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  messages      SupportMessage[]    @relation("ConversationHistory")
+  ownerMessages SupportMessage[]    @relation("OwnerMessages")
+
+  @@unique([id, owner_user_id])
+  @@index([owner_user_id, created_at, id])
+  @@index([created_at, id])
+}
+
+model SupportMessage {
+  idempotency_key  String?                 @db.Uuid
+  payload_digest   String?
+  external_channel SupportDeliveryChannel?
+  delivery_status  SupportDeliveryStatus?
+  attachments      SupportAttachment[]
+  id               String                  @id @db.Uuid
+  conversation_id  String                  @db.Uuid
+  sender_user_id   String?                 @db.Uuid
+  sender_admin_id  String?                 @db.Uuid
+  body             String
+  created_at       DateTime                @default(now()) @db.Timestamptz(6)
+  conversation     SupportConversation     @relation("ConversationHistory", fields: [conversation_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ownerSender      SupportConversation?    @relation("OwnerMessages", fields: [conversation_id, sender_user_id], references: [id, owner_user_id], onDelete: Restrict, onUpdate: NoAction, map: "SupportMessage_owner_sender_fkey")
+  adminSender      AdminAccount?           @relation(fields: [sender_admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([conversation_id, sender_user_id, idempotency_key], map: "SupportMessage_user_idempotency_key")
+  @@unique([conversation_id, sender_admin_id, idempotency_key], map: "SupportMessage_admin_idempotency_key")
+  @@index([conversation_id, created_at, id])
+  @@index([sender_admin_id])
+}
+
+enum SupportFileFormat {
+  PDF
+  JPG
+  JPEG
+  PNG
+  WEBP
+  TXT
+}
+
+model SupportAttachment {
+  id         String            @id @db.Uuid
+  message_id String            @db.Uuid
+  object_key String            @unique
+  format     SupportFileFormat
+  mime_type  String
+  size_bytes Int
+  message    SupportMessage    @relation(fields: [message_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([message_id, id])
+}
+
+model SupportAttachmentSettings {
+  id             Int                 @id @default(1)
+  formats        SupportFileFormat[] @default([PDF, JPG, JPEG, PNG, WEBP, TXT])
+  max_file_bytes Int                 @default(10000000)
+}
+
+enum SupportDeliveryChannel {
+  email
+  sms
+}
+
+enum SupportDeliveryStatus {
+  PENDING
+  UNAVAILABLE
+  INELIGIBLE
+  SENT
+  FAILED
 }

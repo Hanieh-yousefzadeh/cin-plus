@@ -1,3 +1,5 @@
+import type { SupportReplySenders } from './support/delivery.js';
+import { createSupportRouters } from './support/routes.js';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
@@ -22,8 +24,10 @@ import { userProfileRouter } from './user-profile/routes.js';
 
 export function createApp(
   registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery, catalogMedia?: CatalogMediaReadiness, mediaStorage?: MediaStorage,
+  supportSenders?: SupportReplySenders,
 ) {
   const app = express();
+  const { userSupportRouter, adminSupportRouter } = createSupportRouters(mediaStorage, supportSenders);
 
   app.disable('x-powered-by');
 
@@ -60,6 +64,8 @@ export function createApp(
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));
   app.use('/me/profile', userProfileRouter);
+  app.use('/me/support', userSupportRouter);
+  app.use('/admin/support', adminSupportRouter);
   app.use('/me/favorites', favoriteRouter);
   app.use('/me/content-requests', userContentRequestRouter);
   app.use(handleHttpError);
