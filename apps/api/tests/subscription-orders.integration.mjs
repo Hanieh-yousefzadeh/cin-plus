@@ -23,9 +23,13 @@ async function fixture(t) {
       const orderIds = { in: orders.map(({ id }) => id) };
       await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
       await db.idempotencyRecord.deleteMany({ where: { scope_key: userIds } });
-      await db.subscriptionOrder.updateMany({ where: { id: orderIds }, data: { selected_attempt_id: null } });
-      await db.paymentAttempt.deleteMany({ where: { order_id: orderIds } });
-      await db.subscriptionOrder.deleteMany({ where: { id: orderIds } });
+      await db.$transaction(async tx => {
+        // Only fixture orders are removed. Their delivered funding cannot be detached.
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        await tx.paymentReceipt.deleteMany({ where: { order_id: orderIds } });
+        await tx.paymentAttempt.deleteMany({ where: { order_id: orderIds } });
+        await tx.subscriptionOrder.deleteMany({ where: { id: orderIds } });
+      });
       await db.subscriptionPlan.deleteMany({ where: { id: { in: plans } } });
       await db.authSession.deleteMany({ where: { OR: [{ user_id: userIds }, { admin_id: { in: admins } }] } });
       await db.adminAccount.deleteMany({ where: { id: { in: admins } } });
@@ -191,10 +195,16 @@ test('subscription order HTTP rejects ineligible sessions and checks purchased c
     id: randomUUID(), order_id: purchase.body.id, provider: 'fixture', merchant_scope: 'fixture',
     status: 'confirmed', started_at: new Date(), verified_at: new Date(), verified_amount: maxPrice, verified_unit: 'toman',
   } });
-  await f.db.subscriptionOrder.update({ where: { id: purchase.body.id }, data: { selected_attempt_id: attempt.id, status: 'completed' } });
+  const receipt = await f.db.paymentReceipt.create({ data: {
+    id: randomUUID(), order_id: purchase.body.id, attempt_id: attempt.id, provider: 'fixture', merchant_scope: 'fixture',
+    receipt_ref: randomUUID(), amount: maxPrice, unit: 'toman', verified_at: new Date(), delivery_state: 'delivered',
+  } });
+  await f.db.subscriptionOrder.update({ where: { id: purchase.body.id }, data: {
+    selected_attempt_id: attempt.id, selected_receipt_id: receipt.id, status: 'completed',
+  } });
   await f.db.subscriptionPeriod.create({ data: {
     id: randomUUID(), user_id: user.user_id, origin: 'purchased', queue_position: 2n, duration_value: 3,
-    duration_unit: 'month', order_id: purchase.body.id, funding_attempt_id: attempt.id, starts_at: after,
+    duration_unit: 'month', order_id: purchase.body.id, funding_attempt_id: attempt.id, funding_receipt_id: receipt.id, starts_at: after,
     ends_at: new Date(after.getTime() + 90 * 86_400_000),
   } });
   const full = await request(user.token);

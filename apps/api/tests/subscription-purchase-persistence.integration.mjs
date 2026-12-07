@@ -77,8 +77,18 @@ function attempt(tx, purchase, status = 'confirmed') {
   } });
 }
 
-function selectAttempt(tx, purchase, funding) {
-  return tx.subscriptionOrder.update({ where: { id: purchase.id }, data: { selected_attempt_id: funding.id } });
+function receipt(tx, funding, fields = {}) {
+  return tx.paymentReceipt.create({ data: {
+    id: randomUUID(), order_id: funding.order_id, attempt_id: funding.id, provider: funding.provider,
+    merchant_scope: funding.merchant_scope, receipt_ref: randomUUID(), amount: maxPrice,
+    unit: 'toman', verified_at: start, delivery_state: 'support_review', hold_reason: 'other_review', ...fields,
+  } });
+}
+
+function selectFunding(tx, purchase, funding, proof, status = 'pending') {
+  return tx.subscriptionOrder.update({ where: { id: purchase.id }, data: {
+    selected_attempt_id: funding.id, selected_receipt_id: proof.id, status,
+  } });
 }
 
 function period(tx, user, position, data = {}) {
@@ -88,12 +98,12 @@ function period(tx, user, position, data = {}) {
   } });
 }
 
-function insertPeriod(tx, user, position, { origin, purchase = null, funding = null, from = null, to = null, duration = 1 }) {
+function insertPeriod(tx, user, position, { origin, purchase = null, funding = null, proof = null, from = null, to = null, duration = 1 }) {
   return tx.$executeRaw`
-    INSERT INTO "SubscriptionPeriod" (id, user_id, origin, order_id, funding_attempt_id,
+    INSERT INTO "SubscriptionPeriod" (id, user_id, origin, order_id, funding_attempt_id, funding_receipt_id,
       starts_at, ends_at, duration_value, duration_unit, queue_position)
     VALUES (${randomUUID()}::uuid, ${user.id}::uuid, ${origin}::"SubscriptionPeriodOrigin",
-      ${purchase}::uuid, ${funding}::uuid, ${from}::timestamptz, ${to}::timestamptz, ${duration}, 'month', ${BigInt(position)})
+      ${purchase}::uuid, ${funding}::uuid, ${proof}::uuid, ${from}::timestamptz, ${to}::timestamptz, ${duration}, 'month', ${BigInt(position)})
   `;
 }
 
@@ -197,26 +207,30 @@ test('attempts and purchased periods enforce order, owner and selected funding r
     await expectConstraint(tx, () => insertAttempt(randomUUID(), null), '23503', 'PaymentAttempt_order_id_fkey');
     await expectConstraint(tx, () => insertAttempt(randomUUID(), funding.gateway_ref), '23505',
       'PaymentAttempt_provider_merchant_scope_gateway_ref_key');
+    const proof = await receipt(tx, funding);
+    const historicalProof = await receipt(tx, historical);
+    const otherProof = await receipt(tx, otherFunding);
     await expectConstraint(tx, () => tx.$executeRaw`
-      UPDATE "SubscriptionOrder" SET selected_attempt_id = ${otherFunding.id}::uuid WHERE id = ${purchase.id}::uuid
+      UPDATE "SubscriptionOrder" SET selected_attempt_id = ${otherFunding.id}::uuid, selected_receipt_id = ${otherProof.id}::uuid
+      WHERE id = ${purchase.id}::uuid
     `, '23503', 'SubscriptionOrder_selected_attempt_fkey');
-    await selectAttempt(tx, purchase, funding);
-    await selectAttempt(tx, another, otherFunding);
+    await selectFunding(tx, purchase, funding, proof);
+    await selectFunding(tx, another, otherFunding, otherProof);
 
-    const refs = { origin: 'purchased', purchase: purchase.id, funding: funding.id };
+    const refs = { origin: 'purchased', purchase: purchase.id, funding: funding.id, proof: proof.id };
     for (const invalid of [
       { ...refs, origin: 'manual' }, { ...refs, purchase: null }, { ...refs, funding: null },
-      { ...refs, purchase: null, funding: null },
+      { ...refs, proof: null }, { ...refs, purchase: null, funding: null, proof: null },
     ]) {
       await expectConstraint(tx, () => insertPeriod(tx, user, 1, invalid), '23514', 'SubscriptionPeriod_origin_references_check');
     }
     await expectConstraint(tx, () => insertPeriod(tx, other, 1, refs), '23503', 'SubscriptionPeriod_order_owner_funding_fkey');
-    await expectConstraint(tx, () => insertPeriod(tx, user, 1, { ...refs, funding: historical.id }),
+    await expectConstraint(tx, () => insertPeriod(tx, user, 1, { ...refs, funding: historical.id, proof: historicalProof.id }),
       '23503', 'SubscriptionPeriod_order_owner_funding_fkey');
 
-    const granted = await period(tx, user, 1, { origin: 'purchased', order_id: purchase.id, funding_attempt_id: funding.id });
+    const granted = await period(tx, user, 1, { origin: 'purchased', order_id: purchase.id, funding_attempt_id: funding.id, funding_receipt_id: proof.id });
     assert.equal(granted.funding_attempt_id, funding.id);
-    await expectConstraint(tx, () => insertPeriod(tx, user, 2, { ...refs, funding: historical.id }),
+    await expectConstraint(tx, () => insertPeriod(tx, user, 2, { ...refs, funding: historical.id, proof: historicalProof.id }),
       '23505', 'SubscriptionPeriod_order_id_key');
     await expectConstraint(tx, () => insertPeriod(tx, user, 2, { ...refs, purchase: another.id }),
       '23505', 'SubscriptionPeriod_funding_attempt_id_key');
@@ -279,4 +293,167 @@ test('an overlapping period aborts the transaction and rolls back the order and 
   assert.equal(await db.idempotencyRecord.count({ where: { scope_key: owner } }), 0);
   assert.equal(await db.subscriptionPeriod.count({ where: { user_id: owner } }), 0);
   assert.equal(await db.subscriptionPlan.count({ where: { id: planId } }), 0);
+});
+
+test('receipts preserve exact verified facts and enforce provider scope, attempt ownership and hold shape', async t => {
+  await isolatedFixture(t, async tx => {
+    const user = await account(tx);
+    const subscriptionPlan = await plan(tx);
+    const purchase = await order(tx, user, subscriptionPlan);
+    const otherOrder = await order(tx, user, subscriptionPlan);
+    const funding = await attempt(tx, purchase);
+    const paidAt = new Date(start.getTime() - 1000);
+    const proof = await receipt(tx, funding, { gateway_paid_at: paidAt });
+    assert.equal(proof.amount, maxPrice);
+    assert.deepEqual(proof.gateway_paid_at, paidAt);
+    assert.deepEqual(proof.verified_at, start);
+    assert.notEqual(proof.receipt_ref, funding.gateway_ref);
+    const insert = ({ id = purchase.id, ref = proof.receipt_ref, scope = proof.merchant_scope,
+      provider = proof.provider, amount = 1n, unit = 'toman', state = 'support_review', reason = 'queue_full' } = {}) =>
+      tx.$executeRaw`
+        INSERT INTO "PaymentReceipt" (id, order_id, attempt_id, provider, merchant_scope, receipt_ref,
+          amount, unit, verified_at, delivery_state, hold_reason)
+        VALUES (${randomUUID()}::uuid, ${id}::uuid, ${funding.id}::uuid, ${provider}, ${scope}, ${ref},
+          ${amount}, ${unit}, ${start}::timestamptz, ${state}::"PaymentReceiptDeliveryState", ${reason}::"PaymentReceiptHoldReason")
+      `;
+    await expectConstraint(tx, () => insert(), '23505', 'PaymentReceipt_provider_merchant_scope_receipt_ref_key');
+    assert.equal(await insert({ scope: 'different merchant' }), 1);
+    assert.equal(await insert({ provider: 'different provider' }), 1);
+    assert.equal(await insert({ ref: randomUUID() }), 1);
+    await expectConstraint(tx, () => insert({ id: otherOrder.id, ref: randomUUID() }),
+      '23503', 'PaymentReceipt_order_id_attempt_id_fkey');
+    for (const data of [{ amount: 0n }, { amount: -1n }, { unit: 'rial' }, { scope: '   ' }]) {
+      await expectConstraint(tx, () => insert({ ref: randomUUID(), ...data }), '23514', 'PaymentReceipt_financial_facts_check');
+    }
+    for (const [state, reason] of [
+      ['waiting_for_unblock', null], ['waiting_for_unblock', 'queue_full'],
+      ['support_review', null], ['support_review', 'account_blocked'], ['delivered', 'queue_full'],
+    ]) {
+      await expectConstraint(tx, () => insert({ ref: randomUUID(), state, reason }), '23514', 'PaymentReceipt_delivery_hold_check');
+    }
+    await expectConstraint(tx, () => tx.$executeRaw`
+      UPDATE "PaymentReceipt" SET amount = 1, verified_at = now() WHERE id = ${proof.id}::uuid
+    `, '23514', 'Verified payment receipt facts cannot change');
+    await expectConstraint(tx, () => tx.$executeRaw`DELETE FROM "PaymentAttempt" WHERE id = ${funding.id}::uuid`,
+      '23503', 'PaymentReceipt_order_id_attempt_id_fkey');
+  });
+});
+
+test('verified reference conflicts are deduplicated without changing or replacing the original receipt', async t => {
+  await isolatedFixture(t, async tx => {
+    const user = await account(tx);
+    const subscriptionPlan = await plan(tx);
+    const purchase = await order(tx, user, subscriptionPlan);
+    const otherOrder = await order(tx, user, subscriptionPlan);
+    const funding = await attempt(tx, purchase);
+    const observed = await attempt(tx, otherOrder);
+    const original = await receipt(tx, funding);
+    const digest = createHash('sha256').update('verified observation fixture').digest();
+    await expectConstraint(tx, () => tx.$executeRaw`
+      INSERT INTO "PaymentReceipt" (id, order_id, attempt_id, provider, merchant_scope, receipt_ref,
+        amount, unit, verified_at, delivery_state)
+      VALUES (${randomUUID()}::uuid, ${otherOrder.id}::uuid, ${observed.id}::uuid, ${original.provider},
+        ${original.merchant_scope}, ${original.receipt_ref}, 1, 'toman', ${start}::timestamptz, 'delivered')
+    `, '23505', 'PaymentReceipt_provider_merchant_scope_receipt_ref_key');
+    const record = (orderId = otherOrder.id, existing = original.id, evidence = digest) => tx.$executeRaw`
+      INSERT INTO "PaymentReceiptConflict" (id, existing_receipt_id, observed_order_id, observed_attempt_id,
+        observed_amount, observed_unit, observed_paid_at, first_verified_at, evidence_digest)
+      VALUES (${randomUUID()}::uuid, ${existing}::uuid, ${orderId}::uuid, ${observed.id}::uuid,
+        1, 'toman', ${start}::timestamptz, ${deadline}::timestamptz, ${evidence})
+    `;
+    assert.equal(await record(), 1);
+    await expectConstraint(tx, () => record(), '23505', 'PaymentReceiptConflict_evidence_key');
+    await expectConstraint(tx, () => record(purchase.id, original.id, Buffer.alloc(32)), '23503', 'PaymentReceiptConflict_observed_attempt_fkey');
+    await expectConstraint(tx, () => record(otherOrder.id, randomUUID()), '23503', 'PaymentReceiptConflict_existing_receipt_id_fkey');
+    await expectConstraint(tx, () => record(otherOrder.id, original.id, Buffer.alloc(0)), '23514', 'PaymentReceiptConflict_evidence_check');
+    const [conflict] = await tx.paymentReceiptConflict.findMany({
+      where: { observed_order_id: otherOrder.id, resolved_at: null }, include: { existingReceipt: true },
+    });
+    assert.equal(conflict.observed_amount, 1n);
+    assert.deepEqual(conflict.first_verified_at, deadline);
+    assert.deepEqual(conflict.existingReceipt, original);
+    await expectConstraint(tx, () => tx.$executeRaw`DELETE FROM "PaymentReceipt" WHERE id = ${original.id}::uuid`,
+      '23503', 'PaymentReceiptConflict_existing_receipt_id_fkey');
+    await expectConstraint(tx, () => tx.$executeRaw`DELETE FROM "PaymentAttempt" WHERE id = ${observed.id}::uuid`,
+      '23503', 'PaymentReceiptConflict_observed_attempt_fkey');
+  });
+});
+
+test('selected receipts must match the selected attempt and cannot be switched or cleared after delivery', async t => {
+  await isolatedFixture(t, async tx => {
+    const user = await account(tx);
+    const activePlan = await plan(tx);
+    const purchase = await order(tx, user, activePlan);
+    const otherOrder = await order(tx, user, activePlan);
+    const funding = await attempt(tx, purchase);
+    const secondAttempt = await attempt(tx, purchase);
+    const otherAttempt = await attempt(tx, otherOrder);
+    const proof = await receipt(tx, funding, { delivery_state: 'delivered', hold_reason: null });
+    const second = await receipt(tx, secondAttempt);
+    const extra = await receipt(tx, funding);
+    const other = await receipt(tx, otherAttempt);
+    const select = (attemptId, receiptId) => tx.$executeRaw`
+      UPDATE "SubscriptionOrder" SET selected_attempt_id = ${attemptId}::uuid, selected_receipt_id = ${receiptId}::uuid
+      WHERE id = ${purchase.id}::uuid
+    `;
+    await expectConstraint(tx, () => select(funding.id, null), '23514', 'SubscriptionOrder_selected_funding_pair_check');
+    await expectConstraint(tx, () => select(null, proof.id), '23514', 'SubscriptionOrder_selected_funding_pair_check');
+    for (const invalid of [second.id, other.id, randomUUID()]) {
+      await expectConstraint(tx, () => select(funding.id, invalid), '23503', 'SubscriptionOrder_selected_receipt_fkey');
+    }
+    await selectFunding(tx, purchase, funding, proof, 'completed');
+    await expectConstraint(tx, () => select(funding.id, extra.id), '23514', 'Delivered subscription order funding cannot change');
+    await expectConstraint(tx, () => select(secondAttempt.id, second.id), '23514', 'Delivered subscription order funding cannot change');
+    await expectConstraint(tx, () => select(null, null), '23514', 'Delivered subscription order funding cannot change');
+    const refs = { origin: 'purchased', purchase: purchase.id, funding: funding.id, proof: proof.id };
+    await expectConstraint(tx, () => insertPeriod(tx, user, 1, { ...refs, proof: extra.id }),
+      '23503', 'SubscriptionPeriod_order_owner_funding_fkey');
+    assert.equal(await insertPeriod(tx, user, 1, refs), 1);
+    assert.equal(await insertPeriod(tx, user, 2, { origin: 'manual' }), 1);
+    await expectConstraint(tx, () => tx.$executeRaw`DELETE FROM "PaymentReceipt" WHERE id = ${proof.id}::uuid`,
+      '23503', 'SubscriptionOrder_selected_receipt_fkey');
+    await expectConstraint(tx, () => tx.$executeRaw`DELETE FROM "SubscriptionOrder" WHERE id = ${purchase.id}::uuid`,
+      '23503', 'PaymentAttempt_order_id_fkey');
+  });
+});
+
+test('plan deactivation preserves a review marker and upgrades blocked receipts without changing other holds', async t => {
+  await isolatedFixture(t, async tx => {
+    const user = await account(tx);
+    const activePlan = await plan(tx);
+    const purchase = await order(tx, user, activePlan);
+    const otherOrder = await order(tx, user, await plan(tx));
+    const waitingAttempt = await attempt(tx, purchase);
+    const running = await attempt(tx, purchase, 'in_progress');
+    const unknown = await attempt(tx, purchase, 'unknown');
+    const late = await attempt(tx, purchase, 'expired');
+    const settled = await attempt(tx, purchase);
+    const unrelated = await attempt(tx, otherOrder);
+    const waiting = await receipt(tx, waitingAttempt, { delivery_state: 'waiting_for_unblock', hold_reason: 'account_blocked' });
+    const existingHold = await receipt(tx, waitingAttempt, { hold_reason: 'queue_full' });
+    const delivered = await receipt(tx, settled, { delivery_state: 'delivered', hold_reason: null });
+    const otherWaiting = await receipt(tx, unrelated, { delivery_state: 'waiting_for_unblock', hold_reason: 'account_blocked' });
+
+    await tx.subscriptionPlan.update({ where: { id: activePlan.id }, data: { is_active: false } });
+    const expected = [waitingAttempt.id, running.id, unknown.id, late.id].sort();
+    const marked = () => tx.paymentAttempt.findMany({ where: { plan_review_required_at: { not: null } },
+      orderBy: { id: 'asc' }, select: { id: true, plan_review_required_at: true } });
+    const first = await marked();
+    assert.deepEqual(first.map(row => row.id), expected);
+    const state = id => tx.paymentReceipt.findUniqueOrThrow({ where: { id }, select: { delivery_state: true, hold_reason: true } });
+    assert.deepEqual(await state(waiting.id), { delivery_state: 'support_review', hold_reason: 'plan_deactivated' });
+    assert.deepEqual(await state(existingHold.id), { delivery_state: 'support_review', hold_reason: 'queue_full' });
+    assert.deepEqual(await state(delivered.id), { delivery_state: 'delivered', hold_reason: null });
+    assert.deepEqual(await state(otherWaiting.id), { delivery_state: 'waiting_for_unblock', hold_reason: 'account_blocked' });
+
+    for (const is_active of [true, false, true]) {
+      await tx.subscriptionPlan.update({ where: { id: activePlan.id }, data: { is_active } });
+    }
+    assert.deepEqual(await marked(), first);
+    assert.deepEqual(await state(waiting.id), { delivery_state: 'support_review', hold_reason: 'plan_deactivated' });
+    await expectConstraint(tx, () => tx.$executeRaw`
+      UPDATE "PaymentAttempt" SET plan_review_required_at = NULL WHERE id = ${running.id}::uuid
+    `, '23514', 'Payment attempt plan review marker cannot change');
+    assert.equal((await tx.subscriptionOrder.findUniqueOrThrow({ where: { id: purchase.id } })).nonpayable_reason, null);
+  });
 });

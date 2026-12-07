@@ -29,9 +29,13 @@ async function fixture(t) {
   t.after(async () => {
     try {
       await db.subscriptionPeriod.deleteMany({ where: { user_id: { in: users } } });
-      await db.subscriptionOrder.updateMany({ where: { id: { in: orders } }, data: { selected_attempt_id: null } });
-      await db.paymentAttempt.deleteMany({ where: { order_id: { in: orders } } });
-      await db.subscriptionOrder.deleteMany({ where: { id: { in: orders } } });
+      await db.$transaction(async tx => {
+        // Only fixture orders are removed. Their delivered funding cannot be detached.
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        await tx.paymentReceipt.deleteMany({ where: { order_id: { in: orders } } });
+        await tx.paymentAttempt.deleteMany({ where: { order_id: { in: orders } } });
+        await tx.subscriptionOrder.deleteMany({ where: { id: { in: orders } } });
+      });
       await db.subscriptionPlan.deleteMany({ where: { id: { in: plans } } });
       await db.authSession.deleteMany({ where: { OR: [{ user_id: { in: users } }, { admin_id: { in: admins } }] } });
       await db.adminAccount.deleteMany({ where: { id: { in: admins } } });
@@ -99,10 +103,10 @@ async function period(tx, userId, position, start, end, data = {}) {
   const to = end === null ? null : timestampFromUs(end);
   await tx.$executeRaw`
     INSERT INTO "SubscriptionPeriod" (id, user_id, queue_position, origin, starts_at, ends_at, duration_value, duration_unit,
-      order_id, funding_attempt_id)
+      order_id, funding_attempt_id, funding_receipt_id)
     VALUES (${id}::uuid, ${userId}::uuid, ${BigInt(position)}, ${data.origin ?? 'manual'}::"SubscriptionPeriodOrigin",
       ${from}::timestamptz, ${to}::timestamptz, ${data.durationValue ?? 1}::integer, 'month',
-      ${data.orderId ?? null}::uuid, ${data.attemptId ?? null}::uuid)
+      ${data.orderId ?? null}::uuid, ${data.attemptId ?? null}::uuid, ${data.receiptId ?? null}::uuid)
   `;
   return id;
 }
@@ -124,8 +128,15 @@ async function funding(db, orderId) {
     id: attemptId, order_id: orderId, status: 'confirmed', provider: 'fixture', merchant_scope: 'fixture',
     started_at: new Date(), verified_at: new Date(), verified_amount: 1n, verified_unit: 'toman',
   } });
-  await db.subscriptionOrder.update({ where: { id: orderId }, data: { selected_attempt_id: attemptId, status: 'completed' } });
-  return { origin: 'purchased', orderId, attemptId };
+  const receiptId = randomUUID();
+  await db.paymentReceipt.create({ data: {
+    id: receiptId, order_id: orderId, attempt_id: attemptId, provider: 'fixture', merchant_scope: 'fixture',
+    receipt_ref: randomUUID(), amount: 1n, unit: 'toman', verified_at: new Date(), delivery_state: 'delivered',
+  } });
+  await db.subscriptionOrder.update({ where: { id: orderId }, data: {
+    selected_attempt_id: attemptId, selected_receipt_id: receiptId, status: 'completed',
+  } });
+  return { origin: 'purchased', orderId, attemptId, receiptId };
 }
 
 test('manual periods precede a new purchase and later grants follow a queued purchase', async t => {
