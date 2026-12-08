@@ -54,21 +54,41 @@ export async function planPurchasedPeriod(tx: Transaction, userId: string, asOf:
 
 // Internal scheduling for an already authorized manual grant.
 export function appendManualPeriod(db: Database, userId: string, duration: CalendarDuration) {
-  return withUserLock(db, userId, async (tx, account) => {
-    if (!account || account.status === 'deleted') return { status: 'ineligible' } as const;
-    const tail = await timelineTail(tx, userId, account.now_us);
-    if (account.eligible && tail.unscheduled) return { status: 'timeline_unset' } as const;
-    const startsAt = account.eligible ? timestampFromUs(tail.ends_us) : null;
-    const endsAt = account.eligible ? timestampFromUs(calendarEndUs(tail.ends_us, duration)) : null;
-    const id = randomUUID();
-    await tx.$executeRaw`
-      INSERT INTO "SubscriptionPeriod" (id, user_id, origin, starts_at, ends_at, admin_approved_at,
-        duration_value, duration_unit, queue_position)
-      VALUES (${id}::uuid, ${userId}::uuid, 'manual', ${startsAt}::timestamptz, ${endsAt}::timestamptz,
-        ${timestampFromUs(account.now_us)}::timestamptz, ${duration.value}::integer, ${duration.unit}::"SubscriptionDurationUnit", ${tail.position})
-    `;
-    return { status: 'appended', id, position: tail.position, startsAt, endsAt } as const;
-  });
+  return withUserLock(db, userId, (tx, account) => appendManualPeriodLocked(tx, account, duration));
+}
+
+// The caller holds the account row lock until the period and any audit row commit.
+export async function appendManualPeriodLocked(
+  tx: Transaction, account: { id: string; status: string; eligible: boolean; now_us: bigint } | undefined,
+  duration: CalendarDuration,
+) {
+  if (!account || account.status === 'deleted') return { status: 'ineligible' } as const;
+  const tail = await timelineTail(tx, account.id, account.now_us);
+  if (account.eligible && tail.unscheduled) return { status: 'timeline_unset' } as const;
+  const startsAt = account.eligible ? timestampFromUs(tail.ends_us) : null;
+  let endsAt: string | null = null;
+  try {
+    let projectedStart = tail.ends_us;
+    if (tail.unscheduled) {
+      for (const prior of await unscheduledPeriods(tx, account.id)) {
+        projectedStart = pendingPeriodEnd(projectedStart, prior);
+      }
+    }
+    const projectedEnd = timestampFromUs(calendarEndUs(projectedStart, duration));
+    if (!/^\d{4}-/.test(projectedEnd)) return { status: 'duration_out_of_range' } as const;
+    if (account.eligible) endsAt = projectedEnd;
+  } catch (error) {
+    if (error instanceof RangeError) return { status: 'duration_out_of_range' } as const;
+    throw error;
+  }
+  const id = randomUUID();
+  await tx.$executeRaw`
+    INSERT INTO "SubscriptionPeriod" (id, user_id, origin, starts_at, ends_at, admin_approved_at,
+      duration_value, duration_unit, queue_position)
+    VALUES (${id}::uuid, ${account.id}::uuid, 'manual', ${startsAt}::timestamptz, ${endsAt}::timestamptz,
+      ${timestampFromUs(account.now_us)}::timestamptz, ${duration.value}::integer, ${duration.unit}::"SubscriptionDurationUnit", ${tail.position})
+  `;
+  return { status: 'appended', id, position: tail.position, startsAt, endsAt } as const;
 }
 
 // Both transitions run inside the administrator's existing account-locked transaction.
@@ -92,20 +112,28 @@ type UnscheduledPeriod = {
   paused_remaining_us: bigint | null;
 };
 
-export async function resumeSubscriptionPeriods(tx: Transaction, userId: string, asOf: bigint) {
-  const periods = await tx.$queryRaw<UnscheduledPeriod[]>`
+function unscheduledPeriods(tx: Transaction, userId: string) {
+  return tx.$queryRaw<UnscheduledPeriod[]>`
     SELECT id, duration_value, duration_unit, paused_remaining_us
     FROM "SubscriptionPeriod"
     WHERE user_id = ${userId}::uuid AND revoked_at IS NULL AND starts_at IS NULL
     ORDER BY queue_position
   `;
+}
+
+function pendingPeriodEnd(start: bigint, period: UnscheduledPeriod) {
+  return period.paused_remaining_us === null
+    ? calendarEndUs(start, { value: period.duration_value, unit: period.duration_unit })
+    : start + period.paused_remaining_us;
+}
+
+export async function resumeSubscriptionPeriods(tx: Transaction, userId: string, asOf: bigint) {
+  const periods = await unscheduledPeriods(tx, userId);
   if (!periods.length) return;
   const tail = await timelineTail(tx, userId, asOf);
   let start = tail.ends_us;
   for (const period of periods) {
-    const end = period.paused_remaining_us === null
-      ? calendarEndUs(start, { value: period.duration_value, unit: period.duration_unit })
-      : start + period.paused_remaining_us;
+    const end = pendingPeriodEnd(start, period);
     await tx.$executeRaw`
       UPDATE "SubscriptionPeriod"
       SET starts_at = ${timestampFromUs(start)}::timestamptz, ends_at = ${timestampFromUs(end)}::timestamptz,

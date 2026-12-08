@@ -61,6 +61,8 @@ model AdminAccount {
   sessions                AuthSession[]
   loginAttempts           LoginAttempt[]
   financeActions          FinancialAdminAction[]
+
+  manualSubscriptionActions ManualSubscriptionAction[]
 }
 
 model AuthSession {
@@ -614,6 +616,8 @@ model SupportConversation {
 
   financeActions FinancialAdminAction[]
 
+  manualSubscriptionActions ManualSubscriptionAction[]
+
   @@unique([id, owner_user_id])
   @@index([owner_user_id, created_at, id])
   @@index([created_at, id])
@@ -920,7 +924,31 @@ model SubscriptionPeriod {
   revoked_by_refund_id String?        @db.Uuid
   revocationRefund     PaymentRefund? @relation(fields: [revoked_by_refund_id, funding_receipt_id], references: [id, receipt_id], onDelete: Restrict, onUpdate: NoAction, map: "SubscriptionPeriod_revocation_funding_fkey")
 
+  manualAction ManualSubscriptionAction?
+
   @@unique([user_id, queue_position])
+}
+
+enum ManualSubscriptionOperation {
+  grant
+  extend
+}
+
+model ManualSubscriptionAction {
+  period_id      String                      @id @db.Uuid
+  admin_id       String                      @db.Uuid
+  operation      ManualSubscriptionOperation
+  reason         String
+  ticket_id      String?                     @db.Uuid
+  created_at     DateTime                    @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  result         Json
+  request_key    String                      @db.Uuid
+  request_digest Bytes
+  period         SubscriptionPeriod          @relation(fields: [period_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  admin          AdminAccount                @relation(fields: [admin_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ticket         SupportConversation?        @relation(fields: [ticket_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([admin_id, request_key])
 }
 
 enum FinancialConflictResolution {
