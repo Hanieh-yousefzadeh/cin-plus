@@ -761,6 +761,43 @@ test('malformed gateway references cannot keep an order payable or expose a chec
   assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'expired');
 });
 
+test('a duplicate gateway session reference expires only the new order and keeps both attempts', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const other = await f.user();
+  const planId = await f.plan();
+  const first = await purchaseOrder(f, user, planId);
+  const second = await purchaseOrder(f, other, planId);
+  const reference = randomUUID();
+  let dispatches = 0;
+  const call = await f.start({ ...mockGateway(), async createSession() {
+    dispatches++;
+    return { kind: 'created', reference };
+  } });
+  const key = randomUUID();
+  const [left, right] = await Promise.all([
+    call(paymentsPath(first.id), user.token, undefined, key),
+    call(paymentsPath(second.id), other.token, undefined, key),
+  ]);
+  assert.equal(left.status, 201);
+  assert.equal(right.status, 201);
+  const rejected = left.body.status === 'unknown' ? left : right;
+  const accepted = rejected === left ? right : left;
+  assert.equal(accepted.body.status, 'in_progress');
+  assert.equal(rejected.body.status, 'unknown');
+  assert.equal(rejected.body.checkoutUrl, null);
+  const attempts = await f.db.paymentAttempt.findMany({ where: { id: { in: [left.body.id, right.body.id] } } });
+  assert.equal(attempts.length, 2);
+  assert.equal(attempts.find(attempt => attempt.id === accepted.body.id).gateway_ref, reference);
+  assert.equal(attempts.find(attempt => attempt.id === rejected.body.id).gateway_ref, null);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: rejected.body.orderId } })).status, 'expired');
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: accepted.body.orderId } })).status, 'pending');
+  const token = rejected === left ? user.token : other.token;
+  assert.equal((await call(paymentsPath(rejected.body.orderId), token, undefined, key)).body.id, rejected.body.id);
+  assert.equal(dispatches, 2);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: rejected.body.orderId } }), 0);
+});
+
 test('timeout remains unknown even if the abort handler reports a definitive rejection', async t => {
   const f = await fixture(t);
   const user = await f.user();

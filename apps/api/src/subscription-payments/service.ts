@@ -96,8 +96,7 @@ export async function startSubscriptionPayment(
   const outcome = await callGateway(signal => result.gateway.createSession({
     attemptId: result.attempt.id, orderId: result.attempt.order_id, amountToman: result.amountToman, signal,
   }));
-  const update = gatewaySessionUpdate(outcome);
-  const attempt = await withPaymentLock(db, {
+  const persist = (update: ReturnType<typeof gatewaySessionUpdate>) => withPaymentLock(db, {
     userId: session.user_id, orderId: result.attempt.order_id, attemptId: result.attempt.id,
   }, result.planId, async ({ tx, order, attempt }) => {
     if (attempt.status !== 'in_progress' || attempt.gateway_ref !== null) return attempt;
@@ -105,7 +104,17 @@ export async function startSubscriptionPayment(
     if (saved.status === 'unknown') await expirePaymentOrder(tx, order);
     return saved;
   });
-  return { created: true as const, attempt };
+  const update = gatewaySessionUpdate(outcome);
+  try {
+    return { created: true as const, attempt: await persist(update) };
+  } catch (error) {
+    // The gateway reference is the only unique value this write can change. A collision leaves
+    // the dispatch outcome uncertain. Record it in a fresh transaction after the first one rolls back.
+    if (update.gateway_ref === undefined || !(error && typeof error === 'object' && 'code' in error && error.code === 'P2002')) {
+      throw error;
+    }
+    return { created: true as const, attempt: await persist({ status: 'unknown' }) };
+  }
 }
 
 function gatewaySessionUpdate(outcome: GatewaySession | undefined) {
