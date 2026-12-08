@@ -114,6 +114,40 @@ test('admin user status changes through HTTP and isolated PostgreSQL', { timeout
     return { id, username, email, mobile };
   }
 
+  await t.test('admin directory restricts access, bounds filtering and masks deleted identities', async () => {
+    const adminToken = await adminSession();
+    const active = await fixture();
+    const deletedUser = await fixture({ status: 'deleted', deleted_at: new Date() });
+    const ordinary = await userSession(active);
+    const path = '/admin/users';
+    const get = (target, token) => post(target, { method: 'GET', token });
+    for (const token of [undefined, ordinary]) {
+      assert.equal((await get(path, token)).status, 401);
+      assert.equal((await get(path + '/' + active.id, token)).status, 401);
+    }
+    assert.equal((await get(path + '?status=anything', adminToken)).status, 400);
+    assert.equal((await get(path + '?limit=101', adminToken)).status, 400);
+    assert.equal((await get(path + '?email=' + active.email, adminToken)).status, 400);
+    const page = await get(path + '?status=deleted&limit=1', adminToken);
+    assert.equal(page.status, 200);
+    assert.equal(page.body.items.length, 1);
+    assert.deepEqual(page.body.items[0].identity, { label: 'حساب حذف‌شده' });
+    if (page.body.nextCursor) {
+      const next = await get(path + '?status=deleted&limit=1&after=' + page.body.nextCursor, adminToken);
+      assert.equal(next.status, 200);
+      assert.ok(next.body.items.every(item => item.id !== page.body.items[0].id));
+    }
+    const detail = await get(path + '/' + active.id, adminToken);
+    assert.deepEqual(detail, { status: 200, body: {
+      id: active.id, status: 'active', identity: { username: active.username }, blockedAt: null, deletedAt: null,
+    } });
+    const removed = await get(path + '/' + deletedUser.id, adminToken);
+    assert.equal(removed.status, 200);
+    assert.deepEqual(removed.body.identity, { label: 'حساب حذف‌شده' });
+    assert.ok(!JSON.stringify(removed.body).includes(deletedUser.username));
+    assert.equal((await get(path + '/' + randomUUID(), adminToken)).status, 404);
+  });
+
   await t.test('rejects unprivileged sessions and safely handles invalid, missing and deleted targets', async () => {
     const user = await fixture();
     const deletedUser = await fixture({ status: 'deleted', deleted_at: new Date() });
