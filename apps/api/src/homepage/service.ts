@@ -1,0 +1,118 @@
+import { randomUUID } from 'node:crypto';
+import { homepageCatalogCards, personResult } from '../catalog/discovery.js';
+import { CatalogError, invalid, text } from '../catalog/input.js';
+import { missing } from '../catalog/service.js';
+import type { Transaction } from '../user-auth/service.js';
+
+export const homepageLimit = 24;
+const recommendationPurpose = 'recommendations';
+const position = { display_order: 'asc' } as const;
+
+export async function lockHomepage(tx: Transaction) {
+  // Serialize replacements and permutations across API instances, including the initially empty homepage.
+  await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(62717002::bigint)) AS homepage`;
+}
+
+async function configuration(tx: Transaction) {
+  const slider = await tx.homepageSliderItem.findMany({ orderBy: position, take: homepageLimit });
+  const sections = await tx.homepageSection.findMany({
+    where: { purpose: null }, orderBy: [position, { id: 'asc' }], take: homepageLimit,
+    include: { items: { orderBy: position, take: homepageLimit } },
+  });
+  const recommendations = await tx.homepageSection.findUnique({
+    where: { purpose: recommendationPurpose }, include: { items: { orderBy: position, take: homepageLimit } },
+  });
+  const stars = await tx.homepageStarSelection.findMany({ orderBy: position, take: homepageLimit, include: { person: true } });
+  return {
+    slider: slider.map(row => row.catalog_item_id),
+    sections: sections.map(row => ({ id: row.id, title: row.title, itemIds: row.items.map(item => item.catalog_item_id) })),
+    recommendations: recommendations?.items.map(item => item.catalog_item_id) ?? [],
+    stars: stars.map(row => row.person),
+  };
+}
+
+export async function adminHomepage(tx: Transaction) {
+  const config = await configuration(tx);
+  return { ...config, stars: config.stars.map(person => person.id) };
+}
+
+export async function publicHomepage(tx: Transaction) {
+  const config = await configuration(tx);
+  const selected = new Set([...config.slider, ...config.recommendations, ...config.sections.flatMap(row => row.itemIds)]);
+  const eligible = new Map((await homepageCatalogCards(tx, [...selected])).map(item => [item.id, item]));
+  const cards = (ids: string[]) => ids.flatMap(id => {
+    const item = eligible.get(id);
+    return item ? [item] : [];
+  });
+  return {
+    slider: cards(config.slider),
+    sections: config.sections.map(({ id, title, itemIds }) => ({ id, title, items: cards(itemIds) })),
+    stars: config.stars.map(personResult),
+    recommendations: cards(config.recommendations),
+  };
+}
+
+async function choices(tx: Transaction, ids: string[]) {
+  const rows = await tx.catalogItem.findMany({
+    where: { id: { in: ids }, deleted_at: null }, select: { id: true, kind: true },
+  });
+  if (rows.length !== ids.length) invalid();
+  return new Map(rows.map(row => [row.id, row.kind]));
+}
+
+export async function replaceSlider(tx: Transaction, ids: string[]) {
+  const kinds = await choices(tx, ids);
+  const rows = ids.map((id, display_order) => {
+    const kind = kinds.get(id);
+    if (kind !== 'movie' && kind !== 'series') invalid();
+    return { id: randomUUID(), catalog_item_id: id, catalog_kind: kind, display_order };
+  });
+  await tx.homepageSliderItem.deleteMany();
+  await tx.homepageSliderItem.createMany({ data: rows });
+}
+
+export async function replaceStars(tx: Transaction, ids: string[]) {
+  if (await tx.person.count({ where: { id: { in: ids } } }) !== ids.length) invalid();
+  await tx.homepageStarSelection.deleteMany();
+  await tx.homepageStarSelection.createMany({ data: ids.map((person_id, display_order) => ({ person_id, display_order })) });
+}
+
+export async function createSection(tx: Transaction, title: unknown) {
+  const normalized = text(title, 120);
+  const size = await tx.homepageSection.count({ where: { purpose: null } });
+  if (size >= homepageLimit) throw new CatalogError(409, 'Homepage section capacity reached.');
+  const section = await tx.homepageSection.create({
+    data: { id: randomUUID(), title: normalized, display_order: size },
+  });
+  return { id: section.id, title: section.title, itemIds: [] };
+}
+
+export async function orderSections(tx: Transaction, ids: string[]) {
+  const rows = await tx.homepageSection.findMany({ where: { purpose: null }, select: { id: true } });
+  const existing = new Set(rows.map(row => row.id));
+  if (ids.length !== existing.size || ids.some(id => !existing.has(id))) invalid();
+  for (const [display_order, id] of ids.entries()) {
+    await tx.homepageSection.update({ where: { id }, data: { display_order } });
+  }
+}
+
+async function replaceItems(tx: Transaction, section_id: string, ids: string[]) {
+  await choices(tx, ids);
+  await tx.homepageSectionItem.deleteMany({ where: { section_id } });
+  await tx.homepageSectionItem.createMany({
+    data: ids.map((catalog_item_id, display_order) => ({ section_id, catalog_item_id, display_order })),
+  });
+}
+
+export async function replaceSectionItems(tx: Transaction, id: string, ids: string[]) {
+  if (!await tx.homepageSection.findFirst({ where: { id, purpose: null }, select: { id: true } })) missing();
+  await replaceItems(tx, id, ids);
+}
+
+export async function replaceRecommendations(tx: Transaction, ids: string[]) {
+  const section = await tx.homepageSection.upsert({
+    where: { purpose: recommendationPurpose }, update: {},
+    create: { id: randomUUID(), purpose: recommendationPurpose, title: '', display_order: 0 },
+  });
+  await replaceItems(tx, section.id, ids);
+}

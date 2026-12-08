@@ -20,6 +20,7 @@ import { createMediaDeliveryRouter } from './media/delivery-routes.js';
 import type { MediaStorage } from './media/storage.js';
 import { adminCommentRouter, catalogCommentRouter } from './interactions/comment-routes.js';
 import { catalogInteractionRouter, favoriteRouter } from './interactions/routes.js';
+import { adminHomepageRouter, homepageRouter } from './homepage/routes.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
 import { createRecoveryRouter } from './password-recovery/routes.js';
@@ -58,6 +59,8 @@ export function createApp(
     }),
   );
 
+  app.use('/homepage', homepageRouter);
+  app.use('/admin/homepage', adminHomepageRouter);
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/users', adminSubscriptionPeriodRouter);
