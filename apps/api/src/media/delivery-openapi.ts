@@ -18,30 +18,33 @@ const binary = (type: string, description: string, headers = cache) => ({
 });
 const m3u8 = 'application/vnd.apple.mpegurl';
 const propertyObject = (properties: object) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+const access = 'مهمان فقط برای محتوای رایگان مجاز است. برای محتوای اشتراکی، در هر درخواست Authorization: Bearer و اشتراک فعال لازم‌اند.';
 
 export const mediaDeliveryPaths = {
   '/media/{itemId}': { get: {
-    summary: 'گزینه‌های قابل تحویل پخش و دانلود', security, parameters: [pathId('itemId')],
+    summary: 'گزینه‌های قابل تحویل پخش و دانلود', description: access, security, parameters: [pathId('itemId')],
     responses: { ...deliveryErrors, '200': jsonResponse('نشانی‌های نسبی API برای خروجی‌های مجاز.', propertyObject({
       editions: { type: 'array', items: propertyObject({ edition: string, masterUrl: { ...string, nullable: true },
         downloads: { type: 'array', items: propertyObject({ quality, sizeBytes: string, durationMs: string, url: string }) } }) },
     })) },
   } },
   [base + '/hls/master.m3u8']: { get: {
-    summary: 'فهرست اصلی HLS', security, parameters: identifiers,
+    summary: 'فهرست اصلی HLS', description: access, security, parameters: identifiers,
     responses: { ...deliveryErrors, '200': binary(m3u8, 'فهرست کیفیت‌های مجاز.') },
   } },
   [base + '/hls/{quality}/{revision}/stream.m3u8']: { get: {
-    summary: 'فهرست پخش یک کیفیت HLS', security, parameters: rendition,
+    summary: 'فهرست پخش یک کیفیت HLS', description: access, security, parameters: rendition,
     responses: { ...deliveryErrors, '200': binary(m3u8, 'فهرست قطعه‌های همان نسخه.') },
   } },
   [base + '/hls/{quality}/{revision}/segments/{segment}']: { get: {
-    summary: 'قطعهٔ HLS با بررسی مستقل مجوز', security,
+    summary: 'قطعهٔ HLS با بررسی مستقل مجوز',
+    description: access + ' اگر مجوز حین انتقال از دست برود، پاسخ باز قطع می‌شود.', security,
     parameters: [...rendition, { in: 'path', name: 'segment', required: true, schema: { ...string, pattern: '^[0-9]{1,12}\\.ts$' } }],
     responses: { ...deliveryErrors, '200': binary('video/mp2t', 'قطعهٔ مجاز.', { ...cache, ...length }) },
   } },
   [base + '/downloads/{quality}/{revision}/video.mp4']: { get: {
-    summary: 'دانلود MP4 با پشتیبانی از یک بازهٔ بایت', security,
+    summary: 'دانلود MP4 با پشتیبانی از یک بازهٔ بایت',
+    description: access + ' اگر مجوز حین انتقال از دست برود، ادامهٔ دریافت قطع می‌شود.', security,
     parameters: [...rendition,
       { in: 'header', name: 'Range', schema: string, description: 'یک بازهٔ بسته، باز یا پسوندی با واحد bytes.' },
       { in: 'header', name: 'If-Range', schema: string, description: 'فقط ETag قوی همان نسخه بازه را حفظ می‌کند. در صورت عدم تطابق، فایل کامل ارسال می‌شود.' }],

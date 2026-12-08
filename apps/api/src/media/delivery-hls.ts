@@ -29,9 +29,14 @@ export async function masterPlaylist(storage: MediaStorage, target: DeliveryTarg
   return ['#EXTM3U', '#EXT-X-VERSION:6', '#EXT-X-INDEPENDENT-SEGMENTS', ...variants, ''].join('\n');
 }
 
-export async function variantKey(storage: MediaStorage, delivery: Delivery, resolution: number, revision: string) {
+export function currentVariantKey(delivery: Delivery, resolution: number, revision: string) {
   const key = delivery.qualities.find(row => row.resolution === resolution)?.hls_playlist_key;
   if (!key || outputVersion(key) !== revision) mediaUnavailable();
+  return key;
+}
+
+export async function variantKey(storage: MediaStorage, delivery: Delivery, resolution: number, revision: string) {
+  const key = currentVariantKey(delivery, resolution, revision);
   if (!(await masterEntries(storage, delivery)).some(entry => entry.key === key)) mediaUnavailable();
   return key;
 }

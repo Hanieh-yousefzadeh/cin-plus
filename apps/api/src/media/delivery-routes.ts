@@ -5,7 +5,7 @@ import { rejectBody } from '../interactions/routes.js';
 import { deliveryToken, loadDelivery, mediaUnavailable, type DeliveryKind } from './delivery-access.js';
 import { openMedia, outputVersion, streamMedia } from './delivery-files.js';
 import { byteRange, downloadAsset } from './delivery-download.js';
-import { masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
+import { currentVariantKey, masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
 import type { MediaStorage } from './storage.js';
 
 const route = '/:itemId/editions/:editionId/releases/:releaseId';
@@ -95,14 +95,18 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
   router.get(route + '/hls/:quality/:revision/segments/:segment', endpoint(async (db, request, response) => {
     const media = target(request);
     const { quality, revision } = variant(request);
-    const delivery = await loadDelivery(db, media, 'hls', deliveryToken(request.get('authorization')));
+    const token = deliveryToken(request.get('authorization'));
+    const delivery = await loadDelivery(db, media, 'hls', token);
     const store = configured();
     const key = await segmentKey(store, await variantKey(store, delivery, quality, revision), request.params.segment);
     const file = await openMedia(store, key);
     try {
       if (file.size % 188n !== 0n) mediaUnavailable();
-      response.type('video/mp2t').set('Content-Length', String(file.size));
-      await streamMedia(response, file);
+      await streamMedia(response, file, async () => {
+        const window = await loadDelivery(db, media, 'hls', token);
+        currentVariantKey(window, quality, revision);
+        return window;
+      }, () => { response.type('video/mp2t').set('Content-Length', String(file.size)); });
     } finally {
       await file.close();
     }
@@ -110,7 +114,8 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
   router.get(route + '/downloads/:quality/:revision/video.mp4', endpoint(async (db, request, response) => {
     const media = target(request);
     const { quality, revision } = variant(request);
-    const delivery = await loadDelivery(db, media, 'download', deliveryToken(request.get('authorization')));
+    const token = deliveryToken(request.get('authorization'));
+    const delivery = await loadDelivery(db, media, 'download', token);
     const asset = downloadAsset(delivery, quality, revision);
     const file = await openMedia(configured(), asset.object_key);
     try {
@@ -119,17 +124,22 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
       const ifRange = request.get('if-range');
       const range = byteRange(request.method === 'GET' && (ifRange === undefined || ifRange === etag)
         ? request.get('range') : undefined, file.size);
-      response.set({ ETag: etag, 'Accept-Ranges': 'bytes' });
       if (range === null) {
-        response.set('Content-Range', 'bytes */' + file.size).status(416).end();
+        response.set({ ETag: etag, 'Accept-Ranges': 'bytes', 'Content-Range': 'bytes */' + file.size }).status(416).end();
         return;
       }
-      response.type('video/mp4').set('Content-Disposition', 'attachment; filename="video.mp4"');
-      if (range) {
-        response.status(206).set({ 'Content-Range': `bytes ${range.start}-${range.end}/${file.size}`,
-          'Content-Length': String(range.end - range.start + 1) });
-      } else response.set('Content-Length', String(file.size));
-      await streamMedia(response, file, range);
+      await streamMedia(response, file, async () => {
+        const window = await loadDelivery(db, media, 'download', token);
+        if (downloadAsset(window, quality, revision).size_bytes !== file.size) mediaUnavailable();
+        return window;
+      }, () => {
+        response.set({ ETag: etag, 'Accept-Ranges': 'bytes' });
+        response.type('video/mp4').set('Content-Disposition', 'attachment; filename="video.mp4"');
+        if (range) {
+          response.status(206).set({ 'Content-Range': `bytes ${range.start}-${range.end}/${file.size}`,
+            'Content-Length': String(range.end - range.start + 1) });
+        } else response.set('Content-Length', String(file.size));
+      }, range);
     } finally {
       await file.close();
     }

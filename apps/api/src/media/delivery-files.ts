@@ -32,10 +32,66 @@ export async function readPlaylist(storage: MediaStorage, key: string, maxBytes:
   }
 }
 
-export async function streamMedia(response: Response, file: MediaRead, range?: { start: number; end: number }) {
-  if (response.req.method === 'HEAD' || response.destroyed) {
-    if (!response.destroyed) response.end();
-    return;
+const transferRecheckMs = 250;
+type AuthorizationWindow = { nowUs: bigint; untilUs: bigint | null };
+
+export async function streamMedia(
+  response: Response, file: MediaRead, authorize: () => Promise<AuthorizationWindow>,
+  prepare: () => void, range?: { start: number; end: number },
+) {
+  let nextCheck = 0;
+  let timer: NodeJS.Timeout | undefined;
+  let pending: Promise<void> | undefined;
+  const controller = new AbortController();
+  let source: ReturnType<MediaRead['stream']> | undefined;
+
+  function abort() {
+    controller.abort();
+    source?.destroy();
+    response.destroy();
   }
-  await pipeline(file.stream(range), response);
+  const close = () => { if (!response.writableFinished) abort(); };
+
+  function check() {
+    if (pending) return pending;
+    clearTimeout(timer);
+    const startedAt = performance.now();
+    pending = authorize().then(({ nowUs, untilUs }) => {
+      const interval = untilUs === null ? transferRecheckMs : Math.min(transferRecheckMs, Number(untilUs - nowUs) / 1000);
+      nextCheck = startedAt + interval;
+      if (!controller.signal.aborted) {
+        timer = setTimeout(() => { void check().catch(abort); }, Math.max(1, nextCheck - performance.now()));
+      }
+    }).finally(() => { pending = undefined; });
+    return pending;
+  }
+
+  response.once('close', close);
+  try {
+    if (response.destroyed) return;
+    await check();
+    if (response.destroyed) return;
+    prepare();
+    if (response.req.method === 'HEAD') {
+      response.end();
+      return;
+    }
+    const input = file.stream(range);
+    source = input;
+    async function* authorizedChunks() {
+      for await (const chunk of input) {
+        if (pending || performance.now() >= nextCheck) await check();
+        if (controller.signal.aborted) return;
+        yield chunk;
+      }
+    }
+    await pipeline(authorizedChunks(), response, { signal: controller.signal });
+  } catch (error) {
+    if (!response.destroyed) throw error;
+  } finally {
+    response.off('close', close);
+    controller.abort();
+    clearTimeout(timer);
+    source?.destroy();
+  }
 }
