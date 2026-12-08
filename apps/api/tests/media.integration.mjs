@@ -216,6 +216,20 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.equal(segment.headers.get('content-type'), 'video/mp2t');
     assert.deepEqual(Buffer.from(await segment.arrayBuffer()),
       await readFile(storage.path(initial.qualities[0].hls_playlist_key.replace(/stream\.m3u8$/, '00000.ts'))));
+    const segmentKey = initial.qualities[0].hls_playlist_key.replace(/stream\.m3u8$/, '00000.ts');
+    const validSegment = await readFile(storage.path(segmentKey));
+    const damagedSegment = Buffer.from(validSegment);
+    damagedSegment[40] ^= 1;
+    await writeFile(storage.path(segmentKey), damagedSegment);
+    assert.equal((await fetch(origin + segmentPath)).status, 404);
+    await writeFile(storage.path(segmentKey), validSegment);
+    await storage.remove(segmentKey + '.sha256-blocks');
+    assert.equal((await fetch(origin + segmentPath)).status, 404);
+    // Previously sealed variants rebuild missing segment checksums from the original verified seal.
+    assert.equal(await refreshMedia(db, storage, movie), true);
+    const rebuilt = await fetch(origin + segmentPath);
+    assert.equal(rebuilt.status, 200);
+    assert.deepEqual(Buffer.from(await rebuilt.arrayBuffer()), validSegment);
     assert.equal((await fetch(origin + segmentPath.replace(/00000\.ts$/, '99999.ts'))).status, 404);
     assert.equal((await fetch(origin + segmentPath.replace('/480/', '/720/'))).status, 404);
     assert.equal((await fetch(origin + segmentPath.replace(initial.id, randomUUID()))).status, 404);
@@ -240,6 +254,12 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.equal(full.headers.get('content-length'), String(originalBytes.length));
     assert.equal(full.headers.get('accept-ranges'), 'bytes');
     assert.deepEqual(Buffer.from(await full.arrayBuffer()), originalBytes);
+    const mp4Key = firstDownloads.qualities[0].download.object_key;
+    const damagedMp4 = Buffer.from(originalBytes);
+    damagedMp4[2] ^= 1;
+    await writeFile(storage.path(mp4Key), damagedMp4);
+    assert.equal((await fetch(origin + originalDownload, { headers: { Range: 'bytes=0-7' } })).status, 404);
+    await writeFile(storage.path(mp4Key), originalBytes);
     await Promise.all([
       ['bytes=0-7', 0, 7], ['bytes=-11', originalBytes.length - 11, originalBytes.length - 1],
       ['bytes=8-', 8, originalBytes.length - 1],

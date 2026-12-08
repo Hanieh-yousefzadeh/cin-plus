@@ -48,6 +48,7 @@ export async function streamMedia(
   let source: ReturnType<MediaRead['stream']> | undefined;
 
   function abort() {
+    if (controller.signal.aborted) return;
     controller.abort();
     source?.destroy();
     response.destroy();
@@ -89,14 +90,19 @@ export async function streamMedia(
       const input = file.stream(range);
       source = input;
       for await (const chunk of input) {
-        for (let retries = 0; !current() && !controller.signal.aborted; retries++) {
-          if (retries === 2) throw unavailable();
+        for (let retries = 0; !controller.signal.aborted;) {
+          if (current()) {
+            if (!response.headersSent) prepare();
+            // Write here, before an asynchronous stream stage can queue the chunk.
+            if (current()) {
+              if (!response.write(chunk)) await once(response, 'drain', { signal: controller.signal });
+              break;
+            }
+          }
+          if (retries++ === 2) throw unavailable();
           await check();
         }
         if (controller.signal.aborted) return;
-        if (!response.headersSent) prepare();
-        // Write in this continuation, before an asynchronous stream stage can queue the chunk.
-        if (!response.write(chunk)) await once(response, 'drain', { signal: controller.signal });
       }
     } else {
       for (let retries = 0; !current() && !controller.signal.aborted; retries++) {

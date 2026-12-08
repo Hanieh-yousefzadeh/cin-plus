@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 
 const packetBytes = 188;
 const invalid = () => new Error('Invalid MPEG-TS segment.');
@@ -12,17 +11,17 @@ function section(packet: Buffer, offset: number, table: number) {
   return packet.subarray(start, end - 4);
 }
 
-export async function inspectTransportStream(path: string) {
+export async function inspectTransportStream(blocks: AsyncIterable<Buffer>) {
   const continuity = new Map<number, number>();
   const programs = new Set<number>();
   const video = new Set<number>();
   let videoPackets = 0;
   let videoStarts = 0;
-  let remaining = Buffer.alloc(0);
+  let remaining: Buffer = Buffer.alloc(0);
   let size = 0n;
   const hash = createHash('sha256');
   // Read complete packets with bounded memory, even when the filesystem returns a short read.
-  for await (const block of createReadStream(path, { highWaterMark: packetBytes * 256 })) {
+  for await (const block of blocks) {
     hash.update(block);
     const data = remaining.length ? Buffer.concat([remaining, block]) : block;
     let index = 0;

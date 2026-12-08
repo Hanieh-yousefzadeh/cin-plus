@@ -3,9 +3,10 @@ import { CatalogError, fields, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
 import { rejectBody } from '../interactions/routes.js';
 import { deliveryToken, loadDelivery, mediaUnavailable, type DeliveryKind } from './delivery-access.js';
-import { openMedia, outputVersion, streamMedia } from './delivery-files.js';
+import { outputVersion, streamMedia } from './delivery-files.js';
 import { byteRange, downloadAsset } from './delivery-download.js';
 import { currentVariantKey, masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
+import { openVerifiedMedia } from './integrity.js';
 import type { MediaStorage } from './storage.js';
 
 const route = '/:itemId/editions/:editionId/releases/:releaseId';
@@ -66,8 +67,12 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
       const downloads = [];
       for (const row of download?.qualities ?? []) {
         const asset = row.download!;
-        const file = await store.openRead(asset.object_key);
-        if (!file) continue;
+        let file;
+        try { file = await openVerifiedMedia(store, asset.object_key); }
+        catch (error) {
+          if (error instanceof CatalogError && error.status === 404) continue;
+          throw error;
+        }
         try {
           if (file.size === asset.size_bytes) downloads.push({
             quality: row.resolution, sizeBytes: file.size.toString(), durationMs: asset.duration_ms.toString(),
@@ -99,7 +104,7 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
     const delivery = await loadDelivery(db, media, 'hls', token);
     const store = configured();
     const key = await segmentKey(store, await variantKey(store, delivery, quality, revision), request.params.segment);
-    const file = await openMedia(store, key);
+    const file = await openVerifiedMedia(store, key);
     try {
       if (file.size % 188n !== 0n) mediaUnavailable();
       await streamMedia(response, file, async () => {
@@ -117,7 +122,7 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
     const token = deliveryToken(request.get('authorization'));
     const delivery = await loadDelivery(db, media, 'download', token);
     const asset = downloadAsset(delivery, quality, revision);
-    const file = await openMedia(configured(), asset.object_key);
+    const file = await openVerifiedMedia(configured(), asset.object_key);
     try {
       if (file.size !== asset.size_bytes) mediaUnavailable();
       const etag = '"' + revision + '"';

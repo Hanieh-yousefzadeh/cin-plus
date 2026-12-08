@@ -4,6 +4,7 @@ import { readFile, lstat, open } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { MediaStorage } from './storage.js';
 import { inspectTransportStream } from './transport-stream.js';
+import { blockChecksum, integrityBlocks, integrityKey, sealOutput } from './integrity.js';
 import { positiveEnv } from './uploads.js';
 
 const formatList = 'mov,matroska,avi,mpegts,webm';
@@ -105,24 +106,49 @@ export async function inspectVariant(storage: MediaStorage, key: string, seal = 
       lines.some(line => line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP') || line.startsWith('#EXT-X-BYTERANGE'))) {
     throw new Error('Invalid HLS playlist.');
   }
+  const metadataKey = posix.join(posix.dirname(key), 'hls.sha256');
+  const existingSeal = !seal && await storage.inspect(metadataKey);
   const fingerprint = createHash('sha256').update(content);
+  const missing = new Map<string, string>();
   for (const segment of segments) {
     if (!/^[0-9]+\.ts$/.test(segment)) throw new Error('Invalid HLS segment key.');
     const segmentKey = posix.join(posix.dirname(key), segment);
-    const bytes = await readableSize(storage, segmentKey);
-    const transport = await inspectTransportStream(storage.path(segmentKey));
-    if (transport.size !== bytes) throw new Error('Incomplete HLS segment.');
-    fingerprint.update(transport.checksum);
-    total += bytes;
-  }
-  const metadataKey = posix.join(posix.dirname(key), 'hls.sha256');
-  const digest = fingerprint.digest('hex');
-  if (seal) await storage.write(metadataKey, digest);
-  else if (await storage.inspect(metadataKey)) {
-    if (await readableSize(storage, metadataKey) !== 64n || await readFile(storage.path(metadataKey), 'utf8') !== digest) {
-      throw new Error('HLS segment integrity check failed.');
+    const file = await storage.openRead(segmentKey);
+    if (!file) throw new Error('Incomplete HLS segment.');
+    try {
+      const blocks = integrityBlocks(file.stream());
+      const digests: string[] = [];
+      const sidecar = integrityKey(segmentKey);
+      const writeSidecar = seal || (existingSeal && !await storage.inspect(sidecar));
+      async function* transportBlocks() {
+        for await (const block of blocks) {
+          if (writeSidecar) digests.push(blockChecksum(block));
+          yield block;
+        }
+      }
+      const transport = await inspectTransportStream(transportBlocks());
+      if (transport.size !== file.size) throw new Error('Incomplete HLS segment.');
+      if (seal) await storage.write(sidecar, digests.join(''));
+      else if (writeSidecar) missing.set(sidecar, digests.join(''));
+      fingerprint.update(transport.checksum);
+      total += file.size;
+    } finally {
+      await file.close();
     }
   }
+  const digest = fingerprint.digest('hex');
+  if (existingSeal &&
+      (await readableSize(storage, metadataKey) !== 64n || await readFile(storage.path(metadataKey), 'utf8') !== digest)) {
+    throw new Error('HLS segment integrity check failed.');
+  }
+  // Legacy sidecars can be reconstructed only after matching the original whole-variant seal.
+  for (const [key, checksums] of missing) {
+    try { await storage.write(key, checksums); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  if (seal) await storage.write(metadataKey, digest);
   return total;
 }
 
@@ -159,7 +185,7 @@ export async function render(storage: MediaStorage, source: string, subtitle: st
       : ['-movflags', '+faststart', 'video.mp4'];
     await invoke('ffmpeg', [...encode, ...output], signal, storage.path(dir));
     if (scope === 'download') await probe(storage, key, signal);
-    const size = scope === 'hls' ? await inspectVariant(storage, key, true) : await readableSize(storage, key);
+    const size = scope === 'hls' ? await inspectVariant(storage, key, true) : await sealOutput(storage, key);
     outputs.push({ resolution, key, size, duration });
   }
   if (subtitle) await storage.remove(root + '/persian.srt');
