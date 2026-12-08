@@ -4,7 +4,9 @@ import { readFile, lstat, open } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { MediaStorage } from './storage.js';
 import { inspectTransportStream } from './transport-stream.js';
-import { blockChecksum, integrityBlocks, integrityKey, sealOutput } from './integrity.js';
+import { blockChecksum, checkHlsFingerprint, hlsFingerprint, integrityBlocks, sealOutput } from './integrity.js';
+import { readHlsVariant } from './hls-playlist.js';
+import { readPlaylist } from './delivery-files.js';
 import { positiveEnv } from './uploads.js';
 
 const formatList = 'mov,matroska,avi,mpegts,webm';
@@ -96,59 +98,47 @@ export async function inspectDownload(storage: MediaStorage, key: string, expect
 }
 
 export async function inspectVariant(storage: MediaStorage, key: string, seal = false) {
-  let total = await readableSize(storage, key);
-  if (total > 16n * 1024n * 1024n) throw new Error('Oversized HLS playlist.');
-  const content = await readFile(storage.path(key), 'utf8');
-  const lines = content.split(/\r?\n/).filter(Boolean);
-  const segments = lines.filter(line => !line.startsWith('#'));
-  if (lines[0] !== '#EXTM3U' || lines.at(-1) !== '#EXT-X-ENDLIST' || !segments.length ||
-      lines.filter(line => line.startsWith('#EXTINF:')).length !== segments.length ||
-      lines.some(line => line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP') || line.startsWith('#EXT-X-BYTERANGE'))) {
-    throw new Error('Invalid HLS playlist.');
-  }
-  const metadataKey = posix.join(posix.dirname(key), 'hls.sha256');
-  const existingSeal = !seal && await storage.inspect(metadataKey);
-  const fingerprint = createHash('sha256').update(content);
+  const { content, playlistDigest, segments } = await readHlsVariant(storage, key);
+  let total = BigInt(Buffer.byteLength(content));
+  const sealKey = posix.join(posix.dirname(key), 'hls.sha256');
+  const aggregate = createHash('sha256').update(content);
   const missing = new Map<string, string>();
   for (const segment of segments) {
-    if (!/^[0-9]+\.ts$/.test(segment)) throw new Error('Invalid HLS segment key.');
     const segmentKey = posix.join(posix.dirname(key), segment);
     const file = await storage.openRead(segmentKey);
     if (!file) throw new Error('Incomplete HLS segment.');
     try {
-      const blocks = integrityBlocks(file.stream());
-      const digests: string[] = [];
-      const sidecar = integrityKey(segmentKey);
-      const writeSidecar = seal || (existingSeal && !await storage.inspect(sidecar));
+      const source = file;
+      const fingerprint = hlsFingerprint(segmentKey, playlistDigest);
+      const checksums: string[] = [];
       async function* transportBlocks() {
-        for await (const block of blocks) {
-          if (writeSidecar) digests.push(blockChecksum(block));
+        for await (const block of integrityBlocks(source.stream())) {
+          checksums.push(blockChecksum(block));
           yield block;
         }
       }
       const transport = await inspectTransportStream(transportBlocks());
       if (transport.size !== file.size) throw new Error('Incomplete HLS segment.');
-      if (seal) await storage.write(sidecar, digests.join(''));
-      else if (writeSidecar) missing.set(sidecar, digests.join(''));
-      fingerprint.update(transport.checksum);
+      const digests = checksums.join('');
+      if (seal) await storage.write(fingerprint.key, fingerprint.header + digests);
+      else if (!await checkHlsFingerprint(storage, fingerprint, file.size, digests)) {
+        missing.set(fingerprint.key, fingerprint.header + digests);
+      }
+      aggregate.update(transport.checksum);
       total += file.size;
     } finally {
       await file.close();
     }
   }
-  const digest = fingerprint.digest('hex');
-  if (existingSeal &&
-      (await readableSize(storage, metadataKey) !== 64n || await readFile(storage.path(metadataKey), 'utf8') !== digest)) {
-    throw new Error('HLS segment integrity check failed.');
+  const legacyDigest = aggregate.digest('hex');
+  const boundSeal = 'cin-hls-sha256-v2:' + blockChecksum(Buffer.from(JSON.stringify([key, legacyDigest])));
+  if (seal) await storage.write(sealKey, boundSeal);
+  else {
+    const trustedSeal = await readPlaylist(storage, sealKey, 128);
+    if (trustedSeal !== boundSeal && trustedSeal !== legacyDigest) throw new Error('HLS segment integrity check failed.');
+    // Missing records can be reconstructed only after the complete output matches its trusted seal.
+    for (const [key, value] of missing) await storage.write(key, value);
   }
-  // Legacy sidecars can be reconstructed only after matching the original whole-variant seal.
-  for (const [key, checksums] of missing) {
-    try { await storage.write(key, checksums); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-  }
-  if (seal) await storage.write(metadataKey, digest);
   return total;
 }
 

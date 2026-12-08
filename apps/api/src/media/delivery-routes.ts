@@ -6,7 +6,7 @@ import { deliveryToken, loadDelivery, mediaUnavailable, type DeliveryKind } from
 import { outputVersion, sendAuthorizedPlaylist, streamMedia } from './delivery-files.js';
 import { byteRange, downloadAsset } from './delivery-download.js';
 import { currentVariantKey, masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
-import { openVerifiedMedia } from './integrity.js';
+import { hlsFingerprint, openVerifiedMedia } from './integrity.js';
 import type { MediaStorage } from './storage.js';
 
 const route = '/:itemId/editions/:editionId/releases/:releaseId';
@@ -117,8 +117,8 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
     const token = deliveryToken(request.get('authorization'));
     const delivery = await loadDelivery(db, media, 'hls', token);
     const store = configured();
-    const key = await segmentKey(store, await variantKey(store, delivery, quality, revision), request.params.segment);
-    const file = await openVerifiedMedia(store, key);
+    const { key, playlistDigest } = await segmentKey(store, await variantKey(store, delivery, quality, revision), request.params.segment);
+    const file = await openVerifiedMedia(store, key, hlsFingerprint(key, playlistDigest));
     try {
       if (file.size % 188n !== 0n) mediaUnavailable();
       await streamMedia(response, file, async () => {

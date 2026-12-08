@@ -223,7 +223,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     await writeFile(storage.path(segmentKey), damagedSegment);
     assert.equal((await fetch(origin + segmentPath)).status, 404);
     await writeFile(storage.path(segmentKey), validSegment);
-    await storage.remove(segmentKey + '.sha256-blocks');
+    await storage.remove(segmentKey + '.sha256-blocks-v2');
     assert.equal((await fetch(origin + segmentPath)).status, 404);
     // Previously sealed variants rebuild missing segment checksums from the original verified seal.
     assert.equal(await refreshMedia(db, storage, movie), true);
@@ -356,6 +356,37 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       assert.equal((await publish()).status, 204);
       assert.equal(await playbackReady(db, storage, movie), true);
     }
+
+    const beforeRepair = await active();
+    const failedQuality = beforeRepair.qualities[0];
+    const oldKey = failedQuality.hls_playlist_key;
+    const oldSegment = oldKey.replace(/stream\.m3u8$/, '00000.ts');
+    const oldRecord = oldSegment + '.sha256-blocks-v2';
+    const record = await readFile(storage.path(oldRecord), 'utf8');
+    await writeFile(storage.path(oldRecord), record.slice(0, -1) + (record.endsWith('a') ? 'b' : 'a'));
+    await maintainMedia(db, storage, new AbortController().signal);
+    const damaged = await active();
+    assert.equal(damaged.qualities[0].hls_status, 'unhealthy');
+    assert.equal(damaged.qualities[1].hls_status, 'ready');
+    assert.doesNotMatch(await readFile(storage.path(damaged.hls.manifest_key), 'utf8'), /480\/stream\.m3u8/);
+
+    const repairPath = `/admin/media/items/${movie}/editions/${beforeRepair.edition_id}/qualities/480/regenerate`;
+    assert.equal((await call(repairPath, 'POST')).status, 202);
+    assert.equal(await step(), true);
+    assert.equal(await step(), true);
+    const repaired = await active();
+    assert.equal(repaired.qualities[0].hls_status, 'ready');
+    assert.notEqual(repaired.qualities[0].hls_playlist_key, oldKey);
+    const repairedMaster = await fetch(origin + `/media/${movie}/editions/${repaired.edition_id}/releases/${repaired.id}/hls/master.m3u8`);
+    assert.equal(repairedMaster.status, 200);
+    const repairedVariant = (await repairedMaster.text()).split('\n').find(line => line.includes('/hls/480/'));
+    assert.ok(repairedVariant);
+    const repairedPlaylist = await fetch(origin + repairedVariant);
+    assert.equal(repairedPlaylist.status, 200);
+    const repairedSegment = (await repairedPlaylist.text()).split('\n').find(line => line.startsWith('/media/'));
+    const repairedBody = await fetch(origin + repairedSegment);
+    assert.equal(repairedBody.status, 200);
+    assert.equal((await repairedBody.arrayBuffer()).byteLength > 0, true);
 
     const subtitles = await upload(Buffer.from('1\n00:00:00,000 --> 00:00:00,900\nسلام فارسی\n'), 'subtitle');
     assert.deepEqual(subtitles.jobIds, []);

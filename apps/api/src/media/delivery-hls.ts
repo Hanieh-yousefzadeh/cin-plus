@@ -2,7 +2,10 @@ import { posix } from 'node:path';
 import { mediaUnavailable, type DeliveryTarget, type loadDelivery } from './delivery-access.js';
 import { outputVersion, readPlaylist } from './delivery-files.js';
 import { parseMasterPlaylist } from './ffmpeg.js';
+import { isHlsSegmentName, readHlsVariant } from './hls-playlist.js';
 import type { MediaStorage } from './storage.js';
+
+export { parseMediaPlaylist } from './hls-playlist.js';
 
 type Delivery = Awaited<ReturnType<typeof loadDelivery>>;
 
@@ -41,37 +44,15 @@ export async function variantKey(storage: MediaStorage, delivery: Delivery, reso
   return key;
 }
 
-const variantTag = /^#(?:EXTM3U|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE):\d+|EXT-X-PLAYLIST-TYPE:VOD|EXT-X-INDEPENDENT-SEGMENTS|EXTINF:\d+(?:\.\d+)?,|EXT-X-ENDLIST)$/;
-const segmentName = /^[0-9]{1,12}\.ts$/;
-
-export function parseMediaPlaylist(content: string) {
-  const lines = content.split(/\r?\n/).filter(Boolean);
-  const segments = new Set<string>();
-  if (lines[0] !== '#EXTM3U' || lines.at(-1) !== '#EXT-X-ENDLIST') mediaUnavailable();
-  let expectedSegment = false;
-  for (const line of lines) {
-    if (expectedSegment) {
-      if (!segmentName.test(line) || segments.has(line)) mediaUnavailable();
-      segments.add(line);
-      expectedSegment = false;
-    } else {
-      if (!variantTag.test(line)) mediaUnavailable();
-      expectedSegment = line.startsWith('#EXTINF:');
-    }
-  }
-  if (!segments.size) mediaUnavailable();
-  return { lines, segments };
-}
-
 export async function mediaPlaylist(storage: MediaStorage, target: DeliveryTarget, key: string, resolution: number, revision: string) {
-  const { lines, segments } = parseMediaPlaylist(await readPlaylist(storage, key, 16 * 1024 * 1024));
+  const { lines, segments } = await readHlsVariant(storage, key);
   const path = `${mediaBase(target)}/hls/${resolution}/${revision}/segments/`;
   return lines.map(line => segments.has(line) ? path + line : line).join('\n') + '\n';
 }
 
 export async function segmentKey(storage: MediaStorage, key: string, segment: unknown) {
-  if (typeof segment !== 'string' || !segmentName.test(segment)) mediaUnavailable();
-  const parsed = parseMediaPlaylist(await readPlaylist(storage, key, 16 * 1024 * 1024));
+  if (!isHlsSegmentName(segment)) mediaUnavailable();
+  const parsed = await readHlsVariant(storage, key);
   if (!parsed.segments.has(segment)) mediaUnavailable();
-  return posix.join(posix.dirname(key), segment);
+  return { key: posix.join(posix.dirname(key), segment), playlistDigest: parsed.playlistDigest };
 }

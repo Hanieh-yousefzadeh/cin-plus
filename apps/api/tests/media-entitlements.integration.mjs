@@ -10,7 +10,7 @@ import { createApp } from '../dist/app.js';
 import { getDatabase, disconnectDatabase } from '../dist/database.js';
 import { startHttpServer } from '../dist/server.js';
 import { LocalMediaStorage } from '../dist/media/storage.js';
-import { sealOutput } from '../dist/media/integrity.js';
+import { hlsFingerprint, sealOutput } from '../dist/media/integrity.js';
 import { outputVersion } from '../dist/media/delivery-files.js';
 import { appendManualPeriod } from '../dist/subscription-periods/service.js';
 import { createSubscriptionOrder } from '../dist/subscription-orders/service.js';
@@ -117,11 +117,12 @@ test('media entitlements and active transfer revocation across API instances', {
     const segment = prefix + '/' + rendition + '/00000.ts', mp4 = prefix + '/' + rendition + '/video.mp4';
     await storage.prepare(prefix + '/' + rendition);
     await storage.write(master, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=10000\n' + rendition + '/stream.m3u8\n');
-    await storage.write(variant, '#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:4\n#EXTINF:3,\n00000.ts\n#EXT-X-ENDLIST\n');
+    const variantBody = '#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:4\n#EXTINF:3,\n00000.ts\n#EXT-X-ENDLIST\n';
+    await storage.write(variant, variantBody);
     await writeFile(storage.path(segment), Buffer.alloc(188 * 4096, 0x47));
     const mp4Bytes = access === 'free' ? Buffer.from('0123456789') : Buffer.alloc(1024 * 1024, 0x42);
     await writeFile(storage.path(mp4), mp4Bytes);
-    await sealOutput(storage, segment);
+    await sealOutput(storage, segment, hlsFingerprint(segment, createHash('sha256').update(variantBody).digest('hex')));
     await sealOutput(storage, mp4);
     await db.hlsPackage.create({ data: { id: packageId, release_id: releaseId, manifest_key: master, health: 'healthy' } });
     await db.qualityOutput.create({ data: {
