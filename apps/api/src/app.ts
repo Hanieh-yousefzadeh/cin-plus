@@ -5,7 +5,7 @@ import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
 import { adminUsersRouter } from './admin-users/routes.js';
-import { adminSubscriptionPlanRouter } from './subscription-plans/routes.js';
+import { adminSubscriptionPlanRouter, subscriptionPlanRouter } from './subscription-plans/routes.js';
 import { subscriptionOrderRouter } from './subscription-orders/routes.js';
 import { subscriptionPeriodRouter } from './subscription-periods/routes.js';
 import { adminSubscriptionPeriodRouter } from './subscription-periods/admin-routes.js';
@@ -68,6 +68,7 @@ export function createApp(
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/users', adminSubscriptionPeriodRouter);
   app.use('/admin/subscription-plans', adminSubscriptionPlanRouter);
+  app.use('/subscription-plans', subscriptionPlanRouter);
   app.use('/admin/finance', financeRouter);
   app.use('/admin/comments', adminCommentRouter);
   app.use('/admin/content-requests', adminContentRequestRouter);

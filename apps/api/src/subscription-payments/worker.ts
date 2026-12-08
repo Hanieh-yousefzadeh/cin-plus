@@ -2,6 +2,7 @@ import { synchronizeReceiptRefunds, type RefundVerifier } from '../finance/refun
 import { dispatchFinancialSms, type FinancialSmsSender } from '../finance/sms.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
+import { expireIdleSubscriptionOrders } from '../subscription-orders/cancellation.js';
 import type { Database } from '../user-auth/service.js';
 import type { PaymentGateway } from './gateway.js';
 import { resumeBlockedReceipt, verifySubscriptionPayment } from './verification.js';
@@ -114,6 +115,8 @@ export async function runPaymentWorker(db: Database, gateway: PaymentGateway | u
   }
   async function resume() {
     while (!signal.aborted) {
+      try { await expireIdleSubscriptionOrders(db); }
+      catch { console.error('Subscription checkout expiry scan failed.'); }
       try { await resumeEligiblePayments(db, signal, gateway?.provider === 'mock'); }
       catch { console.error('Blocked payment recovery scan failed.'); }
       await pause(pollMs, undefined, { signal }).catch(() => {});

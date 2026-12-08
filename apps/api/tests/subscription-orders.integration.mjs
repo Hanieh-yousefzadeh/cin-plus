@@ -1884,3 +1884,57 @@ test('payment worker verifies externally supplied refunds without an admin-suppl
     await worker;
   }
 });
+
+test('checkout lists active plans at exact prices and lets only the owner cancel before paying', async t => {
+  const f = await fixture(t);
+  const [owner, other, active, disabled] = await Promise.all([f.user(), f.user(), f.plan(), f.plan({ is_active: false })]);
+  const call = await f.start();
+  const list = await call('/subscription-plans', null, undefined, undefined, 'GET');
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.find(plan => plan.id === active), {
+    id: active, name: 'طرح آزمایشی', term: 'three_months', priceToman: maxPrice.toString(),
+  });
+  assert.ok(!list.body.some(plan => plan.id === disabled));
+  const order = await call(ordersPath, owner.token, { planId: active }, randomUUID());
+  assert.equal(order.status, 201);
+  const path = ordersPath + '/' + order.body.id;
+  assert.equal((await call(path + '/cancel', other.token)).status, 404);
+  assert.equal((await call(path + '/cancel', owner.token, { ignored: true })).status, 400);
+  const cancellations = await Promise.all([call(path + '/cancel', owner.token), call(path + '/cancel', owner.token)]);
+  assert.deepEqual(cancellations.map(result => result.status), [204, 204]);
+  const history = await call(path, owner.token, undefined, undefined, 'GET');
+  assert.equal(history.body.status, 'cancelled');
+  assert.equal(history.body.paidAmountToman, null);
+  assert.equal(await f.db.paymentAttempt.count({ where: { order_id: order.body.id } }), 0);
+});
+
+test('worker expiry closes overdue idle orders but preserves attempts whose result is unknown', async t => {
+  const f = await fixture(t);
+  const owner = await f.user();
+  const planId = await f.plan();
+  const call = await f.start(mockGateway());
+  const create = async () => {
+    const result = await call(ordersPath, owner.token, { planId }, randomUUID());
+    assert.equal(result.status, 201);
+    return result.body.id;
+  };
+  const idle = await create();
+  const started = await create();
+  const result = await call(ordersPath + '/' + started + '/payment-attempts', owner.token, undefined, randomUUID());
+  assert.equal(result.status, 201);
+  await f.db.paymentAttempt.update({ where: { id: result.body.id }, data: { status: 'unknown' } });
+  assert.equal((await call(ordersPath + '/' + started + '/cancel', owner.token)).status, 409);
+  await f.db.$transaction(async tx => {
+    // Simulate the passage of time for the fixture orders without changing the server clock.
+    await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+    await tx.$executeRaw`UPDATE "SubscriptionOrder"
+      SET created_at = statement_timestamp() - interval '16 minutes',
+          payment_start_deadline = statement_timestamp() - interval '1 minute'
+      WHERE id IN (${idle}::uuid, ${started}::uuid)`;
+  });
+  const { expireIdleSubscriptionOrders } = await import('../dist/subscription-orders/cancellation.js');
+  await expireIdleSubscriptionOrders(f.db);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: idle } })).status, 'expired');
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: started } })).status, 'pending');
+  assert.equal((await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: result.body.id } })).status, 'unknown');
+});
