@@ -44,6 +44,12 @@ function result(item: BrowseItem) {
   return { ...publicItem(item), path, ...(item.kind !== 'episode' && { hasTrailer: item.trailer !== null }) };
 }
 
+export async function homepageCatalogCards(tx: Transaction, ids: string[]) {
+  if (!ids.length) return [];
+  const items = await tx.catalogItem.findMany({ where: { AND: [publicVisible, { id: { in: ids } }] }, include: browseInclude });
+  return items.map(result);
+}
+
 function queryInteger(value: unknown, min: number, max: number) {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) invalid();
   return number(Number(value), min, max);
@@ -92,7 +98,7 @@ export async function discover(tx: Transaction, query: ReturnType<typeof discove
   return { items: items.map(result), people: people.map(personResult) };
 }
 
-function personResult(person: { id: string; first_name: string; last_name: string; image_key: string }) {
+export function personResult(person: { id: string; first_name: string; last_name: string; image_key: string }) {
   return { id: person.id, firstName: person.first_name, lastName: person.last_name, imageKey: person.image_key,
     path: '/catalog/people/' + person.id };
 }

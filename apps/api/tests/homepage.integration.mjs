@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { siteFixture } from './fixtures/site-content.mjs';
+import { createItem } from '../dist/catalog/service.js';
+
+test('Homepage management and publication on isolated PostgreSQL', { timeout: 30000 }, async t => {
+  const items = [], people = [], sections = [];
+  let seasonId;
+  const { db, admin, user, expired, call, queuedWrite } = await siteFixture(t, async db => {
+    await db.homepageSection.deleteMany({ where: { OR: [{ id: { in: sections } }, { purpose: 'recommendations' }] } });
+    await db.person.deleteMany({ where: { id: { in: people } } });
+    await db.urlRecord.deleteMany({ where: { OR: [{ catalog_item_id: { in: items } }, ...(seasonId ? [{ season_id: seasonId }] : [])] } });
+    await db.playableItem.deleteMany({ where: { catalog_item_id: { in: items } } });
+    if (seasonId) await db.season.deleteMany({ where: { id: seasonId } });
+    await db.seriesDetail.deleteMany({ where: { catalog_item_id: { in: items } } });
+    await db.catalogItem.deleteMany({ where: { id: { in: items } } });
+  });
+  const manage = (path, body, method = 'PUT') => call('/admin/homepage' + path, { method, token: admin, body });
+  const page = async () => {
+    const result = await call('/homepage');
+    assert.equal(result.status, 200);
+    return result.data;
+  };
+  const ids = list => list.map(item => item.id);
+  async function item(kind, state = 'published') {
+    const slug = randomUUID();
+    const row = await db.$transaction(tx => createItem(tx, kind, {
+      data: { title: slug }, slug, access: 'subscription', episodeNumber: kind === 'episode' ? 1 : undefined,
+    }, kind === 'episode' ? seasonId : undefined));
+    items.push(row.id);
+    if (state === 'published') await db.catalogItem.update({ where: { id: row.id }, data: { published_at: new Date() } });
+    return row.id;
+  }
+  const movie = await item('movie');
+  const series = await item('series');
+  const draft = await item('movie', 'draft');
+  seasonId = randomUUID();
+  await db.season.create({ data: { id: seasonId, series_id: series, season_number: 1, published_at: new Date() } });
+  await db.urlRecord.create({ data: { id: randomUUID(), season_id: seasonId,
+    scope_key: 'series:' + series, slug_key: 'season-1', is_current: true } });
+  const episode = await item('episode');
+  for (const [first_name, last_name] of [['آوا', 'آزاد'], ['آرش', 'رضایی']]) {
+    const id = randomUUID();
+    people.push(id);
+    await db.person.create({ data: { id, first_name, last_name, image_key: 'people/' + id } });
+  }
+  async function section(title) {
+    const result = await manage('/sections', { title }, 'POST');
+    assert.equal(result.status, 201);
+    sections.push(result.data.id);
+    return result.data.id;
+  }
+
+  await t.test('public empty state and restricted management', async () => {
+    assert.deepEqual(await page(), { slider: [], sections: [], stars: [], recommendations: [] });
+    for (const token of [undefined, user, expired]) {
+      assert.equal((await call('/admin/homepage', { token })).status, 401);
+      assert.equal((await call('/admin/homepage/slider', { method: 'PUT', token, body: { ids: [movie] } })).status, 401);
+    }
+    assert.equal((await manage('/sections', { title: ' ', purpose: 'recommendations' }, 'POST')).status, 400);
+  });
+
+  await t.test('orders slider and stars, validates references, and hides drafts', async () => {
+    assert.equal((await manage('/slider', { ids: [series, draft, movie] })).status, 204);
+    assert.equal((await manage('/stars', { ids: people.toReversed() })).status, 204);
+    const publicPage = await page();
+    assert.deepEqual(ids(publicPage.slider), [series, movie]);
+    assert.deepEqual(Object.keys(publicPage.slider[1]).sort(), [
+      'access', 'ageRating', 'country', 'hasTrailer', 'id', 'imageKey', 'kind', 'language', 'path', 'title', 'year',
+    ].sort());
+    assert.deepEqual(ids(publicPage.stars), people.toReversed());
+    assert.deepEqual(Object.keys(publicPage.stars[0]).sort(), ['firstName', 'id', 'imageKey', 'lastName', 'path']);
+    for (const invalid of [[episode], [movie, movie.toUpperCase()], [randomUUID()]]) {
+      assert.equal((await manage('/slider', { ids: invalid })).status, 400);
+    }
+    assert.equal((await manage('/stars', { ids: [randomUUID()] })).status, 400);
+    assert.deepEqual((await call('/admin/homepage', { token: admin })).data.slider, [series, draft, movie]);
+    await assert.rejects(db.homepageSliderItem.create({ data: { id: randomUUID(), catalog_item_id: episode,
+      catalog_kind: 'episode', display_order: 10 } }), /HomepageSliderItem_kind_check/);
+  });
+
+  await t.test('reorders sections and memberships, hides unavailable descendants, and keeps recommendations independent', async () => {
+    const first = await section('تازه‌ها');
+    const second = await section('منتخب‌ها');
+    const firstItems = '/sections/' + first + '/items';
+    assert.equal((await manage(firstItems, { ids: [episode, series, draft, movie] })).status, 204);
+    assert.equal((await manage('/recommendations', { ids: [movie, episode, draft] })).status, 204);
+    assert.equal((await manage('/section-order', { ids: [second, first] })).status, 204);
+    const visible = await page();
+    assert.deepEqual(ids(visible.sections), [second, first]);
+    assert.deepEqual(ids(visible.sections[1].items), [episode, series, movie]);
+    assert.deepEqual(ids(visible.recommendations), [movie, episode]);
+    assert.equal((await manage('/section-order', { ids: [first] })).status, 400);
+    assert.equal((await manage(firstItems, { ids: [episode, episode] })).status, 400);
+    assert.equal((await manage('/sections/' + randomUUID() + '/items', { ids: [] })).status, 404);
+    await db.catalogItem.update({ where: { id: series }, data: { published_at: null } });
+    assert.deepEqual(ids((await page()).sections[1].items), [movie]);
+    await db.catalogItem.update({ where: { id: series }, data: { published_at: new Date() } });
+    await db.season.update({ where: { id: seasonId }, data: { published_at: null } });
+    assert.deepEqual(ids((await page()).recommendations), [movie]);
+    await db.season.update({ where: { id: seasonId }, data: { published_at: new Date() } });
+    await db.catalogItem.update({ where: { id: movie }, data: { deleted_at: new Date() } });
+    assert.deepEqual(ids((await page()).recommendations), [episode]);
+    await db.catalogItem.update({ where: { id: movie }, data: { deleted_at: null } });
+    assert.equal((await manage(firstItems, { ids: [movie, episode] })).status, 204);
+    assert.equal((await manage(firstItems, { ids: [movie, episode] })).status, 204);
+    assert.deepEqual(ids((await page()).sections[1].items), [movie, episode]);
+    assert.equal(await db.catalogItem.count({ where: { id: { in: items } } }), items.length);
+  });
+
+  await t.test('a queued homepage write cannot use a session that expires while waiting', async () => {
+    const before = (await call('/admin/homepage', { token: admin })).data;
+    assert.equal((await queuedWrite('/admin/homepage/slider', 62717002, 'PUT', { ids: [] }, 'expire')).status, 401);
+    assert.deepEqual((await call('/admin/homepage', { token: admin })).data, before);
+  });
+
+  await t.test('failed database replacement rolls back and concurrent lists never interleave', async () => {
+    const before = (await call('/admin/homepage', { token: admin })).data.slider;
+    await db.$executeRaw`ALTER TABLE "HomepageSliderItem" ADD CONSTRAINT "homepage_fixture_fail" CHECK (display_order <> 1) NOT VALID`;
+    try {
+      assert.equal((await manage('/slider', { ids: [movie, series] })).status, 500);
+      assert.deepEqual((await call('/admin/homepage', { token: admin })).data.slider, before);
+    } finally { await db.$executeRaw`ALTER TABLE "HomepageSliderItem" DROP CONSTRAINT "homepage_fixture_fail"`; }
+    const outcomes = await Promise.all([
+      manage('/slider', { ids: [movie, series] }), manage('/slider', { ids: [series, movie] }),
+    ]);
+    assert.deepEqual(outcomes.map(result => result.status), [204, 204]);
+    const final = ids((await page()).slider);
+    assert.deepEqual(final.toSorted(), [movie, series].toSorted());
+    assert.ok(final[0] === movie || final[0] === series);
+  });
+});

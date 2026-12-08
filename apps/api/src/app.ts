@@ -20,6 +20,7 @@ import { createMediaDeliveryRouter } from './media/delivery-routes.js';
 import type { MediaStorage } from './media/storage.js';
 import { adminCommentRouter, catalogCommentRouter } from './interactions/comment-routes.js';
 import { catalogInteractionRouter, favoriteRouter } from './interactions/routes.js';
+import { adminHomepageRouter, homepageRouter } from './homepage/routes.js';
 import { handleHttpError } from './http-error.js';
 import { openApiDocument } from './openapi.js';
 import { createRecoveryRouter } from './password-recovery/routes.js';
@@ -28,6 +29,7 @@ import { createRegistrationRouter } from './registration/routes.js';
 import type { RegistrationDelivery } from './registration/sms.js';
 import type { EmailChangeDelivery } from './user-auth/email-change.js';
 import { createUserAuthRouter } from './user-auth/routes.js';
+import { adminStaticPagesRouter, staticPagesRouter } from './static-pages/routes.js';
 import { userProfileRouter } from './user-profile/routes.js';
 
 export function createApp(
@@ -58,6 +60,10 @@ export function createApp(
     }),
   );
 
+  app.use('/homepage', homepageRouter);
+  app.use('/admin/homepage', adminHomepageRouter);
+  app.use('/pages', staticPagesRouter);
+  app.use('/admin/pages', adminStaticPagesRouter);
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/users', adminSubscriptionPeriodRouter);
