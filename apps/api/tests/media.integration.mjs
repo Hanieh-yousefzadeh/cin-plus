@@ -225,7 +225,36 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.equal((await fetch(origin + hlsPath)).status, 401);
     await db.playableItem.update({ where: { catalog_item_id: movie }, data: { access_level: 'free' } });
     for (let attempt = 0; attempt < 3; attempt++) assert.equal(await step(), true);
-    assert.ok((await active()).qualities.every(row => row.download?.size_bytes > 0n));
+    const firstDownloads = await active();
+    assert.ok(firstDownloads.qualities.every(row => row.download?.size_bytes > 0n));
+    async function downloadUrl() {
+      const result = await fetch(origin + '/media/' + movie);
+      assert.equal(result.status, 200);
+      return (await result.json()).editions.find(edition => edition.edition === 'original').downloads[0].url;
+    }
+    const originalDownload = await downloadUrl();
+    const originalBytes = await readFile(storage.path(firstDownloads.qualities[0].download.object_key));
+    const full = await fetch(origin + originalDownload);
+    const etag = full.headers.get('etag');
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('content-length'), String(originalBytes.length));
+    assert.equal(full.headers.get('accept-ranges'), 'bytes');
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), originalBytes);
+    await Promise.all([
+      ['bytes=0-7', 0, 7], ['bytes=-11', originalBytes.length - 11, originalBytes.length - 1],
+      ['bytes=8-', 8, originalBytes.length - 1],
+    ].map(async ([range, start, end]) => {
+      const result = await fetch(origin + originalDownload, { headers: { Range: range, 'If-Range': etag } });
+      assert.equal(result.status, 206);
+      assert.equal(result.headers.get('content-range'), `bytes ${start}-${end}/${originalBytes.length}`);
+      assert.equal(result.headers.get('content-length'), String(end - start + 1));
+      assert.deepEqual(Buffer.from(await result.arrayBuffer()), originalBytes.subarray(start, end + 1));
+    }));
+    for (const range of ['bytes=bogus', 'bytes=0-2,4-8', `bytes=${originalBytes.length}-`]) {
+      const result = await fetch(origin + originalDownload, { headers: { Range: range } });
+      assert.equal(result.status, 416);
+      assert.equal(result.headers.get('content-range'), 'bytes */' + originalBytes.length);
+    }
 
     const replacement = await upload(video, 'original');
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -255,6 +284,13 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.equal(await step(), true);
     const current = await active();
     assert.equal(current.source_id, replacement.sourceId);
+    assert.equal((await fetch(origin + originalDownload)).status, 404);
+    assert.equal((await fetch(origin + hlsPath)).status, 404);
+    const replacedDownload = await downloadUrl();
+    const restarted = await fetch(origin + replacedDownload, { headers: { Range: 'bytes=0-7', 'If-Range': etag } });
+    assert.equal(restarted.status, 200);
+    assert.notEqual(restarted.headers.get('etag'), etag);
+    assert.deepEqual(Buffer.from(await restarted.arrayBuffer()), await readFile(storage.path(current.qualities[0].download.object_key)));
     assert.ok(await readFile(storage.path((await db.sourceFile.findUniqueOrThrow({ where: { id: first.sourceId } })).object_key)));
 
     const segments = [];
@@ -279,6 +315,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     const state = await db.playableItem.findUniqueOrThrow({ where: { catalog_item_id: movie }, include: { item: true } });
     assert.equal(state.republish_required, true);
     assert.ok(state.item.published_at);
+    assert.equal((await fetch(origin + replacedDownload, { headers: { Range: 'bytes=0-7' } })).status, 206);
     for (const segment of segments) await writeFile(storage.path(segment.path), segment.bytes);
     assert.equal(await refreshMedia(db, storage, movie), true);
     assert.equal(await playbackReady(db, storage, movie), false);

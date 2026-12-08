@@ -2,9 +2,10 @@ import express, { type Request } from 'express';
 import { CatalogError, fields, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
 import { rejectBody } from '../interactions/routes.js';
-import { deliveryToken, loadDelivery, mediaUnavailable } from './delivery-access.js';
-import { openMedia, streamMedia } from './delivery-files.js';
-import { masterPlaylist, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
+import { deliveryToken, loadDelivery, mediaUnavailable, type DeliveryKind } from './delivery-access.js';
+import { openMedia, outputVersion, streamMedia } from './delivery-files.js';
+import { byteRange, downloadAsset } from './delivery-download.js';
+import { masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
 import type { MediaStorage } from './storage.js';
 
 const route = '/:itemId/editions/:editionId/releases/:releaseId';
@@ -33,6 +34,52 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
     response.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).vary('Authorization');
     next();
   });
+  router.get('/:itemId', endpoint(async (db, request, response) => {
+    rejectBody(request);
+    fields(request.query, []);
+    const itemId = uuid(request.params.itemId);
+    const token = deliveryToken(request.get('authorization'));
+    const store = configured();
+    const editions = await db.videoEdition.findMany({ where: { playable_id: itemId, active_release_id: { not: null } } });
+    const available = [];
+    for (const edition of editions) {
+      const media = { itemId, editionId: edition.id, releaseId: edition.active_release_id! };
+      const base = mediaBase(media);
+      async function optional(kind: DeliveryKind) {
+        try { return await loadDelivery(db, media, kind, token); }
+        catch (error) {
+          if (error instanceof CatalogError && error.status === 404) return undefined;
+          throw error;
+        }
+      }
+      const hls = await optional('hls');
+      const download = await optional('download');
+      let masterUrl = null;
+      if (hls) {
+        try {
+          await masterPlaylist(store, media, hls);
+          masterUrl = base + '/hls/master.m3u8';
+        } catch (error) {
+          if (!(error instanceof CatalogError && error.status === 404)) throw error;
+        }
+      }
+      const downloads = [];
+      for (const row of download?.qualities ?? []) {
+        const asset = row.download!;
+        const file = await store.openRead(asset.object_key);
+        if (!file) continue;
+        try {
+          if (file.size === asset.size_bytes) downloads.push({
+            quality: row.resolution, sizeBytes: file.size.toString(), durationMs: asset.duration_ms.toString(),
+            url: `${base}/downloads/${row.resolution}/${outputVersion(asset.object_key)}/video.mp4`,
+          });
+        } finally { await file.close(); }
+      }
+      if (masterUrl || downloads.length) available.push({ edition: edition.edition_kind, masterUrl, downloads });
+    }
+    if (!available.length) mediaUnavailable();
+    response.json({ editions: available });
+  }));
   router.get(route + '/hls/master.m3u8', endpoint(async (db, request, response) => {
     const media = target(request);
     const delivery = await loadDelivery(db, media, 'hls', deliveryToken(request.get('authorization')));
@@ -56,6 +103,33 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
       if (file.size % 188n !== 0n) mediaUnavailable();
       response.type('video/mp2t').set('Content-Length', String(file.size));
       await streamMedia(response, file);
+    } finally {
+      await file.close();
+    }
+  }));
+  router.get(route + '/downloads/:quality/:revision/video.mp4', endpoint(async (db, request, response) => {
+    const media = target(request);
+    const { quality, revision } = variant(request);
+    const delivery = await loadDelivery(db, media, 'download', deliveryToken(request.get('authorization')));
+    const asset = downloadAsset(delivery, quality, revision);
+    const file = await openMedia(configured(), asset.object_key);
+    try {
+      if (file.size !== asset.size_bytes) mediaUnavailable();
+      const etag = '"' + revision + '"';
+      const ifRange = request.get('if-range');
+      const range = byteRange(request.method === 'GET' && (ifRange === undefined || ifRange === etag)
+        ? request.get('range') : undefined, file.size);
+      response.set({ ETag: etag, 'Accept-Ranges': 'bytes' });
+      if (range === null) {
+        response.set('Content-Range', 'bytes */' + file.size).status(416).end();
+        return;
+      }
+      response.type('video/mp4').set('Content-Disposition', 'attachment; filename="video.mp4"');
+      if (range) {
+        response.status(206).set({ 'Content-Range': `bytes ${range.start}-${range.end}/${file.size}`,
+          'Content-Length': String(range.end - range.start + 1) });
+      } else response.set('Content-Length', String(file.size));
+      await streamMedia(response, file, range);
     } finally {
       await file.close();
     }
