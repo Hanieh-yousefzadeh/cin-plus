@@ -36,6 +36,7 @@ async function fixture(t) {
       await db.$transaction(async tx => {
         await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
         await tx.financialAdminAction.deleteMany({ where: { order_id: orderIds } });
+        await tx.manualSubscriptionAction.deleteMany({ where: { period: { user_id: userIds } } });
       });
       await db.subscriptionPeriod.deleteMany({ where: { user_id: userIds } });
       await db.$transaction(async tx => {
@@ -138,6 +139,173 @@ async function fixture(t) {
 }
 
 const ordersPath = '/me/subscription-orders';
+
+const manualPath = (user, operation = 'grants') => '/admin/users/' + user.user_id + '/subscription-' + operation;
+const manualInput = { duration: { value: 1, unit: 'month' }, reason: 'اعطای دوره با تأیید مدیر' };
+const readPeriods = (f, user) => f.db.subscriptionPeriod.findMany({
+  where: { user_id: user.user_id }, orderBy: { queue_position: 'asc' },
+});
+
+test('manual subscription grant requires Super Admin, a valid duration and a reason and records an immutable audit', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const other = await f.user();
+  const admin = await f.admin();
+  const call = await f.start();
+  const post = (body, token = admin.token, key = randomUUID()) => call(manualPath(user), token, body, key);
+  for (const token of ['', user.token]) assert.equal((await post(manualInput, token)).status, 401);
+  const revokedAdmin = await f.session(admin.admin_id, 'admin', { revoked_at: new Date() });
+  assert.equal((await post(manualInput, revokedAdmin.token)).status, 401);
+  for (const body of [
+    { duration: manualInput.duration }, { ...manualInput, reason: '  ' }, { ...manualInput, reason: 'x'.repeat(1001) },
+    { ...manualInput, duration: { value: 0, unit: 'month' } },
+    { ...manualInput, duration: { value: 1.5, unit: 'year' } },
+    { ...manualInput, duration: { value: 1, unit: 'day' } },
+    { ...manualInput, duration: { value: 2147483647, unit: 'year' } },
+    { ...manualInput, startsAt: new Date().toISOString() },
+  ]) assert.equal((await post(body)).status, 400);
+  assert.equal((await post(manualInput, admin.token, 'invalid')).status, 400);
+  assert.equal((await call(manualPath({ user_id: randomUUID() }), admin.token, manualInput, randomUUID())).status, 404);
+  await f.db.userAccount.update({ where: { id: other.user_id }, data: { status: 'deleted', deleted_at: new Date() } });
+  assert.equal((await call(manualPath(other), admin.token, manualInput, randomUUID())).status, 409);
+  const ticketId = randomUUID();
+  await f.db.supportConversation.create({ data: { id: ticketId, owner_user_id: user.user_id } });
+  const unrelatedTicket = randomUUID();
+  await f.db.supportConversation.create({ data: { id: unrelatedTicket, owner_user_id: other.user_id } });
+  assert.equal((await post({ ...manualInput, ticketId: unrelatedTicket })).status, 409);
+  assert.equal((await readPeriods(f, user)).length, 0);
+  const result = await post({ ...manualInput, reason: '  ' + manualInput.reason + '  ', ticketId });
+  assert.equal(result.status, 201);
+  assert.equal(result.cacheControl, 'no-store');
+  const [period] = await readPeriods(f, user);
+  assert.equal(period.id, result.body.periodId);
+  assert.equal(period.origin, 'manual');
+  assert.equal(period.order_id, null);
+  assert.equal(period.funding_receipt_id, null);
+  assert.equal(period.starts_at.toISOString(), period.admin_approved_at.toISOString());
+  assert.ok(period.ends_at > period.starts_at);
+  assert.deepEqual(Object.keys(result.body), ['periodId', 'userId', 'operation', 'duration', 'startsAt', 'endsAt']);
+  const audit = await f.db.manualSubscriptionAction.findUniqueOrThrow({ where: { period_id: period.id } });
+  assert.equal(audit.admin_id, admin.admin_id);
+  assert.equal(audit.operation, 'grant');
+  assert.equal(audit.reason, manualInput.reason);
+  assert.equal(audit.ticket_id, ticketId);
+  assert.ok(audit.created_at >= period.admin_approved_at);
+  assert.deepEqual(audit.result, result.body);
+  for (const write of [
+    () => f.db.$executeRaw`UPDATE "ManualSubscriptionAction" SET reason = 'other' WHERE period_id = ${period.id}::uuid`,
+    () => f.db.$executeRaw`DELETE FROM "ManualSubscriptionAction" WHERE period_id = ${period.id}::uuid`,
+  ]) await assert.rejects(write(), error => error.meta?.driverAdapterError?.cause?.originalCode === '23514');
+});
+
+test('manual subscription extensions append behind active and queued purchases and serialize concurrent HTTP requests', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  for (let index = 0; index < 2; index++) {
+    const attempt = await dispatched(f, user, await purchaseOrder(f, user, planId));
+    assert.equal(await verifyEvidence(f, user, attempt, verifiedProof(attempt)), 'delivered');
+  }
+  const before = await readPeriods(f, user);
+  assert.ok(before[0].starts_at <= new Date() && before[1].starts_at > new Date());
+  const call = await f.start();
+  const post = key => call(manualPath(user, 'extensions'), admin.token, manualInput, key);
+  const key = randomUUID();
+  const concurrent = await Promise.all([post(key), post(key), post(randomUUID())]);
+  assert.deepEqual(concurrent.map(result => result.status).sort(), [200, 201, 201]);
+  assert.deepEqual(concurrent[0].body, concurrent[1].body);
+  assert.notEqual(concurrent[1].body.periodId, concurrent[2].body.periodId);
+  const changed = await call(manualPath(user), admin.token, manualInput, key);
+  assert.equal(changed.status, 409);
+  const after = await readPeriods(f, user);
+  assert.deepEqual(after.slice(0, before.length), before);
+  assert.deepEqual(after.map(period => period.queue_position), [1n, 2n, 3n, 4n]);
+  assert.deepEqual(after.slice(2).map(period => period.origin), ['manual', 'manual']);
+  for (let index = 1; index < after.length; index++) {
+    assert.equal(after[index].starts_at.getTime(), after[index - 1].ends_at.getTime());
+  }
+  const audit = await f.db.manualSubscriptionAction.findMany({ where: { period: { user_id: user.user_id } } });
+  assert.equal(audit.length, 2);
+  assert.ok(audit.every(row => row.operation === 'extend' && row.admin_id === admin.admin_id && row.reason === manualInput.reason));
+});
+
+test('manual subscription grant for a blocked account retains its full term and does not consume purchased capacity', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const call = await f.start();
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  const grant = await call(manualPath(user), admin.token, manualInput, randomUUID());
+  assert.equal(grant.status, 201);
+  assert.equal(grant.body.startsAt, null);
+  assert.equal(grant.body.endsAt, null);
+  assert.equal(await hasActiveSubscription(f.db, user.user_id, BigInt(Date.now()) * 1000n), false);
+  const [held] = await readPeriods(f, user);
+  assert.equal(held.paused_remaining_us, null);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  const [resumed] = await readPeriods(f, user);
+  assert.equal(resumed.id, held.id);
+  assert.ok(resumed.starts_at >= held.admin_approved_at);
+  const [term] = await f.db.$queryRaw`
+    SELECT ends_at AT TIME ZONE 'Asia/Tehran' = (starts_at AT TIME ZONE 'Asia/Tehran') + interval '1 month' AS preserved
+    FROM "SubscriptionPeriod" WHERE id = ${held.id}::uuid
+  `;
+  assert.equal(term.preserved, true);
+  assert.equal((await f.db.manualSubscriptionAction.findUniqueOrThrow({ where: { period_id: held.id } })).result.startsAt, null);
+
+  const extension = await call(manualPath(user, 'extensions'), admin.token, manualInput, randomUUID());
+  assert.equal(extension.status, 201);
+  const renewed = await f.session(user.user_id);
+  const purchased = await purchaseOrder(f, renewed, await f.plan());
+  const attempt = await dispatched(f, renewed, purchased);
+  assert.equal(await verifyEvidence(f, renewed, attempt, verifiedProof(attempt)), 'delivered');
+  const periods = await readPeriods(f, user);
+  assert.deepEqual(periods.map(period => period.origin), ['manual', 'manual', 'purchased']);
+  assert.equal(periods[2].starts_at.getTime(), periods[1].ends_at.getTime());
+});
+
+test('manual subscription rechecks a waiting admin session and rolls back a period if its audit fails', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const admin = await f.admin();
+  const call = await f.start();
+  let waiting;
+  await f.db.$transaction(async tx => {
+    const [{ pid }] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
+    await tx.$queryRaw`SELECT id FROM "UserAccount" WHERE id = ${user.user_id}::uuid FOR UPDATE`;
+    waiting = call(manualPath(user), admin.token, manualInput, randomUUID());
+    waiting.catch(() => {});
+    const deadline = performance.now() + 2500;
+    while (true) {
+      const [blocked] = await f.db.$queryRaw`
+        SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))
+      `;
+      if (blocked) break;
+      if (performance.now() >= deadline) assert.fail('Expected the manual subscription request to wait for the account lock');
+      await pause(10);
+    }
+    assert.equal((await call('/admin/auth/logout', admin.token)).status, 204);
+  });
+  assert.equal((await waiting).status, 401);
+
+  const replacement = await f.session(admin.admin_id, 'admin');
+  const key = randomUUID();
+  await f.db.$executeRaw`
+    ALTER TABLE "ManualSubscriptionAction" ADD CONSTRAINT "manual_subscription_audit_test_failure"
+    CHECK (reason <> 'integration audit rollback') NOT VALID
+  `;
+  try {
+    assert.equal((await call(manualPath(user), replacement.token, { ...manualInput, reason: 'integration audit rollback' }, key)).status, 500);
+    assert.equal((await readPeriods(f, user)).length, 0);
+    assert.equal(await f.db.manualSubscriptionAction.count({ where: { request_key: key } }), 0);
+  } finally {
+    await f.db.$executeRaw`ALTER TABLE "ManualSubscriptionAction" DROP CONSTRAINT "manual_subscription_audit_test_failure"`;
+  }
+  assert.equal((await call(manualPath(user), replacement.token, manualInput, key)).status, 201);
+  assert.equal((await readPeriods(f, user)).length, 1);
+  assert.equal(await f.db.manualSubscriptionAction.count({ where: { request_key: key } }), 1);
+});
 
 test('subscription period history is private and reflects purchased queue, refund and unblock transitions', async t => {
   const f = await fixture(t);

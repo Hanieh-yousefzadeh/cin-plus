@@ -7,6 +7,7 @@ import { subscriptionPlanPaths } from './subscription-plans/openapi.js';
 import { subscriptionOrderPaths } from './subscription-orders/openapi.js';
 import { subscriptionPaymentPaths } from './subscription-payments/openapi.js';
 import { subscriptionPeriodPaths } from './subscription-periods/openapi.js';
+import { adminSubscriptionPeriodPaths } from './subscription-periods/admin-openapi.js';
 import { catalogPaths, discoveryPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.js';
 import { contentRequestPaths } from './content-requests/openapi.js';
 import { mediaPaths } from './media/openapi.js';
@@ -45,6 +46,7 @@ export const openApiDocument = {
     ...subscriptionOrderPaths,
     ...subscriptionPaymentPaths,
     ...subscriptionPeriodPaths,
+    ...adminSubscriptionPeriodPaths,
     ...catalogPaths,
     ...lifecyclePaths,
     ...metadataPaths,

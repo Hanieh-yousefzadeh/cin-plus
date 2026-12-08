@@ -8,6 +8,7 @@ import { adminUsersRouter } from './admin-users/routes.js';
 import { adminSubscriptionPlanRouter } from './subscription-plans/routes.js';
 import { subscriptionOrderRouter } from './subscription-orders/routes.js';
 import { subscriptionPeriodRouter } from './subscription-periods/routes.js';
+import { adminSubscriptionPeriodRouter } from './subscription-periods/admin-routes.js';
 import type { PaymentGateway } from './subscription-payments/gateway.js';
 import { createSubscriptionPaymentRouter } from './subscription-payments/routes.js';
 import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
@@ -58,6 +59,7 @@ export function createApp(
 
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
+  app.use('/admin/users', adminSubscriptionPeriodRouter);
   app.use('/admin/subscription-plans', adminSubscriptionPlanRouter);
   app.use('/admin/finance', financeRouter);
   app.use('/admin/comments', adminCommentRouter);
