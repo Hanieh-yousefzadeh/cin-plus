@@ -7,6 +7,17 @@ import { catalogWrite } from '../catalog/service.js';
 import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
 import { createPlanInput, updatePlanInput } from './input.js';
 
+export const subscriptionPlanRouter = express.Router();
+subscriptionPlanRouter.get('/', noStore, endpoint(async (db, request, response) => {
+  rejectBody(request);
+  fields(request.query, []);
+  const plans = await db.subscriptionPlan.findMany({
+    where: { is_active: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    select: { id: true, name: true, term: true, price_toman: true },
+  });
+  response.json(plans.map(({ id, name, term, price_toman }) => ({ id, name, term, priceToman: price_toman.toString() })));
+}));
+
 const json = express.json({ limit: '8kb', inflate: false });
 export const adminSubscriptionPlanRouter = express.Router();
 adminSubscriptionPlanRouter.use(noStore, requireAdminSession);

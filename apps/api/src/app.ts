@@ -5,13 +5,14 @@ import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.js';
 import { adminUsersRouter } from './admin-users/routes.js';
-import { adminSubscriptionPlanRouter } from './subscription-plans/routes.js';
+import { adminSubscriptionPlanRouter, subscriptionPlanRouter } from './subscription-plans/routes.js';
 import { subscriptionOrderRouter } from './subscription-orders/routes.js';
 import { subscriptionPeriodRouter } from './subscription-periods/routes.js';
 import { adminSubscriptionPeriodRouter } from './subscription-periods/admin-routes.js';
 import type { PaymentGateway } from './subscription-payments/gateway.js';
 import { createSubscriptionPaymentRouter } from './subscription-payments/routes.js';
 import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
+import { createCatalogAssetRouters } from './catalog/assets.js';
 import { publicCatalogRouter } from './catalog/public.js';
 import { createAdminCatalogRouter } from './catalog/routes.js';
 import { adminContentRequestRouter, userContentRequestRouter } from './content-requests/routes.js';
@@ -30,6 +31,7 @@ import type { RegistrationDelivery } from './registration/sms.js';
 import type { EmailChangeDelivery } from './user-auth/email-change.js';
 import { createUserAuthRouter } from './user-auth/routes.js';
 import { adminStaticPagesRouter, staticPagesRouter } from './static-pages/routes.js';
+import { createProfileImageRouter } from './user-profile/image.js';
 import { userProfileRouter } from './user-profile/routes.js';
 
 export function createApp(
@@ -37,6 +39,7 @@ export function createApp(
   supportSenders?: SupportReplySenders, paymentGateway?: PaymentGateway,
 ) {
   const app = express();
+  const catalogAssets = createCatalogAssetRouters(mediaStorage);
   const { userSupportRouter, adminSupportRouter } = createSupportRouters(mediaStorage, supportSenders);
 
   app.disable('x-powered-by');
@@ -68,13 +71,16 @@ export function createApp(
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/users', adminSubscriptionPeriodRouter);
   app.use('/admin/subscription-plans', adminSubscriptionPlanRouter);
+  app.use('/subscription-plans', subscriptionPlanRouter);
   app.use('/admin/finance', financeRouter);
   app.use('/admin/comments', adminCommentRouter);
   app.use('/admin/content-requests', adminContentRequestRouter);
+  app.use('/admin/catalog', catalogAssets.admin);
   app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));
   app.use('/catalog', catalogInteractionRouter);
   app.use('/catalog', catalogCommentRouter);
   app.use('/catalog', publicCatalogRouter);
+  app.use('/catalog', catalogAssets.publicAssets);
   app.use('/admin/media', createMediaRouter(mediaStorage));
   app.use('/media', createMediaDeliveryRouter(mediaStorage));
   app.use('/admin/notifications', createNotificationsRouter());
@@ -82,6 +88,7 @@ export function createApp(
   app.use('/auth/registration', createRegistrationRouter(registrationDelivery));
   app.use('/auth/password-recovery', createRecoveryRouter(recoveryDelivery));
   app.use('/me/profile', userProfileRouter);
+  app.use('/me/profile', createProfileImageRouter(mediaStorage));
   app.use('/me/support', userSupportRouter);
   app.use('/admin/support', adminSupportRouter);
   app.use('/me/favorites', favoriteRouter);

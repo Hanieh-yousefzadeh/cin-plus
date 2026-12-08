@@ -27,6 +27,14 @@ const historyItem = { type: 'object', additionalProperties: false, required: Obj
 const privateReadErrors = { '400': errors['400'], '401': errors['401'], '500': errors['500'], '503': errors['503'] };
 
 export const subscriptionOrderPaths = {
+  '/me/subscription-orders/{orderId}/cancel': { post: {
+    summary: 'لغو سفارش پیش از آغاز پرداخت قابل پیگیری',
+    description: 'تلاش‌های ناموفق قبلی حفظ می‌شوند. تلاش در جریان یا با نتیجهٔ نامعلوم از این مسیر لغو نمی‌شود.',
+    security: [{ userBearer: [] }],
+    parameters: [{ name: 'orderId', in: 'path', required: true, schema: uuid }],
+    responses: { ...privateReadErrors, '204': { description: 'سفارش لغو شده است.' },
+      '404': errors['404'], '409': errors['409'] },
+  } },
   '/me/subscription-orders': { post: {
     summary: 'ثبت سفارش اشتراک',
     security: [{ userBearer: [] }],

@@ -4,7 +4,8 @@ import type { PaymentAttempt, SubscriptionOrder } from '../generated/prisma/clie
 import { withSubscriptionUser } from '../subscription-orders/session.js';
 import { purchasedQueueCapacity } from '../subscription-periods/service.js';
 import type { Database, Transaction, UserSession } from '../user-auth/service.js';
-import { callGateway, type GatewaySession, type PaymentGateway } from './gateway.js';
+import { callGateway, gatewayReference, type GatewaySession, type PaymentGateway } from './gateway.js';
+import { expirePaymentOrder, withPaymentLock } from './verification.js';
 
 const operation = 'start_subscription_payment';
 type PaymentInput = { orderId: string; key: string };
@@ -79,7 +80,7 @@ async function reserveAttempt(
     id: randomUUID(), ...scope, request_digest: digest, status: 'completed',
     order_id: order.id, payment_attempt_id: attempt.id,
   } });
-  return { created: true as const, attempt, amountToman: order.amount_snapshot, gateway };
+  return { created: true as const, attempt, amountToman: order.amount_snapshot, planId: candidate.plan_id, gateway };
 }
 
 export async function startSubscriptionPayment(
@@ -95,22 +96,30 @@ export async function startSubscriptionPayment(
   const outcome = await callGateway(signal => result.gateway.createSession({
     attemptId: result.attempt.id, orderId: result.attempt.order_id, amountToman: result.amountToman, signal,
   }));
-  const update = gatewaySessionUpdate(outcome);
-  await db.paymentAttempt.updateMany({
-    where: {
-      id: result.attempt.id, dispatch_claimed_at: result.attempt.dispatch_claimed_at,
-      status: 'in_progress', gateway_ref: null,
-    },
-    data: update,
+  const persist = (update: ReturnType<typeof gatewaySessionUpdate>) => withPaymentLock(db, {
+    userId: session.user_id, orderId: result.attempt.order_id, attemptId: result.attempt.id,
+  }, result.planId, async ({ tx, order, attempt }) => {
+    if (attempt.status !== 'in_progress' || attempt.gateway_ref !== null) return attempt;
+    const saved = await tx.paymentAttempt.update({ where: { id: attempt.id }, data: update });
+    if (saved.status === 'unknown') await expirePaymentOrder(tx, order);
+    return saved;
   });
-  const attempt = await db.paymentAttempt.findUniqueOrThrow({ where: { id: result.attempt.id } });
-  return { created: true as const, attempt };
+  const update = gatewaySessionUpdate(outcome);
+  try {
+    return { created: true as const, attempt: await persist(update) };
+  } catch (error) {
+    // The gateway reference is the only unique value this write can change. A collision leaves
+    // the dispatch outcome uncertain. Record it in a fresh transaction after the first one rolls back.
+    if (update.gateway_ref === undefined || !(error && typeof error === 'object' && 'code' in error && error.code === 'P2002')) {
+      throw error;
+    }
+    return { created: true as const, attempt: await persist({ status: 'unknown' }) };
+  }
 }
 
 function gatewaySessionUpdate(outcome: GatewaySession | undefined) {
   if (outcome?.kind === 'rejected') return { status: 'failed' as const };
-  if (outcome?.kind === 'created' && typeof outcome.reference === 'string' &&
-      outcome.reference.length <= 512 && outcome.reference.trim()) {
+  if (outcome?.kind === 'created' && gatewayReference(outcome.reference)) {
     return { gateway_ref: outcome.reference };
   }
   return { status: 'unknown' as const };

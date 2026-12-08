@@ -20,6 +20,13 @@ const readErrors = { '400': badRequest, '401': unauthorized, '500': internal, '5
 const writeErrors = { ...readErrors, '413': tooLarge, '415': unsupported };
 
 export const subscriptionPlanPaths = {
+  '/subscription-plans': { get: {
+    summary: 'فهرست عمومی پلن‌های فعال اشتراک', security: [],
+    responses: { ...readErrors, '200': jsonResponse('پلن‌هایی که اکنون قابل انتخاب هستند.', { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['id', 'name', 'term', 'priceToman'],
+      properties: { id: plan.properties.id, name: properties.name, term: properties.term, priceToman: properties.priceToman },
+    } }) },
+  } },
   '/admin/subscription-plans': {
     get: {
       summary: 'فهرست طرح‌های فعال و غیرفعال به‌ترتیب نام و شناسه', security: adminSecurity,

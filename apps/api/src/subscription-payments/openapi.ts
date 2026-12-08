@@ -15,7 +15,7 @@ const error = { $ref: '#/components/schemas/AuthError' };
 export const subscriptionPaymentPaths = {
   '/me/subscription-orders/{orderId}/payment-attempts': { post: {
     summary: 'آغاز تلاش پرداخت سفارش اشتراک',
-    description: 'این عملیات بدنه ندارد. ایجاد نشست درگاه به معنای تأیید پرداخت نیست. نتیجهٔ نامعلوم از شروع تلاش دیگری برای همین سفارش جلوگیری می‌کند.',
+    description: 'این عملیات بدنه ندارد. ایجاد نشست درگاه به معنای تأیید پرداخت نیست. نتیجهٔ نامعلوم سفارش را منقضی می‌کند. برای تلاش تازه سفارش تازه لازم است.',
     security: [{ userBearer: [] }],
     parameters: [pathId('orderId'), {
       name: 'Idempotency-Key', in: 'header', required: true, schema: uuid,
@@ -32,7 +32,7 @@ export const subscriptionPaymentPaths = {
   } },
   '/me/subscription-orders/{orderId}/payment-attempts/{attemptId}/verify': { post: {
     summary: 'استعلام نتیجهٔ تلاش پرداخت اشتراک',
-    description: 'درخواست بدنه ندارد. نتیجه از درگاه استعلام می‌شود. در صورت رفع مسدودی، بازپخش می‌تواند رسیدِ در انتظار رفع مسدودی را با بررسی دوبارهٔ شرایط تحویل دهد.',
+    description: 'درخواست بدنه ندارد. نتیجه مستقل از بازگشت مرورگر از درگاه استعلام می‌شود. لغو درگاه، انقضای تلاش یا نتیجهٔ نامعلوم سفارش را منقضی می‌کند. رسید معتبر دیرهنگام به بررسی پشتیبانی می‌رود. در صورت رفع مسدودی، بازپخش می‌تواند رسیدِ در انتظار رفع مسدودی را با بررسی دوبارهٔ شرایط تحویل دهد.',
     security: [{ userBearer: [] }],
     parameters: [pathId('orderId'), pathId('attemptId')],
     responses: {

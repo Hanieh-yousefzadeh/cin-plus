@@ -54,3 +54,20 @@ test('Swagger UI serves its page, local assets, and OpenAPI URL', async () => {
     assert.ok((await response.arrayBuffer()).byteLength > 0, asset);
   }
 });
+
+test('OpenAPI separates private image and admin operations from public catalog and checkout reads', async () => {
+  const spec = await (await fetch(baseUrl + '/openapi.json')).json();
+  const paths = spec.paths;
+  for (const method of ['get', 'put', 'delete']) {
+    assert.deepEqual(paths['/me/profile/image'][method].security, [{ userBearer: [] }]);
+  }
+  assert.deepEqual(paths['/admin/catalog/items/{id}/trailer-file'].put.security, [{ adminBearer: [] }]);
+  assert.deepEqual(paths['/admin/users'].get.security, [{ adminBearer: [] }]);
+  const trailer = paths['/catalog/items/{id}/trailer'].get;
+  assert.deepEqual(trailer.security, []);
+  assert.equal(trailer.responses['206'].content['video/mp4'].schema.format, 'binary');
+  assert.deepEqual(paths['/me/subscription-orders/{orderId}/cancel'].post.security, [{ userBearer: [] }]);
+  const plans = paths['/subscription-plans'].get;
+  assert.deepEqual(plans.security, []);
+  assert.deepEqual(plans.responses['200'].content['application/json'].schema.items.properties.priceToman.type, 'string');
+});

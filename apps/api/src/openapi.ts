@@ -1,3 +1,4 @@
+import { assetPaths } from './media/asset-openapi.js';
 import { financePaths } from './finance/openapi.js';
 import { supportPaths } from './support/openapi.js';
 import { commentPaths } from './interactions/comment-openapi.js';
@@ -61,6 +62,7 @@ export const openApiDocument = {
     ...supportPaths,
     ...mediaPaths,
     ...mediaDeliveryPaths,
+    ...assetPaths,
     ...homepagePaths,
     ...staticPagePaths,
     ...registrationPaths,

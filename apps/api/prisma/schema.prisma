@@ -45,6 +45,7 @@ model UserProfile {
   last_name  String?
   birth_date DateTime?   @db.Date
   gender     String?
+  image_key  String?
   account    UserAccount @relation(fields: [account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 }
 
