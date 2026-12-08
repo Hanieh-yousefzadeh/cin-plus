@@ -30,13 +30,15 @@ test('media OpenAPI documents resumable chunks and scoped cancel and retry', () 
 test('generated MPEG-TS must contain complete aligned transport packets and readable video', async () => {
   const { execFileSync } = await import('node:child_process');
   const { mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { createHash } = await import('node:crypto');
   const { join } = await import('node:path');
   const { LocalMediaStorage } = await import('../dist/media/storage.js');
+  const { hlsFingerprint } = await import('../dist/media/integrity.js');
   const { inspectDownload, inspectVariant, render } = await import('../dist/media/ffmpeg.js');
   const root = await mkdtemp('/tmp/cin-media-ts-test-');
   try {
     const storage = new LocalMediaStorage(root);
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=854x480:d=0.5',
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=854x480:r=12:d=4.5',
       '-threads', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(root, 'source.mp4')]);
     const [output] = await render(storage, 'source.mp4', undefined, 'generated', 'hls', 480);
     assert.ok(await inspectVariant(storage, output.key));
@@ -49,10 +51,49 @@ test('generated MPEG-TS must contain complete aligned transport packets and read
     for (const broken of [Buffer.from([0x47]), original.subarray(0, -1), original.subarray(0, -188),
       misaligned, badHeader, Buffer.alloc(188 * 3, 0x47)]) {
       await writeFile(storage.path(key), broken);
-      await assert.rejects(inspectVariant(storage, output.key), /Invalid MPEG-TS|HLS segment integrity/);
+      await assert.rejects(inspectVariant(storage, output.key), /Invalid MPEG-TS|HLS segment integrity|Media is unavailable/);
     }
     await writeFile(storage.path(key), original);
     assert.ok(await inspectVariant(storage, output.key));
+    const variant = await readFile(storage.path(output.key), 'utf8');
+    const second = 'generated/480/00001.ts';
+    const fingerprint = second + '.sha256-blocks-v2';
+    const saved = await readFile(storage.path(fingerprint), 'utf8');
+    const seal = 'generated/480/hls.sha256';
+    const legacy = createHash('sha256').update(variant);
+    for (const segment of [key, second]) {
+      legacy.update(createHash('sha256').update(await readFile(storage.path(segment))).digest('hex'));
+    }
+    const legacyDigest = legacy.digest('hex');
+
+    const otherRevision = hlsFingerprint('different/480/00001.ts', createHash('sha256').update(variant).digest('hex'));
+    for (const invalid of [
+      saved.replace('sha256', 'sha512'),
+      saved.slice(0, -64),
+      otherRevision.header + saved.split('\n')[1],
+      (await readFile(storage.path(key + '.sha256-blocks-v2'), 'utf8')).split('\n')[0] + '\n' + saved.split('\n')[1],
+      saved.slice(0, -1) + (saved.endsWith('a') ? 'b' : 'a'),
+    ]) {
+      await writeFile(storage.path(fingerprint), invalid);
+      await assert.rejects(inspectVariant(storage, output.key), { status: 404 });
+    }
+    await writeFile(storage.path(fingerprint), saved);
+    const swapped = variant.replace('00000.ts', 'swap.ts').replace('00001.ts', '00000.ts').replace('swap.ts', '00001.ts');
+    await writeFile(storage.path(output.key), swapped);
+    await assert.rejects(inspectVariant(storage, output.key), { status: 404 });
+    await writeFile(storage.path(output.key), variant);
+
+    await storage.remove(fingerprint);
+    await storage.remove(seal);
+    await assert.rejects(inspectVariant(storage, output.key), { status: 404 });
+    assert.equal(await storage.inspect(fingerprint), null);
+    await writeFile(storage.path(seal), 'a'.repeat(64));
+    await assert.rejects(inspectVariant(storage, output.key), /HLS segment integrity/);
+    assert.equal(await storage.inspect(fingerprint), null);
+    await writeFile(storage.path(seal), legacyDigest);
+    assert.ok(await inspectVariant(storage, output.key));
+    assert.equal(await readFile(storage.path(fingerprint), 'utf8'), saved);
+
     const [download] = await render(storage, 'source.mp4', undefined, 'generated-download', 'download', 480);
     await inspectDownload(storage, download.key, download.size);
     await writeFile(storage.path(download.key), Buffer.alloc(Number(download.size)));

@@ -1,12 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, rmdir, lstat, writeFile } from 'node:fs/promises';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, open, readdir, rename, rm, rmdir, lstat, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve, relative, sep } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { CatalogError } from '../catalog/input.js';
 
 export const stagedPartTimeoutMs = 300_000;
+
+export interface MediaRead {
+  readonly size: bigint;
+  stream(range?: { start: number; end: number }): Readable;
+  close(): Promise<void>;
+}
 
 export interface MediaStorage {
   path(key: string): string;
@@ -18,6 +24,7 @@ export interface MediaStorage {
   list(key: string): Promise<string[]>;
   inspect(key: string): Promise<{ bytes: bigint; modified: number; directory: boolean } | null>;
   write(key: string, value: string): Promise<void>;
+  openRead(key: string): Promise<MediaRead | null>;
 }
 
 export class LocalMediaStorage implements MediaStorage {
@@ -34,6 +41,40 @@ export class LocalMediaStorage implements MediaStorage {
       throw new Error('Invalid private storage key.');
     }
     return resolve(this.root, key);
+  }
+
+  async openRead(key: string): Promise<MediaRead | null> {
+    const parts = this.path(key).split('/').filter(Boolean);
+    const name = parts.pop();
+    if (!name) return null;
+    const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+    let directory: FileHandle | undefined;
+    let file: FileHandle | undefined;
+    try {
+      // Pin every directory so replacement or a symlink cannot redirect a later open.
+      directory = await open('/', directoryFlags);
+      for (const part of parts) {
+        const parent = directory;
+        directory = await open('/proc/self/fd/' + parent.fd + '/' + part, directoryFlags);
+        await parent.close();
+      }
+      file = await open('/proc/self/fd/' + directory.fd + '/' + name,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const stat = await file.stat({ bigint: true });
+      if (!stat.isFile() || stat.size <= 0n || stat.size > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+      const handle = file;
+      file = undefined;
+      return {
+        size: stat.size,
+        stream: range => handle.createReadStream({ ...range, autoClose: false, highWaterMark: 64 * 1024 }),
+        close: () => handle.close(),
+      };
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
+      throw error;
+    } finally {
+      await Promise.all([directory?.close(), file?.close()]);
+    }
   }
 
   async prepare(key: string) {

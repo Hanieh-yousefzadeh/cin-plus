@@ -146,14 +146,17 @@ export async function resumeSubscriptionPeriods(tx: Transaction, userId: string,
 
 // Eligibility for consumers of the subscription ledger. A refunded period is retained for history only.
 export async function hasActiveSubscription(tx: Pick<Transaction, '$queryRaw'>, userId: string, asOf: bigint) {
+  return await activeSubscriptionEnd(tx, userId, asOf) !== null;
+}
+
+export async function activeSubscriptionEnd(tx: Pick<Transaction, '$queryRaw'>, userId: string, asOf: bigint) {
   const instant = timestampFromUs(asOf);
-  const [result] = await tx.$queryRaw<{ active: boolean }[]>`
-    SELECT EXISTS (
-      SELECT 1 FROM "SubscriptionPeriod" AS period JOIN "UserAccount" AS account ON account.id = period.user_id
+  const [result] = await tx.$queryRaw<{ end_us: bigint | null }[]>`
+      SELECT (extract(epoch FROM max(period.ends_at)) * 1000000)::bigint AS end_us
+      FROM "SubscriptionPeriod" AS period JOIN "UserAccount" AS account ON account.id = period.user_id
       WHERE period.user_id = ${userId}::uuid AND account.status = 'active'
         AND account.blocked_at IS NULL AND account.deleted_at IS NULL AND period.revoked_at IS NULL
         AND period.starts_at <= ${instant}::timestamptz AND period.ends_at > ${instant}::timestamptz
-    ) AS active
   `;
-  return result.active;
+  return result.end_us;
 }

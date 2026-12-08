@@ -199,8 +199,82 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.ok(initial.qualities.every(row => !row.download));
     assert.equal((await publish()).status, 204);
     assert.equal(await playbackReady(db, storage, movie), true);
+    const hlsPath = `/media/${movie}/editions/${initial.edition_id}/releases/${initial.id}/hls/master.m3u8`;
+    const master = await fetch(origin + hlsPath);
+    assert.equal(master.status, 200);
+    assert.equal(master.headers.get('cache-control'), 'private, no-store');
+    const masterText = await master.text();
+    const variantPath = masterText.split('\n').find(line => line.startsWith('/media/'));
+    assert.ok(variantPath);
+    assert.doesNotMatch(masterText, /outputs\/|file:|https?:/);
+    const playlist = await fetch(origin + variantPath);
+    assert.equal(playlist.status, 200);
+    const segmentPath = (await playlist.text()).split('\n').find(line => line.startsWith('/media/'));
+    assert.ok(segmentPath);
+    const segment = await fetch(origin + segmentPath);
+    assert.equal(segment.status, 200);
+    assert.equal(segment.headers.get('content-type'), 'video/mp2t');
+    assert.deepEqual(Buffer.from(await segment.arrayBuffer()),
+      await readFile(storage.path(initial.qualities[0].hls_playlist_key.replace(/stream\.m3u8$/, '00000.ts'))));
+    const segmentKey = initial.qualities[0].hls_playlist_key.replace(/stream\.m3u8$/, '00000.ts');
+    const validSegment = await readFile(storage.path(segmentKey));
+    const damagedSegment = Buffer.from(validSegment);
+    damagedSegment[40] ^= 1;
+    await writeFile(storage.path(segmentKey), damagedSegment);
+    assert.equal((await fetch(origin + segmentPath)).status, 404);
+    await writeFile(storage.path(segmentKey), validSegment);
+    await storage.remove(segmentKey + '.sha256-blocks-v2');
+    assert.equal((await fetch(origin + segmentPath)).status, 404);
+    // Previously sealed variants rebuild missing segment checksums from the original verified seal.
+    assert.equal(await refreshMedia(db, storage, movie), true);
+    const rebuilt = await fetch(origin + segmentPath);
+    assert.equal(rebuilt.status, 200);
+    assert.deepEqual(Buffer.from(await rebuilt.arrayBuffer()), validSegment);
+    assert.equal((await fetch(origin + segmentPath.replace(/00000\.ts$/, '99999.ts'))).status, 404);
+    assert.equal((await fetch(origin + segmentPath.replace('/480/', '/720/'))).status, 404);
+    assert.equal((await fetch(origin + segmentPath.replace(initial.id, randomUUID()))).status, 404);
+    await db.playableItem.update({ where: { catalog_item_id: movie }, data: { access_level: 'subscription' } });
+    assert.equal((await fetch(origin + segmentPath)).status, 401);
+    assert.equal((await fetch(origin + variantPath)).status, 401);
+    assert.equal((await fetch(origin + hlsPath)).status, 401);
+    await db.playableItem.update({ where: { catalog_item_id: movie }, data: { access_level: 'free' } });
     for (let attempt = 0; attempt < 3; attempt++) assert.equal(await step(), true);
-    assert.ok((await active()).qualities.every(row => row.download?.size_bytes > 0n));
+    const firstDownloads = await active();
+    assert.ok(firstDownloads.qualities.every(row => row.download?.size_bytes > 0n));
+    async function downloadUrl() {
+      const result = await fetch(origin + '/media/' + movie);
+      assert.equal(result.status, 200);
+      return (await result.json()).editions.find(edition => edition.edition === 'original').downloads[0].url;
+    }
+    const originalDownload = await downloadUrl();
+    const originalBytes = await readFile(storage.path(firstDownloads.qualities[0].download.object_key));
+    const full = await fetch(origin + originalDownload);
+    const etag = full.headers.get('etag');
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('content-length'), String(originalBytes.length));
+    assert.equal(full.headers.get('accept-ranges'), 'bytes');
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), originalBytes);
+    const mp4Key = firstDownloads.qualities[0].download.object_key;
+    const damagedMp4 = Buffer.from(originalBytes);
+    damagedMp4[2] ^= 1;
+    await writeFile(storage.path(mp4Key), damagedMp4);
+    assert.equal((await fetch(origin + originalDownload, { headers: { Range: 'bytes=0-7' } })).status, 404);
+    await writeFile(storage.path(mp4Key), originalBytes);
+    await Promise.all([
+      ['bytes=0-7', 0, 7], ['bytes=-11', originalBytes.length - 11, originalBytes.length - 1],
+      ['bytes=8-', 8, originalBytes.length - 1],
+    ].map(async ([range, start, end]) => {
+      const result = await fetch(origin + originalDownload, { headers: { Range: range, 'If-Range': etag } });
+      assert.equal(result.status, 206);
+      assert.equal(result.headers.get('content-range'), `bytes ${start}-${end}/${originalBytes.length}`);
+      assert.equal(result.headers.get('content-length'), String(end - start + 1));
+      assert.deepEqual(Buffer.from(await result.arrayBuffer()), originalBytes.subarray(start, end + 1));
+    }));
+    for (const range of ['bytes=bogus', 'bytes=0-2,nonsense', `bytes=${originalBytes.length}-`]) {
+      const result = await fetch(origin + originalDownload, { headers: { Range: range } });
+      assert.equal(result.status, 416);
+      assert.equal(result.headers.get('content-range'), 'bytes */' + originalBytes.length);
+    }
 
     const replacement = await upload(video, 'original');
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -230,6 +304,13 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.equal(await step(), true);
     const current = await active();
     assert.equal(current.source_id, replacement.sourceId);
+    assert.equal((await fetch(origin + originalDownload)).status, 404);
+    assert.equal((await fetch(origin + hlsPath)).status, 404);
+    const replacedDownload = await downloadUrl();
+    const restarted = await fetch(origin + replacedDownload, { headers: { Range: 'bytes=0-7', 'If-Range': etag } });
+    assert.equal(restarted.status, 200);
+    assert.notEqual(restarted.headers.get('etag'), etag);
+    assert.deepEqual(Buffer.from(await restarted.arrayBuffer()), await readFile(storage.path(current.qualities[0].download.object_key)));
     assert.ok(await readFile(storage.path((await db.sourceFile.findUniqueOrThrow({ where: { id: first.sourceId } })).object_key)));
 
     const segments = [];
@@ -254,6 +335,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     const state = await db.playableItem.findUniqueOrThrow({ where: { catalog_item_id: movie }, include: { item: true } });
     assert.equal(state.republish_required, true);
     assert.ok(state.item.published_at);
+    assert.equal((await fetch(origin + replacedDownload, { headers: { Range: 'bytes=0-7' } })).status, 206);
     for (const segment of segments) await writeFile(storage.path(segment.path), segment.bytes);
     assert.equal(await refreshMedia(db, storage, movie), true);
     assert.equal(await playbackReady(db, storage, movie), false);
@@ -274,6 +356,37 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       assert.equal((await publish()).status, 204);
       assert.equal(await playbackReady(db, storage, movie), true);
     }
+
+    const beforeRepair = await active();
+    const failedQuality = beforeRepair.qualities[0];
+    const oldKey = failedQuality.hls_playlist_key;
+    const oldSegment = oldKey.replace(/stream\.m3u8$/, '00000.ts');
+    const oldRecord = oldSegment + '.sha256-blocks-v2';
+    const record = await readFile(storage.path(oldRecord), 'utf8');
+    await writeFile(storage.path(oldRecord), record.slice(0, -1) + (record.endsWith('a') ? 'b' : 'a'));
+    await maintainMedia(db, storage, new AbortController().signal);
+    const damaged = await active();
+    assert.equal(damaged.qualities[0].hls_status, 'unhealthy');
+    assert.equal(damaged.qualities[1].hls_status, 'ready');
+    assert.doesNotMatch(await readFile(storage.path(damaged.hls.manifest_key), 'utf8'), /480\/stream\.m3u8/);
+
+    const repairPath = `/admin/media/items/${movie}/editions/${beforeRepair.edition_id}/qualities/480/regenerate`;
+    assert.equal((await call(repairPath, 'POST')).status, 202);
+    assert.equal(await step(), true);
+    assert.equal(await step(), true);
+    const repaired = await active();
+    assert.equal(repaired.qualities[0].hls_status, 'ready');
+    assert.notEqual(repaired.qualities[0].hls_playlist_key, oldKey);
+    const repairedMaster = await fetch(origin + `/media/${movie}/editions/${repaired.edition_id}/releases/${repaired.id}/hls/master.m3u8`);
+    assert.equal(repairedMaster.status, 200);
+    const repairedVariant = (await repairedMaster.text()).split('\n').find(line => line.includes('/hls/480/'));
+    assert.ok(repairedVariant);
+    const repairedPlaylist = await fetch(origin + repairedVariant);
+    assert.equal(repairedPlaylist.status, 200);
+    const repairedSegment = (await repairedPlaylist.text()).split('\n').find(line => line.startsWith('/media/'));
+    const repairedBody = await fetch(origin + repairedSegment);
+    assert.equal(repairedBody.status, 200);
+    assert.equal((await repairedBody.arrayBuffer()).byteLength > 0, true);
 
     const subtitles = await upload(Buffer.from('1\n00:00:00,000 --> 00:00:00,900\nسلام فارسی\n'), 'subtitle');
     assert.deepEqual(subtitles.jobIds, []);

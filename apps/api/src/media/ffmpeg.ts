@@ -4,6 +4,9 @@ import { readFile, lstat, open } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { MediaStorage } from './storage.js';
 import { inspectTransportStream } from './transport-stream.js';
+import { blockChecksum, checkHlsFingerprint, hlsFingerprint, integrityBlocks, sealOutput } from './integrity.js';
+import { readHlsVariant } from './hls-playlist.js';
+import { readPlaylist } from './delivery-files.js';
 import { positiveEnv } from './uploads.js';
 
 const formatList = 'mov,matroska,avi,mpegts,webm';
@@ -95,33 +98,46 @@ export async function inspectDownload(storage: MediaStorage, key: string, expect
 }
 
 export async function inspectVariant(storage: MediaStorage, key: string, seal = false) {
-  let total = await readableSize(storage, key);
-  if (total > 16n * 1024n * 1024n) throw new Error('Oversized HLS playlist.');
-  const content = await readFile(storage.path(key), 'utf8');
-  const lines = content.split(/\r?\n/).filter(Boolean);
-  const segments = lines.filter(line => !line.startsWith('#'));
-  if (lines[0] !== '#EXTM3U' || lines.at(-1) !== '#EXT-X-ENDLIST' || !segments.length ||
-      lines.filter(line => line.startsWith('#EXTINF:')).length !== segments.length ||
-      lines.some(line => line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP') || line.startsWith('#EXT-X-BYTERANGE'))) {
-    throw new Error('Invalid HLS playlist.');
-  }
-  const fingerprint = createHash('sha256').update(content);
+  const { content, playlistDigest, segments } = await readHlsVariant(storage, key);
+  let total = BigInt(Buffer.byteLength(content));
+  const sealKey = posix.join(posix.dirname(key), 'hls.sha256');
+  const aggregate = createHash('sha256').update(content);
+  const missing = new Map<string, string>();
   for (const segment of segments) {
-    if (!/^[0-9]+\.ts$/.test(segment)) throw new Error('Invalid HLS segment key.');
     const segmentKey = posix.join(posix.dirname(key), segment);
-    const bytes = await readableSize(storage, segmentKey);
-    const transport = await inspectTransportStream(storage.path(segmentKey));
-    if (transport.size !== bytes) throw new Error('Incomplete HLS segment.');
-    fingerprint.update(transport.checksum);
-    total += bytes;
-  }
-  const metadataKey = posix.join(posix.dirname(key), 'hls.sha256');
-  const digest = fingerprint.digest('hex');
-  if (seal) await storage.write(metadataKey, digest);
-  else if (await storage.inspect(metadataKey)) {
-    if (await readableSize(storage, metadataKey) !== 64n || await readFile(storage.path(metadataKey), 'utf8') !== digest) {
-      throw new Error('HLS segment integrity check failed.');
+    const file = await storage.openRead(segmentKey);
+    if (!file) throw new Error('Incomplete HLS segment.');
+    try {
+      const source = file;
+      const fingerprint = hlsFingerprint(segmentKey, playlistDigest);
+      const checksums: string[] = [];
+      async function* transportBlocks() {
+        for await (const block of integrityBlocks(source.stream())) {
+          checksums.push(blockChecksum(block));
+          yield block;
+        }
+      }
+      const transport = await inspectTransportStream(transportBlocks());
+      if (transport.size !== file.size) throw new Error('Incomplete HLS segment.');
+      const digests = checksums.join('');
+      if (seal) await storage.write(fingerprint.key, fingerprint.header + digests);
+      else if (!await checkHlsFingerprint(storage, fingerprint, file.size, digests)) {
+        missing.set(fingerprint.key, fingerprint.header + digests);
+      }
+      aggregate.update(transport.checksum);
+      total += file.size;
+    } finally {
+      await file.close();
     }
+  }
+  const legacyDigest = aggregate.digest('hex');
+  const boundSeal = 'cin-hls-sha256-v2:' + blockChecksum(Buffer.from(JSON.stringify([key, legacyDigest])));
+  if (seal) await storage.write(sealKey, boundSeal);
+  else {
+    const trustedSeal = await readPlaylist(storage, sealKey, 128);
+    if (trustedSeal !== boundSeal && trustedSeal !== legacyDigest) throw new Error('HLS segment integrity check failed.');
+    // Missing records can be reconstructed only after the complete output matches its trusted seal.
+    for (const [key, value] of missing) await storage.write(key, value);
   }
   return total;
 }
@@ -159,7 +175,7 @@ export async function render(storage: MediaStorage, source: string, subtitle: st
       : ['-movflags', '+faststart', 'video.mp4'];
     await invoke('ffmpeg', [...encode, ...output], signal, storage.path(dir));
     if (scope === 'download') await probe(storage, key, signal);
-    const size = scope === 'hls' ? await inspectVariant(storage, key, true) : await readableSize(storage, key);
+    const size = scope === 'hls' ? await inspectVariant(storage, key, true) : await sealOutput(storage, key);
     outputs.push({ resolution, key, size, duration });
   }
   if (subtitle) await storage.remove(root + '/persian.srt');
@@ -179,7 +195,11 @@ export async function writeMaster(storage: MediaStorage, key: string, variants: 
 export async function masterPlaylists(storage: MediaStorage, key: string) {
   const size = await readableSize(storage, key);
   if (size > 64n * 1024n) throw new Error('Invalid HLS master.');
-  const lines = (await readFile(storage.path(key), 'utf8')).split(/\r?\n/).filter(Boolean);
+  return parseMasterPlaylist(await readFile(storage.path(key), 'utf8'), key).map(entry => entry.key);
+}
+
+export function parseMasterPlaylist(content: string, key: string) {
+  const lines = content.split(/\r?\n/).filter(Boolean);
   const variants = lines.filter(line => !line.startsWith('#') || line.startsWith('#EXT-X-STREAM-INF:'));
   if (lines.some(line => line.startsWith('#') && !/^#(?:EXTM3U|EXT-X-VERSION:6|EXT-X-INDEPENDENT-SEGMENTS|EXT-X-STREAM-INF:.*)$/.test(line))) {
     throw new Error('Invalid HLS master tag.');
@@ -189,9 +209,9 @@ export async function masterPlaylists(storage: MediaStorage, key: string) {
   for (let index = 0; index < variants.length; index += 2) {
     if (!/^#EXT-X-STREAM-INF:BANDWIDTH=[1-9][0-9]*$/.test(variants[index])
         || !/^[a-f0-9-]+\/(480|720|1080)\/stream\.m3u8$/.test(variants[index + 1])) throw new Error('Invalid HLS master entry.');
-    playlists.push(posix.join(posix.dirname(key), variants[index + 1]));
+    playlists.push({ key: posix.join(posix.dirname(key), variants[index + 1]), tag: variants[index] });
   }
-  if (new Set(playlists).size !== playlists.length) throw new Error('Invalid HLS master.');
+  if (new Set(playlists.map(entry => entry.key)).size !== playlists.length) throw new Error('Invalid HLS master.');
   return playlists;
 }
 
