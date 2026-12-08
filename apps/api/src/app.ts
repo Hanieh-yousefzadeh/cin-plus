@@ -7,6 +7,7 @@ import { adminAuthRouter } from './admin-auth/routes.js';
 import { adminUsersRouter } from './admin-users/routes.js';
 import { adminSubscriptionPlanRouter } from './subscription-plans/routes.js';
 import { subscriptionOrderRouter } from './subscription-orders/routes.js';
+import { subscriptionPeriodRouter } from './subscription-periods/routes.js';
 import type { PaymentGateway } from './subscription-payments/gateway.js';
 import { createSubscriptionPaymentRouter } from './subscription-payments/routes.js';
 import type { CatalogMediaReadiness } from './catalog/lifecycle.js';
@@ -77,6 +78,7 @@ export function createApp(
   app.use('/me/content-requests', userContentRequestRouter);
   app.use('/me/subscription-orders', subscriptionOrderRouter);
   app.use('/me/subscription-orders', createSubscriptionPaymentRouter(paymentGateway));
+  app.use('/me/subscription-periods', subscriptionPeriodRouter);
   app.use(handleHttpError);
   return app;
 }

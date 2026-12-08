@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setUserBlocked } from '../dist/admin-users/service.js';
 import { synchronizeReceiptRefunds } from '../dist/finance/refunds.js';
-import { hasActiveSubscription } from '../dist/subscription-periods/service.js';
+import { appendManualPeriod, hasActiveSubscription } from '../dist/subscription-periods/service.js';
 import { dispatchFinancialSms, enqueueFinancialSms } from '../dist/finance/sms.js';
 import { durableMockStore } from '../dist/subscription-payments/mock-store.js';
 import { claimPaymentVerification, reconcileNextPayment, resumeEligiblePayments, runPaymentWorker } from '../dist/subscription-payments/worker.js';
@@ -138,6 +138,68 @@ async function fixture(t) {
 }
 
 const ordersPath = '/me/subscription-orders';
+
+test('subscription period history is private and reflects purchased queue, refund and unblock transitions', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const outsider = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan();
+  const attempts = await Promise.all(Array.from({ length: 4 }, async () =>
+    dispatched(f, user, await purchaseOrder(f, user, planId))));
+  const [endedAttempt, activeAttempt, revokedAttempt, queuedAttempt] = attempts;
+  const deliver = async (owner, attempt) => {
+    assert.equal(await verifyEvidence(f, owner, attempt, verifiedProof(attempt)), 'delivered');
+    return f.db.subscriptionPeriod.findUniqueOrThrow({ where: { order_id: attempt.order_id } });
+  };
+  const ended = await deliver(user, endedAttempt);
+  await f.db.subscriptionPeriod.update({ where: { id: ended.id }, data: {
+    starts_at: new Date('2025-01-01T00:00:00Z'), ends_at: new Date('2025-04-01T00:00:00Z'),
+  } });
+  const active = await deliver(user, activeAttempt);
+  const revoked = await deliver(user, revokedAttempt);
+  const refundedReceipt = await f.db.paymentReceipt.findUniqueOrThrow({ where: { id: revoked.funding_receipt_id } });
+  await synchronizeReceiptRefunds(f.db, refundedReceipt.id, refundVerifier(refundedReceipt, [externalRefund(refundedReceipt)]));
+  const queued = await deliver(user, queuedAttempt);
+  const manual = await appendManualPeriod(f.db, user.user_id, { value: 1, unit: 'month' });
+  assert.equal(manual.status, 'appended');
+  const foreign = await deliver(outsider, await dispatched(f, outsider, await purchaseOrder(f, outsider, planId)));
+
+  const call = await f.start();
+  const path = '/me/subscription-periods';
+  const get = (query = '', token = user.token) => call(path + query, token, undefined, undefined, 'GET');
+  const first = await get('?limit=2');
+  assert.equal(first.status, 200);
+  assert.equal(first.cacheControl, 'no-store');
+  assert.equal(first.body.nextCursor, active.id);
+  const second = await get('?limit=2&after=' + first.body.nextCursor);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.nextCursor, null);
+  const items = [...first.body.items, ...second.body.items];
+  assert.deepEqual(items.map(item => [item.id, item.status]), [
+    [queued.id, 'queued'], [active.id, 'active'], [ended.id, 'expired'],
+  ]);
+  for (const item of items) assert.deepEqual(Object.keys(item), ['id', 'status', 'startsAt', 'endsAt']);
+  assert.equal(items[0].startsAt, items[1].endsAt);
+  assert.equal(items[2].endsAt, '2025-04-01T00:00:00.000000Z');
+  assert.deepEqual((await get('', outsider.token)).body.items.map(item => item.id), [foreign.id]);
+  for (const query of ['?limit=0', '?limit=101', '?after=invalid', '?userId=' + outsider.user_id,
+    ...[foreign.id, manual.id, revoked.id].map(id => '?after=' + id)]) {
+    assert.equal((await get(query)).status, 400);
+  }
+  for (const token of ['', admin.token]) assert.equal((await get('', token)).status, 401);
+
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  assert.equal((await get()).status, 401);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  const renewed = await f.session(user.user_id);
+  const resumed = await get('', renewed.token);
+  assert.equal(resumed.status, 200);
+  assert.deepEqual(resumed.body.items.map(item => item.id), [queued.id, active.id, ended.id]);
+  assert.equal(resumed.body.items[0].startsAt, resumed.body.items[1].endsAt);
+  assert.notEqual(resumed.body.items[1].startsAt, items[1].startsAt);
+  assert.ok((await f.db.subscriptionPeriod.findUniqueOrThrow({ where: { id: revoked.id } })).revoked_at);
+});
 
 test('user order history is private, paginated and limited to visible statuses and approved fields', async t => {
   const f = await fixture(t);
