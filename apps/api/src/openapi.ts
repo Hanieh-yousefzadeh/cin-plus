@@ -11,6 +11,7 @@ import { adminSubscriptionPeriodPaths } from './subscription-periods/admin-opena
 import { catalogPaths, discoveryPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.js';
 import { contentRequestPaths } from './content-requests/openapi.js';
 import { mediaPaths } from './media/openapi.js';
+import { staticPagePaths } from './static-pages/openapi.js';
 import { homepagePaths } from './homepage/openapi.js';
 import { mediaDeliveryPaths } from './media/delivery-openapi.js';
 import { registrationPaths } from './registration/openapi.js';
@@ -61,6 +62,7 @@ export const openApiDocument = {
     ...mediaPaths,
     ...mediaDeliveryPaths,
     ...homepagePaths,
+    ...staticPagePaths,
     ...registrationPaths,
     ...userAuthPaths,
     ...userProfilePaths,

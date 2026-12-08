@@ -29,6 +29,7 @@ import { createRegistrationRouter } from './registration/routes.js';
 import type { RegistrationDelivery } from './registration/sms.js';
 import type { EmailChangeDelivery } from './user-auth/email-change.js';
 import { createUserAuthRouter } from './user-auth/routes.js';
+import { adminStaticPagesRouter, staticPagesRouter } from './static-pages/routes.js';
 import { userProfileRouter } from './user-profile/routes.js';
 
 export function createApp(
@@ -61,6 +62,8 @@ export function createApp(
 
   app.use('/homepage', homepageRouter);
   app.use('/admin/homepage', adminHomepageRouter);
+  app.use('/pages', staticPagesRouter);
+  app.use('/admin/pages', adminStaticPagesRouter);
   app.use('/admin/auth', adminAuthRouter);
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/users', adminSubscriptionPeriodRouter);
