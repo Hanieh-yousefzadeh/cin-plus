@@ -7,6 +7,7 @@ import { inspectTransportStream } from './transport-stream.js';
 import { blockChecksum, checkHlsFingerprint, hlsFingerprint, integrityBlocks, sealOutput } from './integrity.js';
 import { readHlsVariant } from './hls-playlist.js';
 import { readPlaylist } from './delivery-files.js';
+import { CatalogError } from '../catalog/input.js';
 import { positiveEnv } from './uploads.js';
 
 const formatList = 'mov,matroska,avi,mpegts,webm';
@@ -50,6 +51,23 @@ export async function probe(storage: MediaStorage, key: string, signal?: AbortSi
   return { height: video.height as number, duration: BigInt(Math.round(duration * 1000)) };
 }
 
+export async function probeTrailer(storage: MediaStorage, key: string) {
+  const signal = AbortSignal.timeout(10_000);
+  try {
+    const output = await invoke('ffprobe', [
+      '-v', 'error', '-protocol_whitelist', 'file', '-max_alloc', '67108864',
+      '-f', 'mov', '-enable_drefs', '0', '-select_streams', 'v:0', '-show_entries',
+      'stream=height', '-of', 'csv=p=0', storage.path(key),
+    ], signal);
+    if (!/^[1-9]\d*\s*$/.test(output)) throw new Error('No video stream.');
+  } catch (error) {
+    if (signal.aborted || (error instanceof Error && 'code' in error)) {
+      throw new CatalogError(503, 'Trailer validation is unavailable.');
+    }
+    throw new CatalogError(400, 'Invalid MP4 trailer.');
+  }
+}
+
 async function readableSize(storage: MediaStorage, key: string) {
   const path = storage.path(key);
   const stats = await lstat(path, { bigint: true });
@@ -66,7 +84,7 @@ async function readableSize(storage: MediaStorage, key: string) {
 }
 
 // FFmpeg produces non-fragmented fast-start MP4. Check the file framing again before an older asset is activated.
-export async function inspectDownload(storage: MediaStorage, key: string, expected: bigint) {
+export async function inspectDownload(storage: MediaStorage, key: string, expected: bigint, maxBoxes = Infinity) {
   const size = await readableSize(storage, key);
   if (size !== expected || size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Invalid download size.');
   const file = await open(storage.path(key), 'r');
@@ -75,6 +93,7 @@ export async function inspectDownload(storage: MediaStorage, key: string, expect
     let offset = 0n;
     const kinds = new Set<string>();
     while (offset < size) {
+      if (--maxBoxes < 0) throw new Error('Too many MP4 boxes.');
       if (size - offset < 8n || (await file.read(header, 0, 8, Number(offset))).bytesRead !== 8) {
         throw new Error('Incomplete MP4 box.');
       }

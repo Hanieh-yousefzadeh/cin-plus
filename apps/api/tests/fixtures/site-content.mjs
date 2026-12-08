@@ -5,7 +5,7 @@ import { createApp } from '../../dist/app.js';
 import { disconnectDatabase, getDatabase } from '../../dist/database.js';
 import { startHttpServer } from '../../dist/server.js';
 
-export async function siteFixture(t, cleanup) {
+export async function siteFixture(t, cleanup, storage) {
   const url = new URL(process.env.TEST_DATABASE_URL ?? '');
   assert.ok(['postgresql:', 'postgres:'].includes(url.protocol));
   assert.equal(url.host + url.pathname, '127.0.0.1:55433/cin_plus_test');
@@ -47,7 +47,7 @@ export async function siteFixture(t, cleanup) {
   const admin = await login('admin');
   const user = await login('user');
   const expired = await login('admin', true);
-  server = await startHttpServer('127.0.0.1', 0, createApp(), async () => {});
+  server = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, storage), async () => {});
   const origin = 'http://127.0.0.1:' + server.server.address().port;
 
   async function call(path, { method = 'GET', token, body } = {}) {
@@ -89,5 +89,5 @@ export async function siteFixture(t, cleanup) {
     });
     return request;
   }
-  return { db, admin, user, expired, call, queuedWrite };
+  return { db, admin, user, expired, call, queuedWrite, origin, userId };
 }

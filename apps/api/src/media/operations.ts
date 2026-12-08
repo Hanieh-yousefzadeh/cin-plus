@@ -21,12 +21,12 @@ async function bytesOnDisk(storage: MediaStorage, key: string): Promise<bigint> 
 export async function storageUsage(db: Database, storage: MediaStorage, playable?: string) {
   if (!playable) {
     return (await bytesOnDisk(storage, 'uploads') + await bytesOnDisk(storage, 'sources')
-      + await bytesOnDisk(storage, 'outputs')).toString();
+      + await bytesOnDisk(storage, 'outputs') + await bytesOnDisk(storage, 'assets') + await bytesOnDisk(storage, 'support')).toString();
   }
   if (!await db.playableItem.findUnique({ where: { catalog_item_id: playable }, select: { kind: true } })) missing();
   const uploads = await db.uploadSession.findMany({ where: { playable_id: playable }, select: { id: true } });
   const releases = await db.mediaRelease.findMany({ where: { playable_id: playable }, select: { id: true } });
-  let total = 0n;
+  let total = await bytesOnDisk(storage, 'assets/items/' + playable) + await bytesOnDisk(storage, 'assets/trailers/' + playable);
   for (const upload of uploads) total += await bytesOnDisk(storage, 'uploads/' + upload.id) + await bytesOnDisk(storage, 'sources/' + upload.id);
   for (const release of releases) total += await bytesOnDisk(storage, 'outputs/' + release.id);
   return total.toString();
@@ -70,6 +70,14 @@ export async function cleanupTemporary(db: Database, storage: MediaStorage, rete
     try { await operation(); } catch { failures++; }
   };
   const remove = (key: string) => clean(() => storage.remove(key));
+  for (const id of await storage.list('uploads/assets')) await clean(async () => {
+    if (!idKey.test(id)) return;
+    const key = 'uploads/assets/' + id;
+    const entry = await storage.inspect(key);
+    if (entry && entry.modified < Math.min(cutoff, Date.now() - stagedPartTimeoutMs - 60_000)) {
+      await storage.remove(key);
+    }
+  });
   const sessions = await db.uploadSession.findMany({ where: {
     OR: [{ status: 'open', expires_at: { lte: new Date() } }, { status: { in: ['expired', 'completed'] } }],
   }, select: { id: true, playable_id: true } });
