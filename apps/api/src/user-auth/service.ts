@@ -124,8 +124,14 @@ export async function finishUserLogin(tx: Transaction, config: AuthConfig, curre
 }
 
 export async function findUserSession(db: Database, token: string) {
-  const [session] = await db.$queryRaw<UserSession[]>`
-    SELECT s.id, s.user_id FROM "AuthSession" AS s JOIN "UserAccount" AS u ON u.id = s.user_id
+  const session = await findCurrentUserSession(db, token);
+  return session ? { id: session.id, user_id: session.user_id } : undefined;
+}
+
+export async function findCurrentUserSession(db: Pick<Transaction, '$queryRaw'>, token: string) {
+  const [session] = await db.$queryRaw<(UserSession & { expires_us: bigint })[]>`
+    SELECT s.id, s.user_id, (extract(epoch FROM s.expires_at) * 1000000)::bigint AS expires_us
+    FROM "AuthSession" AS s JOIN "UserAccount" AS u ON u.id = s.user_id
     WHERE s.token_digest = ${tokenDigest(token)} AND s.domain = 'user' AND s.admin_id IS NULL
       AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
       AND u.status = 'active' AND u.blocked_at IS NULL AND u.deleted_at IS NULL
