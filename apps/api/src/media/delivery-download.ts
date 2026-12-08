@@ -7,14 +7,18 @@ export function downloadAsset(delivery: Awaited<ReturnType<typeof loadDelivery>>
   return asset;
 }
 
+const maxEmptyRangeMembers = 16;
+
 export function byteRange(header: string | undefined, size: bigint) {
   if (header === undefined) return undefined;
   const field = /^bytes=(.*)$/i.exec(header.trim());
   if (!field) return null;
-  const members = field[1].split(',');
+  const rawMembers = field[1].split(',');
+  const members = rawMembers.length === 1 ? rawMembers : rawMembers.map(member => member.trim()).filter(Boolean);
+  if (members.length === 0 || rawMembers.length - members.length > maxEmptyRangeMembers) return null;
   if (members.length > 1) {
     for (const member of members) {
-      const range = /^(\d*)-(\d*)$/.exec(member.trim());
+      const range = /^(\d*)-(\d*)$/.exec(member);
       if (!range || (!range[1] && !range[2]) ||
           (range[1] && range[2] && BigInt(range[2]) < BigInt(range[1]))) return null;
     }

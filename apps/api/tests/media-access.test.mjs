@@ -17,6 +17,12 @@ test('media access uses the existing bearer format and distinguishes guests from
 
 test('range parsing bounds offsets and playlist delivery rejects external URI tags', () => {
   assert.equal(byteRange('bytes=0-1, 4-5', 10n), undefined);
+  assert.equal(byteRange('bytes=0-1,,4-5', 10n), undefined);
+  assert.equal(byteRange('bytes= ,0-1, ,4-5,,', 10n), undefined);
+  assert.deepEqual(byteRange('bytes=,, 4-5,', 10n), { start: 4, end: 5 });
+  assert.equal(byteRange('bytes=,,10-,', 10n), null);
+  assert.equal(byteRange('bytes=,,', 10n), null);
+  assert.equal(byteRange('bytes=0-1' + ','.repeat(17), 10n), null);
   assert.deepEqual(byteRange('bytes=2-100', 5n), { start: 2, end: 4 });
   assert.deepEqual(byteRange('bytes=-9999999999999999999999', 5n), { start: 0, end: 4 });
   for (const value of ['bytes=-0', 'bytes=5-', 'bytes=3-2', 'bytes=1-2,foo', 'bytes=3-2,0-1']) assert.equal(byteRange(value, 5n), null);

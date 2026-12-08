@@ -195,6 +195,15 @@ test('media entitlements and active transfer revocation across API instances', {
     assert.equal(multiple.headers.get('accept-ranges'), 'bytes');
     assert.equal(await multiple.text(), '0123456789');
 
+    for (const Range of ['bytes=0-1,,4-5', 'bytes= ,0-1,,, 4-5,']) {
+      const result = await request(free.downloadUrl, undefined, { headers: { Range } });
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get('content-range'), null);
+      assert.equal(result.headers.get('content-length'), '10');
+      assert.equal(result.headers.get('etag'), etag);
+      assert.equal(await result.text(), '0123456789');
+    }
+
     const single = await request(free.downloadUrl, undefined, { headers: { Range: 'bytes=4-5', 'If-Range': etag } });
     assert.equal(single.status, 206);
     assert.equal(single.headers.get('content-range'), 'bytes 4-5/10');
