@@ -56,7 +56,7 @@ export async function probeTrailer(storage: MediaStorage, key: string) {
   try {
     const output = await invoke('ffprobe', [
       '-v', 'error', '-protocol_whitelist', 'file', '-max_alloc', '67108864',
-      '-f', 'mov', '-enable_drefs', '0', '-select_streams', 'v:0', '-show_entries',
+      '-f', 'mov', '-enable_drefs', '0', '-select_streams', 'V:0', '-show_entries',
       'stream=height', '-of', 'csv=p=0', storage.path(key),
     ], signal);
     if (!/^[1-9]\d*\s*$/.test(output)) throw new Error('No video stream.');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -89,6 +89,13 @@ test('managed catalog assets and private profile images on isolated PostgreSQL',
     const trailer = '/admin' + movieRoute + '/trailer-file';
     assert.equal((await upload(trailer, admin, png, 'video/mp4')).status, 400);
     assert.equal((await upload(trailer, admin, mp4, 'video/mp4')).status, 204);
+    const cover = join(root, 'cover.png');
+    const audio = join(root, 'audio-with-cover.mp4');
+    await writeFile(cover, png);
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+      '-i', 'sine=frequency=440:duration=0.2', '-i', cover, '-map', '0:a', '-map', '1:v',
+      '-c:a', 'aac', '-c:v', 'png', '-disposition:v', 'attached_pic', audio]);
+    assert.equal((await upload(trailer, admin, await readFile(audio), 'video/mp4')).status, 400);
     assert.equal((await request(movieRoute + '/image')).status, 404);
     assert.equal((await request(movieRoute + '/trailer')).status, 404);
     await db.catalogItem.updateMany({ where: { id: { in: [movie, series] } }, data: { published_at: new Date() } });
