@@ -2,7 +2,7 @@ import express from 'express';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { fields } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
+import { siteContentWrite } from '../site-content-write.js';
 import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
 import { pageChanges, pageKey } from './input.js';
 import { readPage, updatePage } from './service.js';
@@ -23,7 +23,7 @@ adminStaticPagesRouter.patch('/:page', json, endpoint(async (db, request, respon
   fields(request.query, []);
   const key = pageKey(request.params.page);
   const changes = pageChanges(key, request.body);
-  await catalogWrite(db, response.locals.adminSession, tx => updatePage(tx, key, changes));
+  await siteContentWrite(db, response.locals.adminSession, key, tx => updatePage(tx, key, changes));
   response.status(204).end();
 }));
 adminStaticPagesRouter.use(handleBodyError);

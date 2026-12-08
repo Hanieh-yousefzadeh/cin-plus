@@ -3,17 +3,21 @@ import type { AdminSession } from '../admin-auth/service.js';
 import type { Database, Transaction } from '../user-auth/service.js';
 import { access, CatalogError, type draft } from './input.js';
 
+export async function requireActiveAdminSession(tx: Transaction, session: AdminSession) {
+  const [active] = await tx.$queryRaw<{ id: string }[]>`
+    WITH locked_session AS MATERIALIZED (
+      SELECT id, expires_at FROM "AuthSession"
+      WHERE id = ${session.id}::uuid AND admin_id = ${session.admin_id}::uuid
+        AND domain = 'admin' AND user_id IS NULL AND revoked_at IS NULL FOR SHARE
+    )
+    SELECT id FROM locked_session WHERE expires_at > clock_timestamp()
+  `;
+  if (!active) throw new CatalogError(401, 'Authentication failed.');
+}
+
 export function catalogWrite<T>(db: Database, session: AdminSession, write: (tx: Transaction) => Promise<T>, timeout?: number) {
   return db.$transaction(async tx => {
-    const [active] = await tx.$queryRaw<{ id: string }[]>`
-      WITH locked_session AS MATERIALIZED (
-        SELECT id, expires_at FROM "AuthSession"
-        WHERE id = ${session.id}::uuid AND admin_id = ${session.admin_id}::uuid
-          AND domain = 'admin' AND user_id IS NULL AND revoked_at IS NULL FOR SHARE
-      )
-      SELECT id FROM locked_session WHERE expires_at > clock_timestamp()
-    `;
-    if (!active) throw new CatalogError(401, 'Authentication failed.');
+    await requireActiveAdminSession(tx, session);
     return write(tx);
   }, { isolationLevel: 'ReadCommitted', timeout });
 }

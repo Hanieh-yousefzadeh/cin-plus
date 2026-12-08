@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { siteFixture } from './fixtures/site-content.mjs';
 
 test('Static pages and contact settings on isolated PostgreSQL', { timeout: 30000 }, async t => {
-  const { db, admin, user, expired, call } = await siteFixture(t, async db => {
+  const { db, admin, user, expired, call, queuedWrite } = await siteFixture(t, async db => {
     await db.staticPage.deleteMany({ where: { page_key: { in: ['about', 'contact'] } } });
   });
   const read = key => call('/pages/' + key);
@@ -39,7 +39,8 @@ test('Static pages and contact settings on isolated PostgreSQL', { timeout: 3000
   await t.test('rejects unknown fields, invalid contact values and unsafe social links', async () => {
     const before = (await read('contact')).data;
     for (const body of [
-      {}, { page_key: 'about' }, { updated_at: null }, { phone: 'call me' }, { email: 'bad email' }, { address: false },
+      {}, { page_key: 'about' }, { updated_at: null }, { phone: 'call me' }, { email: 'bad email' }, { email: 'name@-example.test' }, { email: 'name@example.test:443' },
+      { email: 'name..alias@example.test' }, { address: false },
       { body: null }, { body: 'x'.repeat(20_001) },
       ...['javascript:alert(1)', '//example.test', 'https://name:password@example.test', 'https:///example.test']
         .map(url => ({ socialLinks: [{ label: 'پیوند', url }] })),
@@ -47,6 +48,13 @@ test('Static pages and contact settings on isolated PostgreSQL', { timeout: 3000
       { socialLinks: Array(21).fill(links[0]) },
     ]) assert.equal((await update('contact', body)).status, 400, JSON.stringify(body).slice(0, 100));
     assert.equal((await update('about', { phone: '+98 21 1234' })).status, 400);
+    assert.deepEqual((await read('contact')).data, before);
+  });
+
+  await t.test('revoking a waiting administrator session rejects the contact update', async () => {
+    const before = (await read('contact')).data;
+    const result = await queuedWrite('/admin/pages/contact', 62717004, 'PATCH', { body: 'تغییر غیرمجاز' }, 'revoke');
+    assert.equal(result.status, 401);
     assert.deepEqual((await read('contact')).data, before);
   });
 

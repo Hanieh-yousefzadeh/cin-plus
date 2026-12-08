@@ -1,3 +1,4 @@
+import { domainToASCII } from 'node:url';
 import { fields, invalid, text } from '../catalog/input.js';
 import { missing } from '../catalog/service.js';
 
@@ -28,9 +29,18 @@ function publicPhone(value: unknown) {
   return phone;
 }
 
+const mailAtom = /^[\p{L}\p{M}\p{N}!#$%&'*+\-/=?^_\x60{|}~]+$/u;
+const domainLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
 function publicEmail(value: unknown) {
   const email = optionalText(value, 254);
-  if (email && !/^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/u.test(email)) invalid();
+  if (!email) return email;
+
+  const [local, domain, extra] = email.split('@');
+  if (!domain || extra !== undefined || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain) ||
+      !local.split('.').every(part => mailAtom.test(part)) || Buffer.byteLength(local) > 64) invalid();
+  const labels = domainToASCII(domain).split('.');
+  if (labels.length < 2 || !labels.every(label => domainLabel.test(label))) invalid();
   return email;
 }
 

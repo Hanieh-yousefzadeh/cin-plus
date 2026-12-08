@@ -8,11 +8,6 @@ export const homepageLimit = 24;
 const recommendationPurpose = 'recommendations';
 const position = { display_order: 'asc' } as const;
 
-export async function lockHomepage(tx: Transaction) {
-  // Serialize replacements and permutations across API instances, including the initially empty homepage.
-  await tx.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(62717002::bigint)) AS homepage`;
-}
-
 async function configuration(tx: Transaction) {
   const slider = await tx.homepageSliderItem.findMany({ orderBy: position, take: homepageLimit });
   const sections = await tx.homepageSection.findMany({

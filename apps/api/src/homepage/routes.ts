@@ -2,9 +2,9 @@ import express from 'express';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { fields, invalid, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
+import { siteContentWrite } from '../site-content-write.js';
 import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
-import { adminHomepage, createSection, homepageLimit, lockHomepage, orderSections, publicHomepage,
+import { adminHomepage, createSection, homepageLimit, orderSections, publicHomepage,
   replaceRecommendations, replaceSectionItems, replaceSlider, replaceStars } from './service.js';
 
 export const homepageRouter = express.Router();
@@ -35,10 +35,7 @@ adminHomepageRouter.get('/', endpoint(async (db, request, response) => {
 adminHomepageRouter.post('/sections', json, endpoint(async (db, request, response) => {
   fields(request.query, []);
   const { title } = fields(request.body, ['title']);
-  const section = await catalogWrite(db, response.locals.adminSession, async tx => {
-    await lockHomepage(tx);
-    return createSection(tx, title);
-  });
+  const section = await siteContentWrite(db, response.locals.adminSession, 'homepage', tx => createSection(tx, title));
   response.status(201).json(section);
 }));
 
@@ -49,10 +46,7 @@ for (const [path, replace] of [
   adminHomepageRouter.put(path, json, endpoint(async (db, request, response) => {
     fields(request.query, []);
     const selected = ids(request.body);
-    await catalogWrite(db, response.locals.adminSession, async tx => {
-      await lockHomepage(tx);
-      await replace(tx, selected);
-    });
+    await siteContentWrite(db, response.locals.adminSession, 'homepage', tx => replace(tx, selected));
     response.status(204).end();
   }));
 }
@@ -61,10 +55,7 @@ adminHomepageRouter.put('/sections/:id/items', json, endpoint(async (db, request
   fields(request.query, []);
   const section = uuid(request.params.id);
   const selected = ids(request.body);
-  await catalogWrite(db, response.locals.adminSession, async tx => {
-    await lockHomepage(tx);
-    await replaceSectionItems(tx, section, selected);
-  });
+  await siteContentWrite(db, response.locals.adminSession, 'homepage', tx => replaceSectionItems(tx, section, selected));
   response.status(204).end();
 }));
 

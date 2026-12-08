@@ -7,7 +7,7 @@ import { createItem } from '../dist/catalog/service.js';
 test('Homepage management and publication on isolated PostgreSQL', { timeout: 30000 }, async t => {
   const items = [], people = [], sections = [];
   let seasonId;
-  const { db, admin, user, expired, call } = await siteFixture(t, async db => {
+  const { db, admin, user, expired, call, queuedWrite } = await siteFixture(t, async db => {
     await db.homepageSection.deleteMany({ where: { OR: [{ id: { in: sections } }, { purpose: 'recommendations' }] } });
     await db.person.deleteMany({ where: { id: { in: people } } });
     await db.urlRecord.deleteMany({ where: { OR: [{ catalog_item_id: { in: items } }, ...(seasonId ? [{ season_id: seasonId }] : [])] } });
@@ -64,8 +64,13 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
   await t.test('orders slider and stars, validates references, and hides drafts', async () => {
     assert.equal((await manage('/slider', { ids: [series, draft, movie] })).status, 204);
     assert.equal((await manage('/stars', { ids: people.toReversed() })).status, 204);
-    assert.deepEqual(ids((await page()).slider), [series, movie]);
-    assert.deepEqual(ids((await page()).stars), people.toReversed());
+    const publicPage = await page();
+    assert.deepEqual(ids(publicPage.slider), [series, movie]);
+    assert.deepEqual(Object.keys(publicPage.slider[1]).sort(), [
+      'access', 'ageRating', 'country', 'hasTrailer', 'id', 'imageKey', 'kind', 'language', 'path', 'title', 'year',
+    ].sort());
+    assert.deepEqual(ids(publicPage.stars), people.toReversed());
+    assert.deepEqual(Object.keys(publicPage.stars[0]).sort(), ['firstName', 'id', 'imageKey', 'lastName', 'path']);
     for (const invalid of [[episode], [movie, movie.toUpperCase()], [randomUUID()]]) {
       assert.equal((await manage('/slider', { ids: invalid })).status, 400);
     }
@@ -102,6 +107,12 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
     assert.equal((await manage(firstItems, { ids: [movie, episode] })).status, 204);
     assert.deepEqual(ids((await page()).sections[1].items), [movie, episode]);
     assert.equal(await db.catalogItem.count({ where: { id: { in: items } } }), items.length);
+  });
+
+  await t.test('a queued homepage write cannot use a session that expires while waiting', async () => {
+    const before = (await call('/admin/homepage', { token: admin })).data;
+    assert.equal((await queuedWrite('/admin/homepage/slider', 62717002, 'PUT', { ids: [] }, 'expire')).status, 401);
+    assert.deepEqual((await call('/admin/homepage', { token: admin })).data, before);
   });
 
   await t.test('failed database replacement rolls back and concurrent lists never interleave', async () => {
