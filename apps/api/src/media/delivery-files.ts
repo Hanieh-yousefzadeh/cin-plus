@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import type { Response } from 'express';
-import { pipeline } from 'node:stream/promises';
+import { finished } from 'node:stream/promises';
+import { CatalogError } from '../catalog/input.js';
 import { mediaUnavailable } from './delivery-access.js';
 import type { MediaRead, MediaStorage } from './storage.js';
 
@@ -37,7 +39,7 @@ type AuthorizationWindow = { nowUs: bigint; untilUs: bigint | null };
 
 export async function streamMedia(
   response: Response, file: MediaRead, authorize: () => Promise<AuthorizationWindow>,
-  prepare: () => void, range?: { start: number; end: number },
+  prepare: () => void, range?: { start: number; end: number }, now = () => performance.now(),
 ) {
   let nextCheck = 0;
   let timer: NodeJS.Timeout | undefined;
@@ -55,39 +57,60 @@ export async function streamMedia(
   function check() {
     if (pending) return pending;
     clearTimeout(timer);
-    const startedAt = performance.now();
-    pending = authorize().then(({ nowUs, untilUs }) => {
+    const startedAt = now();
+    let timeout: NodeJS.Timeout;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => reject(unavailable()), 5000);
+    });
+    pending = Promise.race([authorize(), deadline]).then(({ nowUs, untilUs }) => {
       const interval = untilUs === null ? transferRecheckMs : Math.min(transferRecheckMs, Number(untilUs - nowUs) / 1000);
       nextCheck = startedAt + interval;
-      if (!controller.signal.aborted) {
-        timer = setTimeout(() => { void check().catch(abort); }, Math.max(1, nextCheck - performance.now()));
+      if (!controller.signal.aborted && now() < nextCheck) {
+        timer = setTimeout(() => { void check().catch(abort); }, Math.max(1, nextCheck - now()));
       }
-    }).finally(() => { pending = undefined; });
+    }).finally(() => { clearTimeout(timeout); pending = undefined; });
     return pending;
+  }
+
+  function unavailable() {
+    return new CatalogError(503, 'Media authorization is temporarily unavailable.');
+  }
+
+  function current() {
+    return !pending && now() < nextCheck;
   }
 
   response.once('close', close);
   try {
     if (response.destroyed) return;
     await check();
-    if (response.destroyed) return;
-    prepare();
-    if (response.req.method === 'HEAD') {
-      response.end();
-      return;
-    }
-    const input = file.stream(range);
-    source = input;
-    async function* authorizedChunks() {
+    if (controller.signal.aborted) return;
+    if (response.req.method !== 'HEAD') {
+      const input = file.stream(range);
+      source = input;
       for await (const chunk of input) {
-        if (pending || performance.now() >= nextCheck) await check();
+        for (let retries = 0; !current() && !controller.signal.aborted; retries++) {
+          if (retries === 2) throw unavailable();
+          await check();
+        }
         if (controller.signal.aborted) return;
-        yield chunk;
+        if (!response.headersSent) prepare();
+        // Write in this continuation, before an asynchronous stream stage can queue the chunk.
+        if (!response.write(chunk)) await once(response, 'drain', { signal: controller.signal });
+      }
+    } else {
+      for (let retries = 0; !current() && !controller.signal.aborted; retries++) {
+        if (retries === 2) throw unavailable();
+        await check();
       }
     }
-    await pipeline(authorizedChunks(), response, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    if (!response.headersSent) prepare();
+    response.end();
+    await finished(response, { cleanup: true });
   } catch (error) {
-    if (!response.destroyed) throw error;
+    if (response.headersSent) abort();
+    else if (!response.destroyed) throw error;
   } finally {
     response.off('close', close);
     controller.abort();
