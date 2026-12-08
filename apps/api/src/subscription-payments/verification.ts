@@ -5,29 +5,24 @@ import type { PaymentAttempt, PaymentReceipt, PaymentReceiptHoldReason, Subscrip
 import { planPurchasedPeriod, purchasedQueueCapacity } from '../subscription-periods/service.js';
 import { timestampFromUs } from '../subscription-periods/calendar.js';
 import { type Database, type Transaction } from '../user-auth/service.js';
-import { callGateway, type GatewayVerification, type PaymentGateway, type VerifiedPayment } from './gateway.js';
+import { callGateway, gatewayReference, paymentReconciliationDelaySeconds, type GatewayVerification, type PaymentGateway, type VerifiedPayment } from './gateway.js';
 
 type VerificationTarget = { userId: string; orderId: string; attemptId: string };
-type LockedAttempt = PaymentAttempt & { started_in_time: boolean };
+type LockedAttempt = PaymentAttempt & { started_in_time: boolean; dispatch_result_lost: boolean };
 type LockedPayment = {
   tx: Transaction; order: SubscriptionOrder; attempt: LockedAttempt;
   planActive: boolean; account: { eligible: boolean; status: string };
 };
 type Hold = Exclude<PaymentReceiptHoldReason, 'account_blocked'>;
 
-function reference(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 512 && value.length > 0 &&
-    value.isWellFormed() && value.trim() === value && !/\p{Cc}/u.test(value);
-}
-
 function checkEvidence(result: GatewayVerification, attempt: PaymentAttempt) {
   if (result.kind === 'pending') return;
   const correlated = result.provider === attempt.provider && result.merchantScope === attempt.merchant_scope &&
-    result.attemptId === attempt.id && result.orderId === attempt.order_id && reference(result.sessionReference) &&
+    result.attemptId === attempt.id && result.orderId === attempt.order_id && gatewayReference(result.sessionReference) &&
     (attempt.gateway_ref === null || attempt.gateway_ref === result.sessionReference);
   const knownOutcome = ['paid', 'failed', 'cancelled', 'expired'].includes(result.kind);
   if (!correlated || !knownOutcome || (result.kind === 'paid' && (
-    !reference(result.receiptReference) || !reference(result.unit) || result.unit.length > 32 ||
+    !gatewayReference(result.receiptReference) || !gatewayReference(result.unit) || result.unit.length > 32 ||
     typeof result.amount !== 'bigint' || result.amount <= 0n || result.amount > 9_223_372_036_854_775_807n ||
     (result.paidAt !== null && (!(result.paidAt instanceof Date) || !Number.isFinite(result.paidAt.getTime())))
   ))) throw new CatalogError(409, 'Payment evidence could not be matched.');
@@ -45,12 +40,11 @@ export async function verifySubscriptionPayment(db: Database, target: Verificati
   const result = await callGateway(signal => gateway.verifyPayment({
     attemptId: known.id, orderId: known.order_id, sessionReference: known.gateway_ref, signal,
   }));
-  if (!result || typeof result !== 'object') throw new CatalogError(503, 'Payment verification is unavailable.');
-
-  return withPaymentLock(db, target, known.order.plan_id, async context => {
+  const evidence = result && typeof result === 'object' ? result : undefined;
+  const status = await withPaymentLock(db, target, known.order.plan_id, async context => {
     const { tx, order, attempt } = context;
-    checkEvidence(result, attempt);
-    if (leaseToken && result.kind !== 'paid') {
+    if (evidence) checkEvidence(evidence, attempt);
+    if (leaseToken && evidence?.kind !== 'paid') {
       // Paid evidence is immutable and remains valuable even if a worker lost its lease.
       const [live] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "PaymentAttempt" WHERE id = ${attempt.id}::uuid
@@ -59,22 +53,34 @@ export async function verifySubscriptionPayment(db: Database, target: Verificati
       if (!live) return 'unverified';
     }
 
-    const receipt = result.kind === 'paid' ? await persistReceipt(tx, order, attempt, result) :
+    // Repair old pending/unknown orders and recover a dispatch interrupted before its response was saved.
+    if (attempt.status === 'unknown' || (attempt.status === 'in_progress' && (attempt.dispatch_result_lost || !evidence))) {
+      await expirePaymentOrder(tx, order);
+      if (attempt.status === 'in_progress') {
+        await tx.paymentAttempt.update({ where: { id: attempt.id }, data: { status: 'unknown' } });
+        attempt.status = 'unknown';
+      }
+    }
+    if (!evidence) return 'unverified';
+
+    const receipt = evidence.kind === 'paid' ? await persistReceipt(tx, order, attempt, evidence) :
       await savedReceipt(tx, order, attempt);
-    if (!receipt) return recordUnpaid(tx, order, attempt, result);
+    if (!receipt) return recordUnpaid(tx, order, attempt, evidence);
     if ('conflict' in receipt) return 'support_review';
     if (!receipt.isNew && receipt.receipt.delivery_state !== 'waiting_for_unblock') return receipt.receipt.delivery_state;
 
-    const status = await deliverReceipt(context, receipt.receipt, receipt.isNew);
+    const delivery = await deliverReceipt(context, receipt.receipt, receipt.isNew);
     if (receipt.isNew) {
-      const active = status === 'delivered' && await tx.$queryRaw<{ active: boolean }[]>`
+      const active = delivery === 'delivered' && await tx.$queryRaw<{ active: boolean }[]>`
         SELECT starts_at <= clock_timestamp() AS active FROM "SubscriptionPeriod" WHERE order_id = ${order.id}::uuid
       `;
       await enqueueFinancialSms(tx, receipt.receipt.id, 'payment_confirmed',
         active && active[0]?.active ? 'پرداخت اشتراک شما تأیید شد.' : 'پرداخت اشتراک شما تأیید شد. اشتراک هنوز فعال نیست.');
     }
-    return status;
+    return delivery;
   });
+  if (!evidence) throw new CatalogError(503, 'Payment verification is unavailable.');
+  return status;
 }
 
 export async function resumeBlockedReceipt(db: Database, receiptId: string) {
@@ -91,7 +97,7 @@ export async function resumeBlockedReceipt(db: Database, receiptId: string) {
   });
 }
 
-function withPaymentLock<T>(
+export function withPaymentLock<T>(
   db: Database, target: VerificationTarget, planId: string, apply: (context: LockedPayment) => Promise<T>,
 ) {
   return db.$transaction(async tx => apply(await lockPayment(tx, target, planId)), { isolationLevel: 'ReadCommitted' });
@@ -113,7 +119,10 @@ export async function lockPayment(tx: Transaction, target: VerificationTarget, p
   `;
   if (!account || !plan || !order) throw new CatalogError(404, 'Payment attempt not found.');
   const [attempt] = await tx.$queryRaw<LockedAttempt[]>`
-    SELECT attempt.*, attempt.started_at < purchase.payment_start_deadline AS started_in_time
+    SELECT attempt.*, attempt.started_at < purchase.payment_start_deadline AS started_in_time,
+      COALESCE(attempt.gateway_ref IS NULL AND attempt.dispatch_claimed_at <=
+        clock_timestamp() - make_interval(secs => ${paymentReconciliationDelaySeconds}::double precision),
+        false) AS dispatch_result_lost
     FROM "PaymentAttempt" AS attempt JOIN "SubscriptionOrder" AS purchase ON purchase.id = attempt.order_id
     WHERE attempt.id = ${target.attemptId}::uuid AND attempt.order_id = ${order.id}::uuid
     FOR UPDATE OF attempt
@@ -132,14 +141,19 @@ async function savedReceipt(tx: Transaction, order: SubscriptionOrder, attempt: 
   return held ? { receipt: held, isNew: false } : null;
 }
 
+// The caller holds the order row lock. Keep its snapshot current for the delivery checks.
+export async function expirePaymentOrder(tx: Transaction, order: SubscriptionOrder) {
+  if (order.status !== 'pending') return;
+  await tx.subscriptionOrder.update({ where: { id: order.id }, data: { status: 'expired' } });
+  order.status = 'expired';
+}
+
 async function recordUnpaid(tx: Transaction, order: SubscriptionOrder, attempt: PaymentAttempt, result: GatewayVerification) {
   if (attempt.status === 'failed' || attempt.status === 'cancelled' || attempt.status === 'expired') return attempt.status;
   if (result.kind === 'paid' || result.kind === 'pending') return 'unverified';
   if (attempt.status !== 'in_progress' && attempt.status !== 'unknown') return 'unverified';
   await tx.paymentAttempt.update({ where: { id: attempt.id }, data: { status: result.kind } });
-  if (order.status === 'pending' && (result.kind === 'cancelled' || result.kind === 'expired')) {
-    await tx.subscriptionOrder.update({ where: { id: order.id }, data: { status: result.kind } });
-  }
+  if (result.kind === 'cancelled' || result.kind === 'expired') await expirePaymentOrder(tx, order);
   return result.kind;
 }
 

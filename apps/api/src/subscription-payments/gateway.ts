@@ -4,6 +4,13 @@ import type { Database } from '../user-auth/service.js';
 
 export type GatewaySession = { kind: 'created'; reference: string } | { kind: 'rejected' };
 
+export const paymentReconciliationDelaySeconds = 15;
+
+export function gatewayReference(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 512 && value.length > 0 &&
+    value.isWellFormed() && value.trim() === value && !/\p{Cc}/u.test(value);
+}
+
 type GatewayAttempt = { attemptId: string; orderId: string };
 type GatewayIdentity = GatewayAttempt & { provider: string; merchantScope: string; sessionReference: string };
 

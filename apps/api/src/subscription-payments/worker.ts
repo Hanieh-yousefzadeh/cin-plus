@@ -4,11 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 import { expireIdleSubscriptionOrders } from '../subscription-orders/cancellation.js';
 import type { Database } from '../user-auth/service.js';
-import type { PaymentGateway } from './gateway.js';
+import { paymentReconciliationDelaySeconds, type PaymentGateway } from './gateway.js';
 import { resumeBlockedReceipt, verifySubscriptionPayment } from './verification.js';
 
 const leaseSeconds = 30;
-const initialDelaySeconds = 15;
 const retrySeconds = 30;
 const batchSize = 32;
 
@@ -22,7 +21,7 @@ export async function claimPaymentVerification(db: Database, gateway: PaymentGat
       SELECT attempt.id FROM "PaymentAttempt" AS attempt, reference
       WHERE attempt.provider = ${gateway.provider} AND attempt.merchant_scope = ${gateway.merchantScope}
         AND attempt.status IN ('in_progress', 'unknown')
-        AND attempt.dispatch_claimed_at <= instant - make_interval(secs => ${initialDelaySeconds}::double precision)
+        AND attempt.dispatch_claimed_at <= instant - make_interval(secs => ${paymentReconciliationDelaySeconds}::double precision)
         AND (attempt.reconcile_after IS NULL OR attempt.reconcile_after <= instant)
         AND (attempt.reconcile_lease_until IS NULL OR attempt.reconcile_lease_until <= instant)
       ORDER BY attempt.reconcile_after NULLS FIRST, attempt.dispatch_claimed_at, attempt.id

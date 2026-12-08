@@ -24,20 +24,30 @@ export function cancelSubscriptionOrder(db: Database, session: UserSession, orde
   });
 }
 
-// A deadline closes new checkout; it must never close a timely unresolved attempt.
+// Keep a timely in-progress checkout open. Repair pending orders left by older versions
+// after a gateway cancellation, expiry or an already recorded unknown result.
 export function expireIdleSubscriptionOrders(db: Database) {
   return db.$transaction(async tx => {
-    const orders = await tx.$queryRaw<{ id: string }[]>`
-      SELECT purchase.id FROM "SubscriptionOrder" AS purchase
-      WHERE purchase.status = 'pending' AND purchase.payment_start_deadline <= clock_timestamp()
-        AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" AS attempt
-          WHERE attempt.order_id = purchase.id AND attempt.status <> 'failed')
+    const orders = await tx.$queryRaw<{ id: string; deadline_passed: boolean }[]>`
+      WITH reference AS MATERIALIZED (SELECT clock_timestamp() AS instant)
+      SELECT purchase.id, purchase.payment_start_deadline <= instant AS deadline_passed
+      FROM "SubscriptionOrder" AS purchase, reference
+      WHERE purchase.status = 'pending' AND (
+        EXISTS (SELECT 1 FROM "PaymentAttempt" AS attempt WHERE attempt.order_id = purchase.id
+          AND attempt.status IN ('unknown', 'cancelled', 'expired'))
+        OR (purchase.payment_start_deadline <= instant AND NOT EXISTS (
+          SELECT 1 FROM "PaymentAttempt" AS attempt WHERE attempt.order_id = purchase.id AND attempt.status <> 'failed'))
+      )
       ORDER BY purchase.payment_start_deadline, purchase.id LIMIT 32 FOR UPDATE OF purchase SKIP LOCKED
     `;
     if (!orders.length) return 0;
     // Use a fresh snapshot after locking orders in case an attempt was reserved during candidate selection.
     const result = await tx.subscriptionOrder.updateMany({
-      where: { id: { in: orders.map(row => row.id) }, status: 'pending', attempts: { none: { status: { not: 'failed' } } } },
+      where: { id: { in: orders.map(row => row.id) }, status: 'pending', OR: [
+        { attempts: { some: { status: { in: ['unknown', 'cancelled', 'expired'] } } } },
+        { id: { in: orders.filter(row => row.deadline_passed).map(row => row.id) },
+          attempts: { none: { status: { not: 'failed' } } } },
+      ] },
       data: { status: 'expired' },
     });
     return result.count;

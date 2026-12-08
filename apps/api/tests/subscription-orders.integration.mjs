@@ -723,7 +723,15 @@ test('payment dispatch claims survive concurrent replay, never resend an uncerta
     assert.equal(uncertain.status, 201);
     assert.equal(uncertain.body.status, 'unknown');
     assert.equal(uncertain.body.checkoutUrl, null);
-    assert.equal((await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: firstId } })).status, 'unknown');
+    const saved = await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: firstId } });
+    assert.equal(saved.status, 'unknown');
+    assert.ok(saved.dispatch_claimed_at);
+    assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: first.id } })).status, 'expired');
+    assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: first.id } }), 0);
+    assert.equal(await f.db.paymentReceipt.count({ where: { order_id: first.id } }), 0);
+    const fresh = await call(ordersPath, user.token, { planId }, randomUUID());
+    assert.equal(fresh.status, 201);
+    assert.notEqual(fresh.body.id, first.id);
     assert.equal((await request(first, key)).body.id, firstId);
     assert.equal((await request(first, randomUUID())).status, 409);
     assert.equal(ids.length, 2);
@@ -735,6 +743,22 @@ test('payment dispatch claims survive concurrent replay, never resend an uncerta
     release.resolve();
     await pending;
   }
+});
+
+test('malformed gateway references cannot keep an order payable or expose a checkout URL', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const order = await purchaseOrder(f, user, await f.plan());
+  const call = await f.start({ ...mockGateway(), async createSession() {
+    return { kind: 'created', reference: ' padded-provider-reference ' };
+  } });
+  const response = await call(paymentsPath(order.id), user.token, undefined, randomUUID());
+  assert.equal(response.status, 201);
+  assert.equal(response.body.checkoutUrl, null);
+  assert.equal(response.body.status, 'unknown');
+  const stored = await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: response.body.id } });
+  assert.equal(stored.gateway_ref, null);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'expired');
 });
 
 test('timeout remains unknown even if the abort handler reports a definitive rejection', async t => {
@@ -860,10 +884,11 @@ test('gateway acceptance followed by a lost persistence result never redispatche
     return mock.createSession(input);
   } };
   const crash = new Error('Lost connection after gateway accepted the session');
-  const db = {
-    $transaction: f.db.$transaction.bind(f.db),
-    paymentAttempt: { updateMany() { throw crash; } },
-  };
+  let transactions = 0;
+  const db = { $transaction(operation, options) {
+    if (++transactions === 2) throw crash;
+    return f.db.$transaction(operation, options);
+  } };
   await assert.rejects(startSubscriptionPayment(db, user, request, adapter), error => error === crash);
   const call = await f.start(adapter);
   const replay = await call(paymentsPath(order.id), user.token, undefined, request.key);
@@ -875,6 +900,22 @@ test('gateway acceptance followed by a lost persistence result never redispatche
   assert.ok(row.dispatch_claimed_at);
   assert.equal(row.gateway_ref, null);
   assert.equal(dispatches, 1);
+
+  // The reconciliation delay elapses before independent positive evidence is first observed.
+  await paymentDue(f, row);
+  const proof = verifiedProof(row, { sessionReference: row.id });
+  const results = await Promise.all([verifyEvidence(f, user, row, proof), verifyEvidence(f, user, row, proof)]);
+  assert.deepEqual(results, ['support_review', 'support_review']);
+  const [receipt] = await f.db.paymentReceipt.findMany({ where: { attempt_id: row.id } });
+  assert.equal(receipt.hold_reason, 'order_expired');
+  assert.equal(receipt.receipt_ref, proof.receiptReference);
+  assert.equal(await f.db.paymentReceipt.count({ where: { attempt_id: row.id } }), 1);
+  assert.equal(await f.db.subscriptionPeriod.count({ where: { order_id: order.id } }), 0);
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status, 'paid_pending_activation');
+  const reconciledAttempt = await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: row.id } });
+  assert.equal(reconciledAttempt.status, 'confirmed');
+  assert.equal(reconciledAttempt.verified_amount, proof.amount);
+  assert.equal((await call(paymentsPath(order.id), user.token, undefined, randomUUID())).status, 409);
 });
 
 test('payment checks current queue capacity and preserves the in-flight session after invalidation', async t => {
@@ -1278,12 +1319,13 @@ test('reconciliation records only definitive failures and preserves unknown outc
   const user = await f.user();
   const planId = await f.plan();
   const sandbox = mockPaymentSandbox(sandboxEnv, durableMockStore(() => f.db));
-  for (const outcome of ['failed', 'cancelled', 'pending', 'error', 'timeout']) {
+  for (const outcome of ['failed', 'cancelled', 'expired', 'pending', 'error', 'timeout']) {
     const order = await purchaseOrder(f, user, planId);
     const attempt = await dispatched(f, user, order, sandbox.gateway);
-    const uncertain = ['pending', 'error', 'timeout'].includes(outcome);
-    if (!uncertain) await sandbox.settle(attempt.id, outcome);
-    await paymentDue(f, attempt, uncertain ? { status: 'unknown' } : {});
+    const unavailable = ['error', 'timeout'].includes(outcome);
+    const retry = unavailable || outcome === 'pending';
+    if (!retry) await sandbox.settle(attempt.id, outcome);
+    await paymentDue(f, attempt);
     const gateway = { ...sandbox.gateway, verifyPayment(input) {
       if (outcome === 'error') throw new Error('Private transient error');
       if (outcome === 'timeout') return new Promise(resolve => input.signal.addEventListener('abort', () =>
@@ -1292,12 +1334,12 @@ test('reconciliation records only definitive failures and preserves unknown outc
     }, createSession() { throw new Error('Worker must never create a session'); } };
     assert.equal(await reconcileNextPayment(f.db, gateway), true);
     const updated = await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
-    assert.equal(updated.status, uncertain ? 'unknown' : outcome);
+    assert.equal(updated.status, unavailable ? 'unknown' : outcome === 'pending' ? 'in_progress' : outcome);
     assert.equal(updated.reconcile_lease_token, null);
     assert.equal(updated.reconcile_lease_until, null);
-    assert.equal(Boolean(updated.reconcile_after), uncertain);
+    assert.equal(Boolean(updated.reconcile_after), retry);
     assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: order.id } })).status,
-      outcome === 'cancelled' ? 'cancelled' : 'pending');
+      ['failed', 'pending'].includes(outcome) ? 'pending' : 'expired');
     assert.equal(await reconcileNextPayment(f.db, gateway), false);
     assert.equal(await f.db.paymentReceipt.count({ where: { order_id: order.id } }), 0);
   }
@@ -1908,7 +1950,7 @@ test('checkout lists active plans at exact prices and lets only the owner cancel
   assert.equal(await f.db.paymentAttempt.count({ where: { order_id: order.body.id } }), 0);
 });
 
-test('worker expiry closes overdue idle orders but preserves attempts whose result is unknown', async t => {
+test('worker expiry closes overdue idle and legacy unknown orders while preserving live attempts', async t => {
   const f = await fixture(t);
   const owner = await f.user();
   const planId = await f.plan();
@@ -1920,6 +1962,8 @@ test('worker expiry closes overdue idle orders but preserves attempts whose resu
   };
   const idle = await create();
   const started = await create();
+  const live = await create();
+  assert.equal((await call(paymentsPath(live), owner.token, undefined, randomUUID())).status, 201);
   const result = await call(ordersPath + '/' + started + '/payment-attempts', owner.token, undefined, randomUUID());
   assert.equal(result.status, 201);
   await f.db.paymentAttempt.update({ where: { id: result.body.id }, data: { status: 'unknown' } });
@@ -1930,11 +1974,12 @@ test('worker expiry closes overdue idle orders but preserves attempts whose resu
     await tx.$executeRaw`UPDATE "SubscriptionOrder"
       SET created_at = statement_timestamp() - interval '16 minutes',
           payment_start_deadline = statement_timestamp() - interval '1 minute'
-      WHERE id IN (${idle}::uuid, ${started}::uuid)`;
+      WHERE id IN (${idle}::uuid, ${live}::uuid)`;
   });
   const { expireIdleSubscriptionOrders } = await import('../dist/subscription-orders/cancellation.js');
   await expireIdleSubscriptionOrders(f.db);
   assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: idle } })).status, 'expired');
-  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: started } })).status, 'pending');
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: started } })).status, 'expired');
+  assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: live } })).status, 'pending');
   assert.equal((await f.db.paymentAttempt.findUniqueOrThrow({ where: { id: result.body.id } })).status, 'unknown');
 });
