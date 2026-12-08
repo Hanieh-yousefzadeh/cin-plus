@@ -3,14 +3,13 @@ import { CatalogError, fields, uuid } from '../catalog/input.js';
 import { endpoint } from '../catalog/routes.js';
 import { rejectBody } from '../interactions/routes.js';
 import { deliveryToken, loadDelivery, mediaUnavailable, type DeliveryKind } from './delivery-access.js';
-import { outputVersion, streamMedia } from './delivery-files.js';
+import { outputVersion, sendAuthorizedPlaylist, streamMedia } from './delivery-files.js';
 import { byteRange, downloadAsset } from './delivery-download.js';
 import { currentVariantKey, masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
 import { openVerifiedMedia } from './integrity.js';
 import type { MediaStorage } from './storage.js';
 
 const route = '/:itemId/editions/:editionId/releases/:releaseId';
-const playlistType = 'application/vnd.apple.mpegurl';
 
 function target(request: Request) {
   rejectBody(request);
@@ -87,15 +86,30 @@ export function createMediaDeliveryRouter(storage?: MediaStorage) {
   }));
   router.get(route + '/hls/master.m3u8', endpoint(async (db, request, response) => {
     const media = target(request);
-    const delivery = await loadDelivery(db, media, 'hls', deliveryToken(request.get('authorization')));
-    response.type(playlistType).send(await masterPlaylist(configured(), media, delivery));
+    const token = deliveryToken(request.get('authorization'));
+    const delivery = await loadDelivery(db, media, 'hls', token);
+    const body = await masterPlaylist(configured(), media, delivery);
+    await sendAuthorizedPlaylist(response, body, async () => {
+      const current = await loadDelivery(db, media, 'hls', token);
+      if (current.masterKey !== delivery.masterKey || current.qualities.length !== delivery.qualities.length ||
+          current.qualities.some((row, index) => row.resolution !== delivery.qualities[index].resolution ||
+            row.hls_playlist_key !== delivery.qualities[index].hls_playlist_key)) mediaUnavailable();
+      return current;
+    });
   }));
   router.get(route + '/hls/:quality/:revision/stream.m3u8', endpoint(async (db, request, response) => {
     const media = target(request);
     const { quality, revision } = variant(request);
-    const delivery = await loadDelivery(db, media, 'hls', deliveryToken(request.get('authorization')));
-    const key = await variantKey(configured(), delivery, quality, revision);
-    response.type(playlistType).send(await mediaPlaylist(configured(), media, key, quality, revision));
+    const token = deliveryToken(request.get('authorization'));
+    const delivery = await loadDelivery(db, media, 'hls', token);
+    const store = configured();
+    const key = await variantKey(store, delivery, quality, revision);
+    const body = await mediaPlaylist(store, media, key, quality, revision);
+    await sendAuthorizedPlaylist(response, body, async () => {
+      const current = await loadDelivery(db, media, 'hls', token);
+      if (current.masterKey !== delivery.masterKey || currentVariantKey(current, quality, revision) !== key) mediaUnavailable();
+      return current;
+    });
   }));
   router.get(route + '/hls/:quality/:revision/segments/:segment', endpoint(async (db, request, response) => {
     const media = target(request);

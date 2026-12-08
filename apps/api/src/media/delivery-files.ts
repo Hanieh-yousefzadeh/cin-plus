@@ -37,6 +37,30 @@ export async function readPlaylist(storage: MediaStorage, key: string, maxBytes:
 const transferRecheckMs = 250;
 type AuthorizationWindow = { nowUs: bigint; untilUs: bigint | null };
 
+function authorizationDeadline(startedAt: number, { nowUs, untilUs }: AuthorizationWindow) {
+  const interval = untilUs === null ? transferRecheckMs : Math.min(transferRecheckMs, Number(untilUs - nowUs) / 1000);
+  return startedAt + interval;
+}
+
+function unavailable() {
+  return new CatalogError(503, 'Media authorization is temporarily unavailable.');
+}
+
+export async function sendAuthorizedPlaylist(
+  response: Response, body: string, authorize: () => Promise<AuthorizationWindow>,
+) {
+  for (let attempt = 0; attempt < 3 && !response.destroyed; attempt++) {
+    const startedAt = performance.now();
+    const window = await authorize();
+    if (response.destroyed) return;
+    if (performance.now() < authorizationDeadline(startedAt, window)) {
+      response.type('application/vnd.apple.mpegurl').send(body);
+      return;
+    }
+  }
+  if (!response.destroyed) throw unavailable();
+}
+
 export async function streamMedia(
   response: Response, file: MediaRead, authorize: () => Promise<AuthorizationWindow>,
   prepare: () => void, range?: { start: number; end: number }, now = () => performance.now(),
@@ -63,18 +87,13 @@ export async function streamMedia(
     const deadline = new Promise<never>((_resolve, reject) => {
       timeout = setTimeout(() => reject(unavailable()), 5000);
     });
-    pending = Promise.race([authorize(), deadline]).then(({ nowUs, untilUs }) => {
-      const interval = untilUs === null ? transferRecheckMs : Math.min(transferRecheckMs, Number(untilUs - nowUs) / 1000);
-      nextCheck = startedAt + interval;
+    pending = Promise.race([authorize(), deadline]).then(window => {
+      nextCheck = authorizationDeadline(startedAt, window);
       if (!controller.signal.aborted && now() < nextCheck) {
         timer = setTimeout(() => { void check().catch(abort); }, Math.max(1, nextCheck - now()));
       }
     }).finally(() => { clearTimeout(timeout); pending = undefined; });
     return pending;
-  }
-
-  function unavailable() {
-    return new CatalogError(503, 'Media authorization is temporarily unavailable.');
   }
 
   function current() {

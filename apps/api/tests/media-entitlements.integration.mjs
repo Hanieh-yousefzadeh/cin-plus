@@ -251,6 +251,62 @@ test('media entitlements and active transfer revocation across API instances', {
     assert.equal(await storage.openRead('alias/master.m3u8'), null);
   });
 
+  for (const [name, path, key] of [['master', paid.masterUrl, paid.master], ['quality', paid.variantUrl, paid.variant]]) {
+    await t.test(name + ' playlist rechecks entitlement and active revision after the file read', async () => {
+      const beforeRead = storage.openRead;
+      async function whileReading(token, change, expected) {
+        const entered = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        storage.openRead = async candidate => {
+          const file = await beforeRead(candidate);
+          if (!file || candidate !== key) return file;
+          const settled = release.promise;
+          return { ...file, stream(range) {
+            async function* pauseRead() {
+              entered.resolve();
+              await settled;
+              yield* file.stream(range);
+            }
+            return Readable.from(pauseRead(), { objectMode: false });
+          } };
+        };
+        const result = request(path, token);
+        try {
+          await Promise.race([entered.promise, result.then(() => assert.fail('playlist returned before the read was released'))]);
+          await change();
+        } finally {
+          release.resolve();
+          storage.openRead = beforeRead;
+        }
+        const response = await result;
+        assert.equal(response.status, expected);
+        const body = await response.text();
+        if (expected === 200) assert.match(body, /^#EXTM3U/);
+        else assert.doesNotMatch(body, /#EXTM3U/);
+      }
+      const viewer = await user();
+      const period = await appendManualPeriod(db, viewer.user_id, { value: 1, unit: 'month' });
+      assert.equal(period.status, 'appended');
+      await db.subscriptionPeriod.update({ where: { id: period.id }, data: { starts_at: new Date(Date.now() - 60_000) } });
+      const updateEnd = ends_at => db.subscriptionPeriod.update({ where: { id: period.id }, data: { ends_at } });
+      // Start with valid entitlement, then put the end in the past while the file is being read.
+      await whileReading(viewer.token, () => updateEnd(new Date(Date.now() - 1_000)), 403);
+      await updateEnd(new Date(Date.now() + 60_000));
+      await whileReading(viewer.token, () => updateEnd(new Date(Date.now() + 120_000)), 200);
+      const revoked = await session(viewer.user_id);
+      await whileReading(revoked.token, () => db.authSession.update({
+        where: { id: revoked.id }, data: { revoked_at: new Date() },
+      }), 401);
+      try {
+        await whileReading(viewer.token, () => db.videoEdition.update({
+          where: { id: paid.editionId }, data: { active_release_id: null },
+        }), 404);
+      } finally {
+        await db.videoEdition.update({ where: { id: paid.editionId }, data: { active_release_id: paid.releaseId } });
+      }
+    });
+  }
+
   async function startSlow(path, token) {
     const response = await request(path, token);
     assert.equal(response.status, 200);
