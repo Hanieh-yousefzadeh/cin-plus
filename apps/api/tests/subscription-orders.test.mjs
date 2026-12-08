@@ -16,9 +16,9 @@ test('subscription order input normalizes UUIDs and rejects unknown fields or am
   }
 });
 
-test('OpenAPI describes only authenticated subscription order creation and replay', () => {
+test('OpenAPI preserves authenticated subscription order creation and replay', () => {
   const route = openApiDocument.paths['/me/subscription-orders'];
-  assert.deepEqual(Object.keys(route), ['post']);
+  assert.deepEqual(Object.keys(route), ['post', 'get']);
   const operation = route.post;
   assert.deepEqual(operation.security, [{ userBearer: [] }]);
   assert.deepEqual(operation.parameters.map(({ name, in: location, required, schema }) =>
@@ -32,4 +32,22 @@ test('OpenAPI describes only authenticated subscription order creation and repla
     assert.equal(properties.paymentStartDeadline.format, 'date-time');
   }
   for (const code of [400, 401, 404, 409]) assert.ok(operation.responses[code]);
+});
+
+test('OpenAPI documents only the allowed history fields and statuses', () => {
+  const paths = openApiDocument.paths;
+  const list = paths['/me/subscription-orders'].get;
+  const detail = paths['/me/subscription-orders/{orderId}'].get;
+  const schema = operation => operation.responses[200].content['application/json'].schema;
+  for (const operation of [list, detail]) assert.deepEqual(operation.security, [{ userBearer: [] }]);
+  assert.deepEqual(list.parameters.map(parameter => parameter.name), ['limit', 'after']);
+  assert.equal(detail.parameters[0].name, 'orderId');
+  assert.ok(detail.responses[404]);
+  const item = schema(list).properties.items.items;
+  assert.equal(item.additionalProperties, false);
+  assert.deepEqual(Object.keys(item.properties), ['id', 'planName', 'term', 'paidAmountToman', 'createdAt', 'status']);
+  assert.deepEqual(item.properties.status.enum, ['completed', 'paid_pending_activation', 'refunded', 'cancelled']);
+  assert.deepEqual(schema(detail), item);
+  assert.equal(item.properties.paidAmountToman.type, 'string');
+  assert.equal(item.properties.paidAmountToman.nullable, true);
 });

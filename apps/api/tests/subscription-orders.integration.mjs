@@ -139,6 +139,83 @@ async function fixture(t) {
 
 const ordersPath = '/me/subscription-orders';
 
+test('user order history is private, paginated and limited to visible statuses and approved fields', async t => {
+  const f = await fixture(t);
+  const user = await f.user();
+  const outsider = await f.user();
+  const admin = await f.admin();
+  const planId = await f.plan({ name: 'عنوان هنگام خرید' });
+  const [completed, refunded, held, cancelled, expired, pending] = await Promise.all(
+    Array.from({ length: 6 }, () => purchaseOrder(f, user, planId)),
+  );
+  const foreign = await purchaseOrder(f, outsider, planId);
+  const [refundedAttempt, completedAttempt, heldAttempt] = await Promise.all(
+    [refunded, completed, held].map(order => dispatched(f, user, order)),
+  );
+  assert.equal(await verifyEvidence(f, user, refundedAttempt, verifiedProof(refundedAttempt)), 'delivered');
+  const receipt = await f.db.paymentReceipt.findFirstOrThrow({ where: { order_id: refunded.id } });
+  await synchronizeReceiptRefunds(f.db, receipt.id, refundVerifier(receipt, [externalRefund(receipt)]));
+  assert.equal(await verifyEvidence(f, user, completedAttempt, verifiedProof(completedAttempt)), 'delivered');
+  assert.equal(await verifyEvidence(f, user, heldAttempt, verifiedProof(heldAttempt, { amount: 1n })), 'support_review');
+  await f.db.subscriptionOrder.updateMany({ where: { id: { in: [cancelled.id, foreign.id] } }, data: { status: 'cancelled' } });
+  await f.db.subscriptionOrder.update({ where: { id: expired.id }, data: { status: 'expired' } });
+  await f.db.subscriptionPlan.update({ where: { id: planId }, data: { name: 'عنوان تازه', price_toman: 9n } });
+
+  const call = await f.start();
+  const get = (path, token = user.token) => call(path, token, undefined, undefined, 'GET');
+  const path = order => ordersPath + '/' + order.id;
+  const first = await get(ordersPath + '?limit=2');
+  assert.equal(first.status, 200);
+  assert.equal(first.cacheControl, 'no-store');
+  assert.equal(first.body.items.length, 2);
+  const second = await get(ordersPath + '?limit=2&after=' + first.body.nextCursor);
+  assert.equal(second.status, 200);
+  assert.equal(second.body.nextCursor, null);
+  const items = [...first.body.items, ...second.body.items];
+  const expected = [completed, refunded, held, cancelled].sort((a, b) =>
+    b.created_at - a.created_at || b.id.localeCompare(a.id));
+  assert.deepEqual(items.map(item => item.id), expected.map(order => order.id));
+  assert.deepEqual(items.map(item => item.status).sort(), ['cancelled', 'completed', 'paid_pending_activation', 'refunded']);
+  for (const item of items) {
+    assert.deepEqual(Object.keys(item), ['id', 'planName', 'term', 'paidAmountToman', 'createdAt', 'status']);
+    assert.equal(item.planName, 'عنوان هنگام خرید');
+    assert.equal(item.term, 'three_months');
+  }
+  for (const [order, amount] of [[completed, maxPrice.toString()], [refunded, maxPrice.toString()], [held, '1'], [cancelled, null]]) {
+    const item = items.find(item => item.id === order.id);
+    assert.equal(item.paidAmountToman, amount);
+    const detail = await get(path(order));
+    assert.equal(detail.status, 200);
+    assert.equal(detail.cacheControl, 'no-store');
+    assert.deepEqual(detail.body, item);
+  }
+  assert.equal(await verifyEvidence(f, user, heldAttempt, verifiedProof(heldAttempt, {
+    amount: 2n, receiptReference: 'another-' + heldAttempt.id,
+  })), 'support_review');
+  const ambiguous = { ...items.find(item => item.id === held.id), paidAmountToman: null };
+  assert.deepEqual((await get(path(held))).body, ambiguous);
+  assert.deepEqual((await get(ordersPath)).body.items.find(item => item.id === held.id), ambiguous);
+  const unknown = await get(path({ id: randomUUID() }));
+  assert.equal(unknown.status, 404);
+  for (const order of [expired, pending, foreign]) assert.deepEqual(await get(path(order)), unknown);
+  assert.deepEqual(await get(path(completed), outsider.token), unknown);
+  assert.equal((await get(ordersPath + '?after=' + foreign.id)).status, 400);
+  assert.equal((await get(ordersPath + '?after=' + expired.id)).status, 400);
+  assert.equal((await get(ordersPath + '?limit=101')).status, 400);
+  assert.equal((await get(ordersPath + '?userId=' + outsider.user_id)).status, 400);
+  assert.equal((await get(ordersPath + '/invalid')).status, 400);
+  const expiredSession = await f.session(user.user_id, 'user', { expires_at: new Date(Date.now() - 1000) });
+  for (const token of ['', admin.token, expiredSession.token]) {
+    assert.equal((await get(ordersPath, token)).status, 401);
+    assert.equal((await get(path(completed), token)).status, 401);
+  }
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, true), 'updated');
+  assert.equal((await get(ordersPath)).status, 401);
+  assert.equal((await get(path(completed))).status, 401);
+  assert.equal(await setUserBlocked(f.db, admin, user.user_id, false), 'updated');
+  assert.equal((await get(path(completed), (await f.session(user.user_id)).token)).status, 200);
+});
+
 test('subscription order HTTP creates exact snapshots, scopes idempotency and serializes concurrent requests', async t => {
   const f = await fixture(t);
   const user = await f.user();
