@@ -270,7 +270,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       assert.equal(result.headers.get('content-length'), String(end - start + 1));
       assert.deepEqual(Buffer.from(await result.arrayBuffer()), originalBytes.subarray(start, end + 1));
     }));
-    for (const range of ['bytes=bogus', 'bytes=0-2,4-8', `bytes=${originalBytes.length}-`]) {
+    for (const range of ['bytes=bogus', 'bytes=0-2,nonsense', `bytes=${originalBytes.length}-`]) {
       const result = await fetch(origin + originalDownload, { headers: { Range: range } });
       assert.equal(result.status, 416);
       assert.equal(result.headers.get('content-range'), 'bytes */' + originalBytes.length);

@@ -9,7 +9,18 @@ export function downloadAsset(delivery: Awaited<ReturnType<typeof loadDelivery>>
 
 export function byteRange(header: string | undefined, size: bigint) {
   if (header === undefined) return undefined;
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  const field = /^bytes=(.*)$/i.exec(header.trim());
+  if (!field) return null;
+  const members = field[1].split(',');
+  if (members.length > 1) {
+    for (const member of members) {
+      const range = /^(\d*)-(\d*)$/.exec(member.trim());
+      if (!range || (!range[1] && !range[2]) ||
+          (range[1] && range[2] && BigInt(range[2]) < BigInt(range[1]))) return null;
+    }
+    return undefined;
+  }
+  const match = /^(\d*)-(\d*)$/.exec(members[0]);
   if (!match || (!match[1] && !match[2]) || size <= 0n) return null;
   if (!match[1]) {
     const suffix = BigInt(match[2]);

@@ -119,13 +119,14 @@ test('media entitlements and active transfer revocation across API instances', {
     await storage.write(master, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=10000\n' + rendition + '/stream.m3u8\n');
     await storage.write(variant, '#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:4\n#EXTINF:3,\n00000.ts\n#EXT-X-ENDLIST\n');
     await writeFile(storage.path(segment), Buffer.alloc(188 * 4096, 0x47));
-    await writeFile(storage.path(mp4), Buffer.alloc(1024 * 1024, 0x42));
+    const mp4Bytes = access === 'free' ? Buffer.from('0123456789') : Buffer.alloc(1024 * 1024, 0x42);
+    await writeFile(storage.path(mp4), mp4Bytes);
     await sealOutput(storage, segment);
     await sealOutput(storage, mp4);
     await db.hlsPackage.create({ data: { id: packageId, release_id: releaseId, manifest_key: master, health: 'healthy' } });
     await db.qualityOutput.create({ data: {
       id: randomUUID(), release_id: releaseId, resolution: 480, hls_package_id: packageId, hls_playlist_key: variant,
-      hls_status: 'ready', download_status: 'ready', download: { create: { object_key: mp4, size_bytes: 1024 * 1024, duration_ms: 3000 } },
+      hls_status: 'ready', download_status: 'ready', download: { create: { object_key: mp4, size_bytes: mp4Bytes.length, duration_ms: 3000 } },
     } });
     const base = `/media/${itemId}/editions/${editionId}/releases/${releaseId}`;
     const quality = base + '/hls/480/' + outputVersion(variant);
@@ -182,6 +183,37 @@ test('media entitlements and active transfer revocation across API instances', {
     const response = await request('/admin/users/' + userId + '/' + operation, admin.token, { method: 'POST' }, writer);
     assert.equal(response.status, 204);
   }
+
+  await t.test('multiple byte ranges return all ten bytes and If-Range preserves single-range semantics', async () => {
+    const multiple = await request(free.downloadUrl, undefined, { headers: { Range: 'bytes=0-1,4-5' } });
+    const etag = multiple.headers.get('etag');
+    assert.match(etag, /^"[A-Za-z0-9_-]{43}"$/);
+    assert.equal(multiple.status, 200);
+    assert.equal(multiple.headers.get('content-range'), null);
+    assert.equal(multiple.headers.get('content-length'), '10');
+    assert.equal(multiple.headers.get('accept-ranges'), 'bytes');
+    assert.equal(await multiple.text(), '0123456789');
+
+    const single = await request(free.downloadUrl, undefined, { headers: { Range: 'bytes=4-5', 'If-Range': etag } });
+    assert.equal(single.status, 206);
+    assert.equal(single.headers.get('content-range'), 'bytes 4-5/10');
+    assert.equal(single.headers.get('content-length'), '2');
+    assert.equal(single.headers.get('etag'), etag);
+    assert.equal(await single.text(), '45');
+
+    const invalid = await request(free.downloadUrl, undefined, { headers: { Range: 'bytes=10-' } });
+    assert.equal(invalid.status, 416);
+    assert.equal(invalid.headers.get('content-range'), 'bytes */10');
+    assert.equal(invalid.headers.get('etag'), etag);
+    assert.equal(await invalid.text(), '');
+
+    const mismatch = await request(free.downloadUrl, undefined, { headers: { Range: 'bytes=4-5', 'If-Range': '"old"' } });
+    assert.equal(mismatch.status, 200);
+    assert.equal(mismatch.headers.get('content-range'), null);
+    assert.equal(mismatch.headers.get('content-length'), '10');
+    assert.equal(mismatch.headers.get('etag'), etag);
+    assert.equal(await mismatch.text(), '0123456789');
+  });
 
   await t.test('each endpoint checks publication, membership, account and actual subscription', async () => {
     for (const path of [free.masterUrl, free.variantUrl, free.segmentUrl, free.downloadUrl]) await status(path, undefined, 200);

@@ -46,7 +46,7 @@ export const mediaDeliveryPaths = {
     summary: 'دانلود MP4 با پشتیبانی از یک بازهٔ بایت',
     description: access + ' اگر مجوز حین انتقال از دست برود، ادامهٔ دریافت قطع می‌شود.', security,
     parameters: [...rendition,
-      { in: 'header', name: 'Range', schema: string, description: 'یک بازهٔ بسته، باز یا پسوندی با واحد bytes.' },
+      { in: 'header', name: 'Range', schema: string, description: 'یک بازهٔ بسته، باز یا پسوندی با واحد bytes. برای چند بازهٔ معتبر، فایل کامل با وضعیت ۲۰۰ ارسال می‌شود.' },
       { in: 'header', name: 'If-Range', schema: string, description: 'فقط ETag قوی همان نسخه بازه را حفظ می‌کند. در صورت عدم تطابق، فایل کامل ارسال می‌شود.' }],
     responses: { ...deliveryErrors,
       '200': binary('video/mp4', 'فایل کامل.', { ...ranged, ...length }),
