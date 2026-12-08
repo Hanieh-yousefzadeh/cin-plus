@@ -177,21 +177,24 @@ test('user order history is private, paginated and limited to visible statuses a
   assert.deepEqual(items.map(item => item.id), expected.map(order => order.id));
   assert.deepEqual(items.map(item => item.status).sort(), ['cancelled', 'completed', 'paid_pending_activation', 'refunded']);
   for (const item of items) {
-    assert.deepEqual(Object.keys(item), ['id', 'planName', 'term', 'priceToman', 'createdAt', 'status']);
+    assert.deepEqual(Object.keys(item), ['id', 'planName', 'term', 'paidAmountToman', 'createdAt', 'status']);
     assert.equal(item.planName, 'عنوان هنگام خرید');
     assert.equal(item.term, 'three_months');
-    assert.equal(item.priceToman, maxPrice.toString());
   }
   for (const [order, amount] of [[completed, maxPrice.toString()], [refunded, maxPrice.toString()], [held, '1'], [cancelled, null]]) {
+    const item = items.find(item => item.id === order.id);
+    assert.equal(item.paidAmountToman, amount);
     const detail = await get(path(order));
     assert.equal(detail.status, 200);
     assert.equal(detail.cacheControl, 'no-store');
-    assert.deepEqual(detail.body, { ...items.find(item => item.id === order.id), paidAmountToman: amount });
+    assert.deepEqual(detail.body, item);
   }
   assert.equal(await verifyEvidence(f, user, heldAttempt, verifiedProof(heldAttempt, {
     amount: 2n, receiptReference: 'another-' + heldAttempt.id,
   })), 'support_review');
-  assert.deepEqual((await get(path(held))).body, { ...items.find(item => item.id === held.id), paidAmountToman: null });
+  const ambiguous = { ...items.find(item => item.id === held.id), paidAmountToman: null };
+  assert.deepEqual((await get(path(held))).body, ambiguous);
+  assert.deepEqual((await get(ordersPath)).body.items.find(item => item.id === held.id), ambiguous);
   const unknown = await get(path({ id: randomUUID() }));
   assert.equal(unknown.status, 404);
   for (const order of [expired, pending, foreign]) assert.deepEqual(await get(path(order)), unknown);

@@ -45,8 +45,9 @@ test('OpenAPI documents only the allowed history fields and statuses', () => {
   assert.ok(detail.responses[404]);
   const item = schema(list).properties.items.items;
   assert.equal(item.additionalProperties, false);
-  assert.deepEqual(Object.keys(item.properties), ['id', 'planName', 'term', 'priceToman', 'createdAt', 'status']);
+  assert.deepEqual(Object.keys(item.properties), ['id', 'planName', 'term', 'paidAmountToman', 'createdAt', 'status']);
   assert.deepEqual(item.properties.status.enum, ['completed', 'paid_pending_activation', 'refunded', 'cancelled']);
-  assert.deepEqual(Object.keys(schema(detail).properties), [...Object.keys(item.properties), 'paidAmountToman']);
-  assert.equal(schema(detail).properties.paidAmountToman.nullable, true);
+  assert.deepEqual(schema(detail), item);
+  assert.equal(item.properties.paidAmountToman.type, 'string');
+  assert.equal(item.properties.paidAmountToman.nullable, true);
 });

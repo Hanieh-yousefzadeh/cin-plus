@@ -18,13 +18,10 @@ const properties = {
 };
 const receipt = { type: 'object', additionalProperties: false, required: Object.keys(properties), properties };
 const historyProperties = {
-  id: uuid, planName: properties.planName, term: properties.term, priceToman: properties.priceToman,
-  createdAt: timestamp, status: { type: 'string', enum: visibleOrderStatuses },
-};
-const detailsProperties = {
-  ...historyProperties,
+  id: uuid, planName: properties.planName, term: properties.term,
   paidAmountToman: { ...properties.priceToman, nullable: true,
-    description: 'مبلغ رسید منتخب یا مبلغ یکتای تأییدشده. برای سفارش لغوشده یا مبلغ پرداختی نامشخص، null است.' },
+    description: 'مبلغ پرداخت‌شده به تومان، به‌شکل رشتهٔ ده‌دهی. از رسید منتخب یا مبلغ یکتای تأییدشده به‌دست می‌آید. برای سفارش لغوشده یا مبلغ نامشخص، null است.' },
+  createdAt: timestamp, status: { type: 'string', enum: visibleOrderStatuses },
 };
 const historyItem = { type: 'object', additionalProperties: false, required: Object.keys(historyProperties), properties: historyProperties };
 const privateReadErrors = { '400': errors['400'], '401': errors['401'], '500': errors['500'], '503': errors['503'] };
@@ -67,9 +64,7 @@ export const subscriptionOrderPaths = {
     parameters: [{ name: 'orderId', in: 'path', required: true, schema: uuid }],
     responses: {
       ...privateReadErrors, '404': jsonResponse('سفارش قابل نمایش یافت نشد.', errorSchema),
-      '200': jsonResponse('جزئیات سفارش اشتراک.', {
-        type: 'object', additionalProperties: false, required: Object.keys(detailsProperties), properties: detailsProperties,
-      }),
+      '200': jsonResponse('جزئیات سفارش اشتراک.', historyItem),
     },
   } },
 };
