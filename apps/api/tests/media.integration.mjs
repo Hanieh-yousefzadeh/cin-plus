@@ -199,6 +199,31 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.ok(initial.qualities.every(row => !row.download));
     assert.equal((await publish()).status, 204);
     assert.equal(await playbackReady(db, storage, movie), true);
+    const hlsPath = `/media/${movie}/editions/${initial.edition_id}/releases/${initial.id}/hls/master.m3u8`;
+    const master = await fetch(origin + hlsPath);
+    assert.equal(master.status, 200);
+    assert.equal(master.headers.get('cache-control'), 'private, no-store');
+    const masterText = await master.text();
+    const variantPath = masterText.split('\n').find(line => line.startsWith('/media/'));
+    assert.ok(variantPath);
+    assert.doesNotMatch(masterText, /outputs\/|file:|https?:/);
+    const playlist = await fetch(origin + variantPath);
+    assert.equal(playlist.status, 200);
+    const segmentPath = (await playlist.text()).split('\n').find(line => line.startsWith('/media/'));
+    assert.ok(segmentPath);
+    const segment = await fetch(origin + segmentPath);
+    assert.equal(segment.status, 200);
+    assert.equal(segment.headers.get('content-type'), 'video/mp2t');
+    assert.deepEqual(Buffer.from(await segment.arrayBuffer()),
+      await readFile(storage.path(initial.qualities[0].hls_playlist_key.replace(/stream\.m3u8$/, '00000.ts'))));
+    assert.equal((await fetch(origin + segmentPath.replace(/00000\.ts$/, '99999.ts'))).status, 404);
+    assert.equal((await fetch(origin + segmentPath.replace('/480/', '/720/'))).status, 404);
+    assert.equal((await fetch(origin + segmentPath.replace(initial.id, randomUUID()))).status, 404);
+    await db.playableItem.update({ where: { catalog_item_id: movie }, data: { access_level: 'subscription' } });
+    assert.equal((await fetch(origin + segmentPath)).status, 401);
+    assert.equal((await fetch(origin + variantPath)).status, 401);
+    assert.equal((await fetch(origin + hlsPath)).status, 401);
+    await db.playableItem.update({ where: { catalog_item_id: movie }, data: { access_level: 'free' } });
     for (let attempt = 0; attempt < 3; attempt++) assert.equal(await step(), true);
     assert.ok((await active()).qualities.every(row => row.download?.size_bytes > 0n));
 

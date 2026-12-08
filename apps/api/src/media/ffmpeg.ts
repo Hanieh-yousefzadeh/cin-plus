@@ -179,7 +179,11 @@ export async function writeMaster(storage: MediaStorage, key: string, variants: 
 export async function masterPlaylists(storage: MediaStorage, key: string) {
   const size = await readableSize(storage, key);
   if (size > 64n * 1024n) throw new Error('Invalid HLS master.');
-  const lines = (await readFile(storage.path(key), 'utf8')).split(/\r?\n/).filter(Boolean);
+  return parseMasterPlaylist(await readFile(storage.path(key), 'utf8'), key).map(entry => entry.key);
+}
+
+export function parseMasterPlaylist(content: string, key: string) {
+  const lines = content.split(/\r?\n/).filter(Boolean);
   const variants = lines.filter(line => !line.startsWith('#') || line.startsWith('#EXT-X-STREAM-INF:'));
   if (lines.some(line => line.startsWith('#') && !/^#(?:EXTM3U|EXT-X-VERSION:6|EXT-X-INDEPENDENT-SEGMENTS|EXT-X-STREAM-INF:.*)$/.test(line))) {
     throw new Error('Invalid HLS master tag.');
@@ -189,9 +193,9 @@ export async function masterPlaylists(storage: MediaStorage, key: string) {
   for (let index = 0; index < variants.length; index += 2) {
     if (!/^#EXT-X-STREAM-INF:BANDWIDTH=[1-9][0-9]*$/.test(variants[index])
         || !/^[a-f0-9-]+\/(480|720|1080)\/stream\.m3u8$/.test(variants[index + 1])) throw new Error('Invalid HLS master entry.');
-    playlists.push(posix.join(posix.dirname(key), variants[index + 1]));
+    playlists.push({ key: posix.join(posix.dirname(key), variants[index + 1]), tag: variants[index] });
   }
-  if (new Set(playlists).size !== playlists.length) throw new Error('Invalid HLS master.');
+  if (new Set(playlists.map(entry => entry.key)).size !== playlists.length) throw new Error('Invalid HLS master.');
   return playlists;
 }
 
