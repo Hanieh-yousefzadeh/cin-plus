@@ -7,8 +7,8 @@
 
 در اولین راه‌اندازی، فایل محلی زیر را بسازید.
 
-```sh
-(umask 077; cp .env.example .env)
+```powershell
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
 ```
 
 در `.env`، برای `POSTGRES_DEV_PASSWORD` و `POSTGRES_TEST_PASSWORD` دو رمز محلی متفاوت انتخاب کنید. مقدارهای جای‌نگهدار در `DATABASE_URL` و `TEST_DATABASE_URL` را با همان رمزها عوض کنید. اگر رمز نویسهٔ ویژه دارد، در URL آن را با percent-encoding وارد کنید. `.env` در Git نادیده گرفته می‌شود.
@@ -19,12 +19,32 @@ pnpm --filter @cin-plus/api db:validate
 pnpm --filter @cin-plus/api db:generate
 ```
 
-هر دو سرویس از تصویر ثابت PostgreSQL 17.12 استفاده می‌کنند و فقط روی loopback منتشر می‌شوند.
+سرویس‌های توسعه و آزمون از تصویر ثابت PostgreSQL 17.12 استفاده می‌کنند و فقط روی loopback منتشر می‌شوند. سرویس سایه اختیاری است و در راه‌اندازی معمول اجرا نمی‌شود.
 
 | محیط | سرویس Compose | آدرس محلی | نام پایگاه داده و نقش | نگهداری |
 |---|---|---|---|---|
 | توسعه | `postgres-dev` | `127.0.0.1:55432` | `cin_plus_dev` | volume نام‌دار |
 | آزمون | `postgres-test` | `127.0.0.1:55433` | `cin_plus_test` | `tmpfs` جداگانه، با توقف پاک می‌شود |
+| سایهٔ مهاجرت | `postgres-shadow` | `127.0.0.1:55434` | `cin_plus_shadow` | `tmpfs` در کانتینری مستقل، با توقف پاک می‌شود |
+
+## وضعیت و اجرای مهاجرت‌ها
+
+- `pnpm db:status` از `DATABASE_URL` فقط برای پایگاه توسعه استفاده می‌کند و تاریخچهٔ ثبت‌شدهٔ مهاجرت‌ها را بدون اعمال مهاجرت بررسی می‌کند. پایگاه توسعه باید روشن باشد. `db:check` فقط اتصال را بررسی می‌کند.
+- `pnpm db:migrate` پس از تأیید اپراتور، `prisma migrate dev` را برای ساخت و اعمال مهاجرت‌های توسعه اجرا می‌کند. هر دو نشانی `DATABASE_URL` و `SHADOW_DATABASE_URL` باید دقیقاً به میزبان، پورت، نام پایگاه و نقش جدول بالا اشاره کنند. برای این دو نشانی، گزینهٔ query مجاز نیست. متغیرهای از قبل تنظیم‌شدهٔ فرایند بر مقادیر `.env` مقدم‌اند و نشانی مؤثر اعتبارسنجی می‌شود. `TEST_DATABASE_URL` مقصد هیچ‌یک از این دو فرمان را تعیین نمی‌کند.
+- `pnpm db:deploy` فقط مهاجرت‌های موجود را روی مقصد صریح استقرار اعمال می‌کند. در محیط استقرار یا CI، `DEPLOY_DATABASE_URL` را از مخزن اسرار و `DEPLOY_DATABASE_TARGET` را مستقل از آن با فرمت `role@host:port/database?schema=name` تعیین کنید. در مقصد اعلام‌شده، نام میزبان DNS را با حروف کوچک و نشانی IP را به فرم استاندارد بنویسید. برای IPv6 از فرم فشرده داخل کروشه استفاده کنید. پورت باید صریح باشد و `schema` با نام ساده باید دقیقاً یک‌بار در URL آمده و با مقصد اعلام‌شده یکسان باشد. گزینهٔ اختیاری دیگر در URL، `sslmode=require` است. فرمان از `.env` یا `DATABASE_URL` محلی مقصد نمی‌گیرد. این فرمان را برای آزمون محلی به کار نبرید.
+
+فرمان استقرار نشانی‌های loopback را پس از یکسان‌سازی قالب IP رد می‌کند. اعتبارسنجی نام میزبان به‌تنهایی مشخص نمی‌کند DNS، پراکسی، تونل یا مسیریابی شبکه اتصال را به کدام سرور می‌فرستد. مقصد واقعی را در تنظیمات محیط استقرار بررسی کنید.
+
+برای نخستین مهاجرت توسعه، دو خط مربوط به سایه را از `.env.example` در `.env` فعال کنید و رمزهای جای‌نگهدار را عوض کنید. سپس سرویس سایه را جداگانه بالا بیاورید. Prisma هنگام `migrate dev` محتوای پایگاه سایه را بازنشانی می‌کند. هیچ داده‌ای که لازم دارید در آن نگه ندارید.
+
+```powershell
+docker compose up -d --wait postgres-dev postgres-shadow
+pnpm db:status
+pnpm db:migrate
+pnpm --filter @cin-plus/api db:generate
+```
+
+اگر Prisma به دلیل اختلاف schema پیشنهاد reset داد، آن را رد کنید و علت اختلاف را بررسی کنید. اجرای API و Workerها مهاجرت را خودکار اجرا نمی‌کند. قبل از اجرای آزمون‌هایی که schema لازم دارند، مهاجرت‌های موجود را در یک مرحلهٔ مجاز جداگانه و با مقصد صریح پایگاه آزمون اعمال کنید.
 
 ## ساخت و اجرای API
 
@@ -123,7 +143,7 @@ node --env-file=.env --test apps/api/tests/registration.integration.mjs
 آزمون ورود و نشست کاربر نیز با مهاجرت‌های موجود روی همان پایگاه ایزوله اجرا می‌شود.
 
 ```sh
-node --env-file=.env --test --test-concurrency=1 apps/api/tests/{user-auth,auth-otp-recovery}.integration.mjs
+node --env-file=.env --test --test-concurrency=1 apps/api/tests/user-auth.integration.mjs apps/api/tests/auth-otp-recovery.integration.mjs
 ```
 
 آزمون پروفایل نیز روی همان پایگاه آزمون با migrationهای اعمال‌شده اجرا می‌شود.

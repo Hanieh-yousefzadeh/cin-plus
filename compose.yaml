@@ -30,5 +30,17 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
 
+  postgres-shadow:
+    <<: *postgres
+    profiles: [migration]
+    environment:
+      POSTGRES_DB: cin_plus_shadow
+      POSTGRES_USER: cin_plus_shadow
+      POSTGRES_PASSWORD: "${POSTGRES_SHADOW_PASSWORD:-}"
+    ports:
+      - "127.0.0.1:55434:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+
 volumes:
   postgres-dev-data:
