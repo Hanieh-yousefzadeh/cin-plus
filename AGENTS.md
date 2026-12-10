@@ -11,14 +11,14 @@ Obtain explicit approval before installing, removing, or upgrading dependencies 
 ## Git safety and protected documents
 
 - **Before each task:** Check the current branch and inspect staged, unstaged, and untracked changes. Identify existing local branches and relevant remote branches. Preserve all pre-existing user changes.
-- **Refresh the remote baseline:** Run `git fetch origin`, inspect the latest `origin/main` commit, and compare the current branch with it. Verify the remote baseline each time. Never assume local `main` is current, and never reset, overwrite, or silently modify it.
+- **Refresh the remote baseline:** Strictly read-only reviews do not require `git fetch origin`. For other tasks, run `git fetch origin`, inspect the latest `origin/main` commit, and compare the current branch with it. Never assume local `main` is current, and never reset, overwrite, or silently modify it.
 - **Choose a focused branch:** Check existing branches first. Reuse a branch only when it clearly matches the approved task and is safe to continue. Otherwise, create a branch from the latest `origin/main`. Use `feat/…`, `fix/…`, `refactor/…`, `docs/…`, `test/…`, or `chore/…` for features, fixes, refactoring, documentation, tests, or maintenance. Keep each branch focused on one coherent task or group of related changes. Avoid unnecessary branches, placeholder commits, and unrelated work on the same branch.
-- **Stage and commit deliberately:** Stage only files in the approved scope. Never stage protected Phase 3 documents or unrelated user changes. Group related work into meaningful commits and use multiple commits for distinct logical steps. Avoid tiny commits without a clear purpose and large commits mixing unrelated work. Prefer accurate conventional messages such as `feat(auth): add login form`, `fix(media): handle missing source files`, `docs(frontend): document API integration workflow`, and `test(subscription): cover expiration cases`. Describe only changes actually made.
+- **Stage and commit deliberately:** Stage only files in the approved scope. Never stage unrelated user changes. Never stage any of the five protected original Phase 3 documents under general task approval. Only separate, explicit user permission naming the relevant document can authorize staging it. Group related work into meaningful commits and use multiple commits for distinct logical steps. Avoid tiny commits without a clear purpose and large commits mixing unrelated work. Prefer accurate conventional messages such as `feat(auth): add login form`, `fix(media): handle missing source files`, `docs(frontend): document API integration workflow`, and `test(subscription): cover expiration cases`. Describe only changes actually made.
 - **Respect approval boundaries:** Once the user explicitly approves an implementation task and its scope, Codex may select or create its branch, switch to it, stage task-related files, and create logical commits as needed for that task. This permission covers only the approved scope. Obtain separate explicit approval before pushing, opening a pull request, merging, rebasing a shared branch, changing Git configuration, or running destructive Git operations. If unexpected changes or conflicts make the workflow unsafe, stop and report the situation. Preserve existing work.
 - **Hand off the task:** Report the branch used or created, commit hashes and messages, changed files, verification commands and actual results, and whether anything was staged, committed, or pushed. Wait for explicit approval to push or merge.
 - **After an approved merge:** Fetch `origin` again, inspect the updated `origin/main`, and use it as the starting point for the next task. Check the base again before reusing a branch or commit.
 
-The five original Phase 3 analysis documents are protected. Their exact paths remain unknown after repeated searches. Never guess their identities. Obtain explicit user permission before editing, deleting, renaming, moving, regenerating, staging, or overwriting any of them. If a task could affect an original, pause the affected work and ask the user to identify the relevant paths. Continue unrelated approved work.
+The five original Phase 3 analysis documents are protected. Their exact paths remain unknown after repeated searches. Never guess their identities. Obtain explicit user permission before editing, deleting, renaming, moving, regenerating, or overwriting any of them. If a task could affect an original, pause the affected work and ask the user to identify the relevant paths. Continue unrelated approved work.
 
 ## Backend and API contracts
 
@@ -46,8 +46,10 @@ Figma is the source of truth for the UI. Inspect the relevant frames, components
 
 CIN+ has two approved content variants:
 
-- Persian-dubbed video.
-- Original-language video with Persian subtitles permanently burned into the video.
+- `persian_dubbed`: Persian-dubbed video.
+- `original_fa_burned`: Original-language video with Persian subtitles permanently burned into the video.
+
+The backend can return `original`. Keep it hidden from product selection unless the product owner approves it as a separate choice. Never label it as `original_fa_burned`. Report any edition outside the two approved choices and request product-owner approval before exposing it.
 
 Each variant has its own available qualities and file sizes. Users select a variant and quality, then watch online or download it. Burned-in subtitles require no separate player toggle.
 
