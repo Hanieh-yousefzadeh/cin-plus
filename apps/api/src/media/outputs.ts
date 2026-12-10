@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { CatalogMediaReadiness } from '../catalog/lifecycle.js';
-import { missing } from '../catalog/service.js';
-import type { Database, Transaction } from '../user-auth/service.js';
-import { inspectDownload, inspectMaster, inspectVariant, masterPlaylists, writeMaster, type Rendition } from './ffmpeg.js';
-import { finishJob, type Lease } from './jobs.js';
-import { lockPlayable } from './locking.js';
-import type { MediaStorage } from './storage.js';
-import { enqueue, mediaConflict } from './uploads.js';
+import type { CatalogMediaReadiness } from '../catalog/lifecycle.ts';
+import { missing } from '../catalog/service.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import { inspectDownload, inspectMaster, inspectVariant, masterPlaylists, writeMaster, type Rendition } from './ffmpeg.ts';
+import { finishJob, type Lease } from './jobs.ts';
+import { lockPlayable } from './locking.ts';
+import type { MediaStorage } from './storage.ts';
+import { enqueue, mediaConflict } from './uploads.ts';
 
 const healthyOutput = { enabled: true, deleted_at: null, hls_status: 'ready', hls_playlist_key: { not: null } } as const;
 

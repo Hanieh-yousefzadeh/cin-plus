@@ -1,5 +1,5 @@
-import { adminSecurity, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
-import { commentBodyLimit, commentPageSize } from './comment-input.js';
+import { adminSecurity, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
+import { commentBodyLimit, commentPageSize } from './comment-input.ts';
 
 const error = { $ref: '#/components/responses/AuthError' };
 const publicErrors = { '400': error, '404': error, '500': error, '503': error };

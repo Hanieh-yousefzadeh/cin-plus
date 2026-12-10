@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.js';
-import type { RegistrationDelivery } from '../registration/sms.js';
-import type { MobileChangeVerification } from './input.js';
-import { withUserLock, type Database, type Transaction, type UserSession } from './service.js';
+import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.ts';
+import type { RegistrationDelivery } from '../registration/sms.ts';
+import type { MobileChangeVerification } from './input.ts';
+import { withUserLock, type Database, type Transaction, type UserSession } from './service.ts';
 
 const purpose = 'mobile_change';
 

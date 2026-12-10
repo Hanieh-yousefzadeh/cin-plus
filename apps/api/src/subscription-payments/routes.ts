@@ -1,13 +1,13 @@
 import express from 'express';
-import { fields, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { noStore, rejectBody } from '../interactions/routes.js';
-import { withSubscriptionUser } from '../subscription-orders/session.js';
-import { verifySubscriptionPayment } from './verification.js';
-import { subscriptionIdempotencyKey } from '../subscription-orders/input.js';
-import { requireUserSession } from '../user-auth/routes.js';
-import type { PaymentGateway } from './gateway.js';
-import { startSubscriptionPayment, subscriptionPaymentResponse } from './service.js';
+import { fields, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { noStore, rejectBody } from '../interactions/routes.ts';
+import { withSubscriptionUser } from '../subscription-orders/session.ts';
+import { verifySubscriptionPayment } from './verification.ts';
+import { subscriptionIdempotencyKey } from '../subscription-orders/input.ts';
+import { requireUserSession } from '../user-auth/routes.ts';
+import type { PaymentGateway } from './gateway.ts';
+import { startSubscriptionPayment, subscriptionPaymentResponse } from './service.ts';
 
 export function createSubscriptionPaymentRouter(gateway?: PaymentGateway) {
   const router = express.Router();

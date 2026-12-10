@@ -1,14 +1,14 @@
 import express, { type ErrorRequestHandler, type RequestHandler, type Response } from 'express';
-import { registrationInput } from './input.js';
-import { resendRegistration, startRegistration, verifyRegistration } from './service.js';
-import type { RegistrationDelivery } from './sms.js';
+import { registrationInput } from './input.ts';
+import { resendRegistration, startRegistration, verifyRegistration } from './service.ts';
+import type { RegistrationDelivery } from './sms.ts';
 
 const invalid = { error: 'Registration request is invalid or no longer valid.' };
 const unavailable = { error: 'Registration is temporarily unavailable.' };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function database() {
-  const { getDatabase } = await import('../database.js');
+  const { getDatabase } = await import('../database.ts');
   return getDatabase();
 }
 

@@ -1,5 +1,5 @@
-import { CatalogError } from '../catalog/input.js';
-import { withUserLock, type Database, type Transaction, type UserSession } from '../user-auth/service.js';
+import { CatalogError } from '../catalog/input.ts';
+import { withUserLock, type Database, type Transaction, type UserSession } from '../user-auth/service.ts';
 
 export function withSubscriptionUser<T>(
   db: Database, session: UserSession, operation: (tx: Transaction, userId: string) => Promise<T>,

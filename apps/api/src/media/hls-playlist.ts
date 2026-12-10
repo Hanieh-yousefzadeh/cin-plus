@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { mediaUnavailable } from './delivery-access.js';
-import { readPlaylist } from './delivery-files.js';
-import type { MediaStorage } from './storage.js';
+import { mediaUnavailable } from './delivery-access.ts';
+import { readPlaylist } from './delivery-files.ts';
+import type { MediaStorage } from './storage.ts';
 
 const variantTag = /^#(?:EXTM3U|EXT-X-(?:VERSION|TARGETDURATION|MEDIA-SEQUENCE):\d+|EXT-X-PLAYLIST-TYPE:VOD|EXT-X-INDEPENDENT-SEGMENTS|EXTINF:\d+(?:\.\d+)?,|EXT-X-ENDLIST)$/;
 const segmentName = /^[0-9]{1,12}\.ts$/;

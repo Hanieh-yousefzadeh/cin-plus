@@ -1,7 +1,7 @@
-import type { Prisma } from '../generated/prisma/client.js';
-import type { Transaction } from '../user-auth/service.js';
-import { fields, invalid, key, number, text, uuid } from './input.js';
-import { missing } from './service.js';
+import type { Prisma } from '../generated/prisma/client.ts';
+import type { Transaction } from '../user-auth/service.ts';
+import { fields, invalid, key, number, text, uuid } from './input.ts';
+import { missing } from './service.ts';
 
 const published = { published_at: { not: null }, deleted_at: null } as const;
 const routeExists = { urls: { some: { is_current: true } } } as const;

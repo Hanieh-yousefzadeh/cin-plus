@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { CatalogError, fields, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
-import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
-import { createPlanInput, updatePlanInput } from './input.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { CatalogError, fields, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
+import { createPlanInput, updatePlanInput } from './input.ts';
 
 export const subscriptionPlanRouter = express.Router();
 subscriptionPlanRouter.get('/', noStore, endpoint(async (db, request, response) => {

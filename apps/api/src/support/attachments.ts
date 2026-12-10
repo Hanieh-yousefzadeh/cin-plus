@@ -5,11 +5,11 @@ import { Transform } from 'node:stream';
 import { finished, pipeline } from 'node:stream/promises';
 import Busboy from 'busboy';
 import type { ErrorRequestHandler, Request, Response } from 'express';
-import { CatalogError, fields, invalid, number } from '../catalog/input.js';
-import { Prisma, type SupportFileFormat } from '../generated/prisma/client.js';
-import type { MediaStorage } from '../media/storage.js';
-import type { Database, Transaction } from '../user-auth/service.js';
-import { attachmentFormat, formats, mimeTypes, validateAttachment } from './file-content.js';
+import { CatalogError, fields, invalid, number } from '../catalog/input.ts';
+import { Prisma, type SupportFileFormat } from '../generated/prisma/client.ts';
+import type { MediaStorage } from '../media/storage.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import { attachmentFormat, formats, mimeTypes, validateAttachment } from './file-content.ts';
 
 export const maxAttachments = 3;
 export const maxMessageBytes = 30_000_000;

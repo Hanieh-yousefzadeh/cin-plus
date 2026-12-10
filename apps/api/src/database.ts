@@ -2,8 +2,8 @@ import { X509Certificate } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { createSecureContext, type ConnectionOptions } from 'node:tls';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { DatabaseConfigurationError, DatabaseUnavailableError } from './database-error.js';
-import { Prisma, PrismaClient } from './generated/prisma/client.js';
+import { DatabaseConfigurationError, DatabaseUnavailableError } from './database-error.ts';
+import { Prisma, PrismaClient } from './generated/prisma/client.ts';
 
 let database: ReturnType<typeof createDatabase> | undefined;
 let disconnection: Promise<void> | undefined;

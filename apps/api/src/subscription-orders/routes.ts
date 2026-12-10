@@ -1,13 +1,13 @@
 import express from 'express';
-import { fields, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { favoritePage } from '../interactions/input.js';
-import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
-import { requireUserSession } from '../user-auth/routes.js';
-import { cancelSubscriptionOrder } from './cancellation.js';
-import { subscriptionOrderInput } from './input.js';
-import { createSubscriptionOrder, subscriptionOrderReceipt } from './service.js';
-import { getSubscriptionOrder, listSubscriptionOrders } from './history.js';
+import { fields, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { favoritePage } from '../interactions/input.ts';
+import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
+import { requireUserSession } from '../user-auth/routes.ts';
+import { cancelSubscriptionOrder } from './cancellation.ts';
+import { subscriptionOrderInput } from './input.ts';
+import { createSubscriptionOrder, subscriptionOrderReceipt } from './service.ts';
+import { getSubscriptionOrder, listSubscriptionOrders } from './history.ts';
 
 export const subscriptionOrderRouter = express.Router();
 const json = express.json({ limit: '8kb', inflate: false });

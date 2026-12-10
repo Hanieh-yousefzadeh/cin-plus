@@ -1,6 +1,6 @@
-import { disconnectDatabase, getDatabase } from './database.js';
-import { mediaStorageFromEnvironment } from './media/storage.js';
-import { runWorker } from './media/worker.js';
+import { disconnectDatabase, getDatabase } from './database.ts';
+import { mediaStorageFromEnvironment } from './media/storage.ts';
+import { runWorker } from './media/worker.ts';
 
 const shutdown = new AbortController();
 process.once('SIGINT', () => shutdown.abort());

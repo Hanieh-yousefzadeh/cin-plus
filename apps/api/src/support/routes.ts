@@ -1,18 +1,18 @@
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { fields, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
-import { favoritePage } from '../interactions/input.js';
-import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
-import { asUser } from '../interactions/service.js';
-import { requireUserSession } from '../user-auth/routes.js';
-import type { MediaStorage } from '../media/storage.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { fields, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import { favoritePage } from '../interactions/input.ts';
+import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
+import { asUser } from '../interactions/service.ts';
+import { requireUserSession } from '../user-auth/routes.ts';
+import type { MediaStorage } from '../media/storage.ts';
 import { type AttachmentInput, attachmentSettings, attachmentSettingsInput, findAttachment, setAttachmentSettings,
-  streamAttachment, supportAttachmentErrors, withMessageInput } from './attachments.js';
-import { deliverSupportReply, type SupportReplySenders } from './delivery.js';
-import { messageIdempotencyKey, supportMessageInput, supportReplyInput } from './input.js';
-import { closeTicket, createTicket, listMessages, listTickets, messageSubmission, prepareMessageUpload, readTicket, reopenTicket, sendMessage } from './service.js';
+  streamAttachment, supportAttachmentErrors, withMessageInput } from './attachments.ts';
+import { deliverSupportReply, type SupportReplySenders } from './delivery.ts';
+import { messageIdempotencyKey, supportMessageInput, supportReplyInput } from './input.ts';
+import { closeTicket, createTicket, listMessages, listTickets, messageSubmission, prepareMessageUpload, readTicket, reopenTicket, sendMessage } from './service.ts';
 
 const json = express.json({ limit: '64kb', inflate: false });
 const ticket = '/tickets/:ticketId';

@@ -1,5 +1,5 @@
-import { errors, jsonResponse, pathId } from '../catalog/openapi.js';
-import { PaymentAttemptStatus } from '../generated/prisma/enums.js';
+import { errors, jsonResponse, pathId } from '../catalog/openapi.ts';
+import { PaymentAttemptStatus } from '../generated/prisma/enums.ts';
 
 const uuid = { type: 'string', format: 'uuid' };
 const properties = {

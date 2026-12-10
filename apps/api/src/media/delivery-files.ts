@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import type { Response } from 'express';
 import { finished } from 'node:stream/promises';
-import { CatalogError } from '../catalog/input.js';
-import { mediaUnavailable } from './delivery-access.js';
-import type { MediaRead, MediaStorage } from './storage.js';
+import { CatalogError } from '../catalog/input.ts';
+import { mediaUnavailable } from './delivery-access.ts';
+import type { MediaRead, MediaStorage } from './storage.ts';
 
 export function outputVersion(key: string) {
   return createHash('sha256').update(key).digest('base64url');

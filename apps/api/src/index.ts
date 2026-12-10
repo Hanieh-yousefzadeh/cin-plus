@@ -1,7 +1,7 @@
-import { AuthConfigurationError } from './auth-config.js';
-import { DatabaseConfigurationError } from './database-error.js';
-import { PaymentGatewayConfigurationError } from './subscription-payments/gateway.js';
-import { installShutdownHandlers, startServer } from './server.js';
+import { AuthConfigurationError } from './auth-config.ts';
+import { DatabaseConfigurationError } from './database-error.ts';
+import { PaymentGatewayConfigurationError } from './subscription-payments/gateway.ts';
+import { installShutdownHandlers, startServer } from './server.ts';
 
 async function main(): Promise<void> {
   const host = process.env.HOST ?? '127.0.0.1';

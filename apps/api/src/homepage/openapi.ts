@@ -1,5 +1,5 @@
-import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
-import { homepageLimit } from './service.js';
+import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
+import { homepageLimit } from './service.ts';
 
 const id = { type: 'string', format: 'uuid' };
 const list = (items: object) => ({ type: 'array', maxItems: homepageLimit, items });

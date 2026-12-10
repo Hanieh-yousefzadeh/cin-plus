@@ -1,4 +1,4 @@
-import { fields, invalid, number, uuid } from '../catalog/input.js';
+import { fields, invalid, number, uuid } from '../catalog/input.ts';
 
 export function favoritePage(query: unknown) {
   const input = fields(query, ['limit', 'after']);

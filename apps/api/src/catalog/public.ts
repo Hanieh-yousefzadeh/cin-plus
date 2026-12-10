@@ -1,9 +1,9 @@
 import express from 'express';
-import type { Transaction } from '../user-auth/service.js';
-import { slug, uuid } from './input.js';
-import { currentUrl, discover, discoveryQuery, personProfile, publicChildren, publicItem, publicRelations, urlSegment } from './discovery.js';
-import { endpoint } from './routes.js';
-import { missing } from './service.js';
+import type { Transaction } from '../user-auth/service.ts';
+import { slug, uuid } from './input.ts';
+import { currentUrl, discover, discoveryQuery, personProfile, publicChildren, publicItem, publicRelations, urlSegment } from './discovery.ts';
+import { endpoint } from './routes.ts';
+import { missing } from './service.ts';
 
 export const publicCatalogRouter = express.Router();
 

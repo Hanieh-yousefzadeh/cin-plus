@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { CatalogError } from '../catalog/input.js';
-import type { PaymentAttempt, SubscriptionOrder } from '../generated/prisma/client.js';
-import { withSubscriptionUser } from '../subscription-orders/session.js';
-import { purchasedQueueCapacity } from '../subscription-periods/service.js';
-import type { Database, Transaction, UserSession } from '../user-auth/service.js';
-import { callGateway, gatewayReference, type GatewaySession, type PaymentGateway } from './gateway.js';
-import { expirePaymentOrder, withPaymentLock } from './verification.js';
+import { CatalogError } from '../catalog/input.ts';
+import type { PaymentAttempt, SubscriptionOrder } from '../generated/prisma/client.ts';
+import { withSubscriptionUser } from '../subscription-orders/session.ts';
+import { purchasedQueueCapacity } from '../subscription-periods/service.ts';
+import type { Database, Transaction, UserSession } from '../user-auth/service.ts';
+import { callGateway, gatewayReference, type GatewaySession, type PaymentGateway } from './gateway.ts';
+import { expirePaymentOrder, withPaymentLock } from './verification.ts';
 
 const operation = 'start_subscription_payment';
 type PaymentInput = { orderId: string; key: string };

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { AdminSession } from '../admin-auth/service.js';
-import type { Database, Transaction } from '../user-auth/service.js';
-import { access, CatalogError, type draft } from './input.js';
+import type { AdminSession } from '../admin-auth/service.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import { access, CatalogError, type draft } from './input.ts';
 
 export async function requireActiveAdminSession(tx: Transaction, session: AdminSession) {
   const [active] = await tx.$queryRaw<{ id: string }[]>`

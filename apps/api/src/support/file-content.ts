@@ -3,9 +3,9 @@ import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { crc32 } from 'node:zlib';
-import { validateClassicPdf } from './pdf-structure.js';
-import { CatalogError } from '../catalog/input.js';
-import type { SupportFileFormat } from '../generated/prisma/client.js';
+import { validateClassicPdf } from './pdf-structure.ts';
+import { CatalogError } from '../catalog/input.ts';
+import type { SupportFileFormat } from '../generated/prisma/client.ts';
 
 export const formats = ['PDF', 'JPG', 'JPEG', 'PNG', 'WEBP', 'TXT'] as const;
 export const mimeTypes: Record<SupportFileFormat, string> = {

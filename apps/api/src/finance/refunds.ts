@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { PaymentReceipt, PaymentRefund, RefundEvidenceReason } from '../generated/prisma/client.js';
-import { callGateway } from '../subscription-payments/gateway.js';
-import { lockDeliveryReceipts, lockPayment } from '../subscription-payments/verification.js';
-import type { Database } from '../user-auth/service.js';
+import type { PaymentReceipt, PaymentRefund, RefundEvidenceReason } from '../generated/prisma/client.ts';
+import { callGateway } from '../subscription-payments/gateway.ts';
+import { lockDeliveryReceipts, lockPayment } from '../subscription-payments/verification.ts';
+import type { Database } from '../user-auth/service.ts';
 
 export interface VerifiedRefund {
   provider: string;

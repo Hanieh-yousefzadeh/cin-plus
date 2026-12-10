@@ -1,6 +1,6 @@
-import type { AdminSession } from '../admin-auth/service.js';
-import { pauseSubscriptionPeriods, resumeSubscriptionPeriods } from '../subscription-periods/service.js';
-import { withUserLock, type Database } from '../user-auth/service.js';
+import type { AdminSession } from '../admin-auth/service.ts';
+import { pauseSubscriptionPeriods, resumeSubscriptionPeriods } from '../subscription-periods/service.ts';
+import { withUserLock, type Database } from '../user-auth/service.ts';
 
 export function setUserBlocked(db: Database, adminSession: AdminSession, userId: string, blocked: boolean) {
   return changeUserStatus(db, adminSession, userId, blocked ? 'blocked' : 'active');

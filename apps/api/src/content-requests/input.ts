@@ -1,5 +1,5 @@
-import { favoritePage } from '../interactions/input.js';
-import { fields, invalid, number, text, uuid } from '../catalog/input.js';
+import { favoritePage } from '../interactions/input.ts';
+import { fields, invalid, number, text, uuid } from '../catalog/input.ts';
 
 export const requestTitleLimit = 250;
 export const requestDescriptionLimit = 2000;

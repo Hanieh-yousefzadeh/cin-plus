@@ -1,4 +1,4 @@
-import { maxProfileNameLength } from './input.js';
+import { maxProfileNameLength } from './input.ts';
 
 const authError = { $ref: '#/components/responses/AuthError' } as const;
 const name = { type: 'string', minLength: 1, maxLength: maxProfileNameLength, nullable: true } as const;

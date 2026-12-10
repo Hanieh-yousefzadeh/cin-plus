@@ -1,8 +1,8 @@
-import { publicVisible } from '../catalog/discovery.js';
-import { CatalogError } from '../catalog/input.js';
-import { lockItem, missing } from '../catalog/service.js';
-import type { Database, Transaction, UserSession } from '../user-auth/service.js';
-import type { favoritePage } from './input.js';
+import { publicVisible } from '../catalog/discovery.ts';
+import { CatalogError } from '../catalog/input.ts';
+import { lockItem, missing } from '../catalog/service.ts';
+import type { Database, Transaction, UserSession } from '../user-auth/service.ts';
+import type { favoritePage } from './input.ts';
 
 export const visibleWork = { AND: [publicVisible, { kind: { in: ['movie', 'series'] } }] };
 

@@ -1,5 +1,5 @@
-import type { getDatabase } from '../database.js';
-import type { ProfileUpdates } from './input.js';
+import type { getDatabase } from '../database.ts';
+import type { ProfileUpdates } from './input.ts';
 
 type Database = ReturnType<typeof getDatabase>;
 type ProfileOwnerSession = { id: string; user_id: string };

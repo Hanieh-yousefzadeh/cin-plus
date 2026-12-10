@@ -1,5 +1,8 @@
 {
   "name": "cin-plus",
   "private": true,
-  "packageManager": "pnpm@11.25.0"
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm --filter @cin-plus/api exec node --watch --env-file-if-exists=../../.env src/index.ts"
+  }
 }

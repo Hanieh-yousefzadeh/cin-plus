@@ -1,11 +1,11 @@
-import { synchronizeReceiptRefunds, type RefundVerifier } from '../finance/refunds.js';
-import { dispatchFinancialSms, type FinancialSmsSender } from '../finance/sms.js';
+import { synchronizeReceiptRefunds, type RefundVerifier } from '../finance/refunds.ts';
+import { dispatchFinancialSms, type FinancialSmsSender } from '../finance/sms.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
-import { expireIdleSubscriptionOrders } from '../subscription-orders/cancellation.js';
-import type { Database } from '../user-auth/service.js';
-import { paymentReconciliationDelaySeconds, type PaymentGateway } from './gateway.js';
-import { resumeBlockedReceipt, verifySubscriptionPayment } from './verification.js';
+import { expireIdleSubscriptionOrders } from '../subscription-orders/cancellation.ts';
+import type { Database } from '../user-auth/service.ts';
+import { paymentReconciliationDelaySeconds, type PaymentGateway } from './gateway.ts';
+import { resumeBlockedReceipt, verifySubscriptionPayment } from './verification.ts';
 
 const leaseSeconds = 30;
 const retrySeconds = 30;

@@ -1,5 +1,5 @@
-import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
-import { FinancialConflictResolution, PaymentReceiptDeliveryState, PaymentReceiptHoldReason, SubscriptionOrderStatus } from '../generated/prisma/enums.js';
+import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
+import { FinancialConflictResolution, PaymentReceiptDeliveryState, PaymentReceiptHoldReason, SubscriptionOrderStatus } from '../generated/prisma/enums.ts';
 
 export const id = { type: 'string', format: 'uuid' };
 export const date = { type: 'string', format: 'date-time' };

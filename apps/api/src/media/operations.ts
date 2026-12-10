@@ -1,9 +1,9 @@
 import { posix } from 'node:path';
-import { missing } from '../catalog/service.js';
-import type { Database, Transaction } from '../user-auth/service.js';
-import { lockPlayable, lockQueue } from './locking.js';
-import { stagedPartTimeoutMs, type MediaStorage } from './storage.js';
-import { lockUpload, positiveEnv } from './uploads.js';
+import { missing } from '../catalog/service.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import { lockPlayable, lockQueue } from './locking.ts';
+import { stagedPartTimeoutMs, type MediaStorage } from './storage.ts';
+import { lockUpload, positiveEnv } from './uploads.ts';
 
 const idKey = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 

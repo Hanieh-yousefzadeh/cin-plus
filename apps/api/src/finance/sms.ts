@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { FinancialSms, FinancialSmsEvent } from '../generated/prisma/client.js';
-import type { Database, Transaction } from '../user-auth/service.js';
-import { callGateway } from '../subscription-payments/gateway.js';
+import type { FinancialSms, FinancialSmsEvent } from '../generated/prisma/client.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import { callGateway } from '../subscription-payments/gateway.ts';
 
 export interface FinancialSmsSender {
   // The selected provider must deduplicate this key across retries, including lost acknowledgments.

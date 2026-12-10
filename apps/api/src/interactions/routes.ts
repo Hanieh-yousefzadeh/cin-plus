@@ -1,9 +1,9 @@
 import express, { type ErrorRequestHandler, type Request, type RequestHandler } from 'express';
-import { requireUserSession } from '../user-auth/routes.js';
-import { fields, invalid, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { favoritePage, ratingScore } from './input.js';
-import { asUser, changeReaction, listFavorites, readInteractions, setRating } from './service.js';
+import { requireUserSession } from '../user-auth/routes.ts';
+import { fields, invalid, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { favoritePage, ratingScore } from './input.ts';
+import { asUser, changeReaction, listFavorites, readInteractions, setRating } from './service.ts';
 
 export const noStore: RequestHandler = (_request, response, next) => {
   response.set('Cache-Control', 'no-store');

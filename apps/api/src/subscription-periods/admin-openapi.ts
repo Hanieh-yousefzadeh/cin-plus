@@ -1,4 +1,4 @@
-import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
+import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
 
 const id = { type: 'string', format: 'uuid' };
 const date = { type: 'string', format: 'date-time', nullable: true };

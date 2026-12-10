@@ -1,12 +1,12 @@
 import express, { type ErrorRequestHandler } from 'express';
-import { accountEmail, accountIdentifier, validPassword } from '../account-input.js';
-import { reservePasswordReset, resetPassword, type RecoveryDelivery, type RecoveryIdentity } from './service.js';
+import { accountEmail, accountIdentifier, validPassword } from '../account-input.ts';
+import { reservePasswordReset, resetPassword, type RecoveryDelivery, type RecoveryIdentity } from './service.ts';
 
 const invalid = { error: 'Invalid password recovery request.' };
 const unavailable = { error: 'Password recovery is temporarily unavailable.' };
 
 async function database() {
-  const { getDatabase } = await import('../database.js');
+  const { getDatabase } = await import('../database.ts');
   return getDatabase();
 }
 

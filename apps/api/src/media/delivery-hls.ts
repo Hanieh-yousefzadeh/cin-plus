@@ -1,11 +1,11 @@
 import { posix } from 'node:path';
-import { mediaUnavailable, type DeliveryTarget, type loadDelivery } from './delivery-access.js';
-import { outputVersion, readPlaylist } from './delivery-files.js';
-import { parseMasterPlaylist } from './ffmpeg.js';
-import { isHlsSegmentName, readHlsVariant } from './hls-playlist.js';
-import type { MediaStorage } from './storage.js';
+import { mediaUnavailable, type DeliveryTarget, type loadDelivery } from './delivery-access.ts';
+import { outputVersion, readPlaylist } from './delivery-files.ts';
+import { parseMasterPlaylist } from './ffmpeg.ts';
+import { isHlsSegmentName, readHlsVariant } from './hls-playlist.ts';
+import type { MediaStorage } from './storage.ts';
 
-export { parseMediaPlaylist } from './hls-playlist.js';
+export { parseMediaPlaylist } from './hls-playlist.ts';
 
 type Delivery = Awaited<ReturnType<typeof loadDelivery>>;
 

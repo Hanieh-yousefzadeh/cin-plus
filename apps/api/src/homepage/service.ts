@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { homepageCatalogCards, personResult } from '../catalog/discovery.js';
-import { CatalogError, invalid, text } from '../catalog/input.js';
-import { missing } from '../catalog/service.js';
-import type { Transaction } from '../user-auth/service.js';
+import { homepageCatalogCards, personResult } from '../catalog/discovery.ts';
+import { CatalogError, invalid, text } from '../catalog/input.ts';
+import { missing } from '../catalog/service.ts';
+import type { Transaction } from '../user-auth/service.ts';
 
 export const homepageLimit = 24;
 const recommendationPurpose = 'recommendations';

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { getDatabase } from '../database.js';
-import { hashPassword } from '../password.js';
-import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.js';
-import type { RegistrationInput } from './input.js';
-import type { RegistrationDelivery } from './sms.js';
+import type { getDatabase } from '../database.ts';
+import { hashPassword } from '../password.ts';
+import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.ts';
+import type { RegistrationInput } from './input.ts';
+import type { RegistrationDelivery } from './sms.ts';
 
 type Database = ReturnType<typeof getDatabase>;
 type Transaction = Parameters<Parameters<Database['$transaction']>[0]>[0];

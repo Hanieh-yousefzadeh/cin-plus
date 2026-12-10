@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Transaction } from '../user-auth/service.js';
-import { type PageKey, type pageChanges, socialLinkLimit } from './input.js';
+import type { Transaction } from '../user-auth/service.ts';
+import { type PageKey, type pageChanges, socialLinkLimit } from './input.ts';
 
 export async function readPage(tx: Transaction, key: PageKey) {
   const page = await tx.staticPage.findUnique({

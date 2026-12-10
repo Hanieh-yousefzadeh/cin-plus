@@ -1,4 +1,4 @@
-import { accountEmail, accountIdentifier, mobileKey, validPassword } from '../account-input.js';
+import { accountEmail, accountIdentifier, mobileKey, validPassword } from '../account-input.ts';
 
 export function userIdentity(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return;

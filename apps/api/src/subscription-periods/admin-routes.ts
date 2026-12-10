@@ -1,10 +1,10 @@
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { fields, invalid, number, text, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { handleBodyError, noStore } from '../interactions/routes.js';
-import { subscriptionIdempotencyKey } from '../subscription-orders/input.js';
-import { grantManualSubscription } from './admin.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { fields, invalid, number, text, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { handleBodyError, noStore } from '../interactions/routes.ts';
+import { subscriptionIdempotencyKey } from '../subscription-orders/input.ts';
+import { grantManualSubscription } from './admin.ts';
 
 export const adminSubscriptionPeriodRouter = express.Router();
 const json = express.json({ limit: '8kb', inflate: false });

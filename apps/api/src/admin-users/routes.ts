@@ -1,11 +1,11 @@
 import express, { type RequestHandler } from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { fields, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
-import { rejectBody } from '../interactions/routes.js';
-import { directory, directoryAccount, directoryQuery } from './directory.js';
-import { deleteUserAccount, setUserBlocked } from './service.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { fields, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import { rejectBody } from '../interactions/routes.ts';
+import { directory, directoryAccount, directoryQuery } from './directory.ts';
+import { deleteUserAccount, setUserBlocked } from './service.ts';
 
 const accountId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const adminUsersRouter = express.Router();
@@ -35,7 +35,7 @@ function changeAccountStatus(operation: typeof deleteUserAccount): RequestHandle
       response.status(400).json({ error: 'Invalid user account ID.' });
       return;
     }
-    const { getDatabase } = await import('../database.js');
+    const { getDatabase } = await import('../database.ts');
     const result = await operation(getDatabase(), response.locals.adminSession, userId);
     switch (result) {
       case 'unauthorized': response.status(401).json({ error: 'Authentication failed.' }); return;

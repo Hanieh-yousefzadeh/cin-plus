@@ -1,6 +1,6 @@
-import type { AdminSession } from './admin-auth/service.js';
-import { requireActiveAdminSession } from './catalog/service.js';
-import type { Database, Transaction } from './user-auth/service.js';
+import type { AdminSession } from './admin-auth/service.ts';
+import { requireActiveAdminSession } from './catalog/service.ts';
+import type { Database, Transaction } from './user-auth/service.ts';
 
 const writeLocks = { homepage: 62717002, about: 62717003, contact: 62717004 } as const;
 

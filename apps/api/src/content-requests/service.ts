@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { Transaction } from '../user-auth/service.js';
-import type { contentRequestInput } from './input.js';
+import type { Transaction } from '../user-auth/service.ts';
+import type { contentRequestInput } from './input.ts';
 
 export async function submitContentRequest(tx: Transaction, accountId: string, input: ReturnType<typeof contentRequestInput>) {
   // The partial unique index arbitrates group creation. The conflict update

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { CatalogError } from '../catalog/input.js';
-import type { SupportDeliveryChannel } from '../generated/prisma/client.js';
-import type { Transaction } from '../user-auth/service.js';
-import type { favoritePage } from '../interactions/input.js';
+import { CatalogError } from '../catalog/input.ts';
+import type { SupportDeliveryChannel } from '../generated/prisma/client.ts';
+import type { Transaction } from '../user-auth/service.ts';
+import type { favoritePage } from '../interactions/input.ts';
 
-import { attachmentSummary, checkAttachmentPolicy, type AttachmentInput } from './attachments.js';
+import { attachmentSummary, checkAttachmentPolicy, type AttachmentInput } from './attachments.ts';
 
 const ticketSummary = { id: true, status: true, created_at: true, closed_at: true } as const;
 const requester = { username_key: true, deleted_at: true } as const;

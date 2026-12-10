@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { SubscriptionPlanTerm } from '../generated/prisma/client.js';
-import { withUserLock, type Database, type Transaction } from '../user-auth/service.js';
-import { calendarEndUs, timestampFromUs, type CalendarDuration } from './calendar.js';
+import type { SubscriptionPlanTerm } from '../generated/prisma/client.ts';
+import { withUserLock, type Database, type Transaction } from '../user-auth/service.ts';
+import { calendarEndUs, timestampFromUs, type CalendarDuration } from './calendar.ts';
 
 const purchasedTerms: Record<SubscriptionPlanTerm, CalendarDuration> = {
   one_month: { value: 1, unit: 'month' },
