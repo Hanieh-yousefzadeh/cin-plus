@@ -1,13 +1,13 @@
 import express, { type ErrorRequestHandler } from 'express';
-import { requireUserSession } from '../user-auth/routes.js';
-import { profileUpdates } from './input.js';
-import { publicProfile, readUserProfile, updateUserProfile } from './service.js';
+import { requireUserSession } from '../user-auth/routes.ts';
+import { profileUpdates } from './input.ts';
+import { publicProfile, readUserProfile, updateUserProfile } from './service.ts';
 
 const invalid = { error: 'Invalid profile request.' };
 const unauthorized = { error: 'Authentication failed.' };
 
 async function database() {
-  const { getDatabase } = await import('../database.js');
+  const { getDatabase } = await import('../database.ts');
   return getDatabase();
 }
 

@@ -1,7 +1,7 @@
-import { CatalogError } from '../catalog/input.js';
-import { Prisma, type SubscriptionOrderStatus } from '../generated/prisma/client.js';
-import type { Database, Transaction, UserSession } from '../user-auth/service.js';
-import { withSubscriptionUser } from './session.js';
+import { CatalogError } from '../catalog/input.ts';
+import { Prisma, type SubscriptionOrderStatus } from '../generated/prisma/client.ts';
+import type { Database, Transaction, UserSession } from '../user-auth/service.ts';
+import { withSubscriptionUser } from './session.ts';
 
 export const visibleOrderStatuses = [
   'completed', 'paid_pending_activation', 'refunded', 'cancelled',

@@ -1,7 +1,7 @@
-import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
-import { maxAttachments, maxMessageBytes } from './attachments.js';
-import { formats } from './file-content.js';
-import { messageLimit } from './input.js';
+import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
+import { maxAttachments, maxMessageBytes } from './attachments.ts';
+import { formats } from './file-content.ts';
+import { messageLimit } from './input.ts';
 
 const userSecurity = [{ userBearer: [] }];
 const ticketId = pathId('ticketId');

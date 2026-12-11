@@ -1,4 +1,4 @@
-import { fields, invalid, text, uuid } from '../catalog/input.js';
+import { fields, invalid, text, uuid } from '../catalog/input.ts';
 
 export const commentBodyLimit = 2000;
 export const commentPageSize = 5;

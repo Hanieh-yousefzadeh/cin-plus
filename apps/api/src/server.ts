@@ -1,12 +1,12 @@
 import { once } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
-import { readAdminAuthConfig } from './admin-auth/config.js';
-import { createApp } from './app.js';
-import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.js';
-import { readAuthConfig } from './auth-config.js';
-import { mediaStorageFromEnvironment } from './media/storage.js';
-import { mediaReadiness } from './media/outputs.js';
-import { createShutdown } from './shutdown.js';
+import { readAdminAuthConfig } from './admin-auth/config.ts';
+import { createApp } from './app.ts';
+import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.ts';
+import { readAuthConfig } from './auth-config.ts';
+import { mediaStorageFromEnvironment } from './media/storage.ts';
+import { mediaReadiness } from './media/outputs.ts';
+import { createShutdown } from './shutdown.ts';
 
 export async function startHttpServer(
   host: string, port: number, handler: RequestListener, disconnect: () => Promise<void>,
@@ -36,7 +36,7 @@ export async function startServer(host: string, port: number, databaseUrl?: stri
   readAdminAuthConfig();
   readAuthConfig('USER');
   const gateway = paymentGatewayFromEnvironment(process.env, () => database);
-  const { getDatabase, disconnectDatabase } = await import('./database.js');
+  const { getDatabase, disconnectDatabase } = await import('./database.ts');
   const database = getDatabase(databaseUrl);
   try {
     const storage = mediaStorageFromEnvironment();

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { CatalogError } from '../catalog/input.js';
-import { missing } from '../catalog/service.js';
-import type { Database, Transaction } from '../user-auth/service.js';
-import { commentPageSize, type commentCursor, type commentInput, type moderationDecision } from './comment-input.js';
-import { lockInteractionTarget, visibleWork } from './service.js';
+import { CatalogError } from '../catalog/input.ts';
+import { missing } from '../catalog/service.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import { commentPageSize, type commentCursor, type commentInput, type moderationDecision } from './comment-input.ts';
+import { lockInteractionTarget, visibleWork } from './service.ts';
 
 const approved = { moderation_status: 'approved', deleted_at: null } as const;
 const publicFields = { id: true, body: true, created_at: true } as const;

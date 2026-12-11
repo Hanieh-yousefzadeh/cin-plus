@@ -1,6 +1,6 @@
-import { CatalogError } from '../catalog/input.js';
-import type { Database, UserSession } from '../user-auth/service.js';
-import { withSubscriptionUser } from './session.js';
+import { CatalogError } from '../catalog/input.ts';
+import type { Database, UserSession } from '../user-auth/service.ts';
+import { withSubscriptionUser } from './session.ts';
 
 export function cancelSubscriptionOrder(db: Database, session: UserSession, orderId: string) {
   return withSubscriptionUser(db, session, async (tx, userId) => {

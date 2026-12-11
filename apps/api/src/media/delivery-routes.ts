@@ -1,13 +1,13 @@
 import express, { type Request } from 'express';
-import { CatalogError, fields, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { rejectBody } from '../interactions/routes.js';
-import { deliveryToken, loadDelivery, mediaUnavailable, type DeliveryKind } from './delivery-access.js';
-import { outputVersion, sendAuthorizedPlaylist, streamMedia } from './delivery-files.js';
-import { byteRange, downloadAsset } from './delivery-download.js';
-import { currentVariantKey, masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.js';
-import { hlsFingerprint, openVerifiedMedia } from './integrity.js';
-import type { MediaStorage } from './storage.js';
+import { CatalogError, fields, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { rejectBody } from '../interactions/routes.ts';
+import { deliveryToken, loadDelivery, mediaUnavailable, type DeliveryKind } from './delivery-access.ts';
+import { outputVersion, sendAuthorizedPlaylist, streamMedia } from './delivery-files.ts';
+import { byteRange, downloadAsset } from './delivery-download.ts';
+import { currentVariantKey, masterPlaylist, mediaBase, mediaPlaylist, segmentKey, variantKey } from './delivery-hls.ts';
+import { hlsFingerprint, openVerifiedMedia } from './integrity.ts';
+import type { MediaStorage } from './storage.ts';
 
 const route = '/:itemId/editions/:editionId/releases/:releaseId';
 

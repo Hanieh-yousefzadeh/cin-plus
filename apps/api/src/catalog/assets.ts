@@ -1,14 +1,14 @@
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { noStore, rejectBody } from '../interactions/routes.js';
-import { configuredAssetStorage, sendAsset, storeAsset } from '../media/assets.js';
-import { mediaUnavailable } from '../media/delivery-access.js';
-import type { MediaStorage } from '../media/storage.js';
-import type { Database } from '../user-auth/service.js';
-import { publicVisible } from './discovery.js';
-import { fields, invalid, uuid } from './input.js';
-import { endpoint } from './routes.js';
-import { catalogWrite, lockItem, missing, rejectDeleted } from './service.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { noStore, rejectBody } from '../interactions/routes.ts';
+import { configuredAssetStorage, sendAsset, storeAsset } from '../media/assets.ts';
+import { mediaUnavailable } from '../media/delivery-access.ts';
+import type { MediaStorage } from '../media/storage.ts';
+import type { Database } from '../user-auth/service.ts';
+import { publicVisible } from './discovery.ts';
+import { fields, invalid, uuid } from './input.ts';
+import { endpoint } from './routes.ts';
+import { catalogWrite, lockItem, missing, rejectDeleted } from './service.ts';
 
 const assets = [
   { scope: 'items', writePath: '/items/:id/image', readPath: '/items/:id/image' },

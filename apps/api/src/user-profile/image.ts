@@ -1,13 +1,13 @@
 import express from 'express';
-import { CatalogError, fields } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { noStore, rejectBody } from '../interactions/routes.js';
-import { assetMediaType, configuredAssetStorage, removeAssetQuietly, sendAsset, storeAsset } from '../media/assets.js';
-import { mediaUnavailable } from '../media/delivery-access.js';
-import type { MediaStorage } from '../media/storage.js';
-import { withSubscriptionUser } from '../subscription-orders/session.js';
-import { requireUserSession } from '../user-auth/routes.js';
-import type { Database, UserSession } from '../user-auth/service.js';
+import { CatalogError, fields } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { noStore, rejectBody } from '../interactions/routes.ts';
+import { assetMediaType, configuredAssetStorage, removeAssetQuietly, sendAsset, storeAsset } from '../media/assets.ts';
+import { mediaUnavailable } from '../media/delivery-access.ts';
+import type { MediaStorage } from '../media/storage.ts';
+import { withSubscriptionUser } from '../subscription-orders/session.ts';
+import { requireUserSession } from '../user-auth/routes.ts';
+import type { Database, UserSession } from '../user-auth/service.ts';
 
 function setImage(db: Database, session: UserSession, key: string | null, markWritten?: () => void) {
   return withSubscriptionUser(db, session, async (tx, id) => {

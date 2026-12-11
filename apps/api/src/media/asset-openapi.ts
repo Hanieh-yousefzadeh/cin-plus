@@ -1,4 +1,4 @@
-import { imageLimit, imageTypes, trailerLimit } from './assets.js';
+import { imageLimit, imageTypes, trailerLimit } from './assets.ts';
 
 const error = { $ref: '#/components/responses/AuthError' } as const;
 const errors = { '400': error, '401': error, '404': error, '500': error, '503': error };

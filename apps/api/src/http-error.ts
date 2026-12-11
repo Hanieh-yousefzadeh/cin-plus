@@ -1,5 +1,5 @@
 import type { ErrorRequestHandler } from 'express';
-import { DatabaseUnavailableError } from './database-error.js';
+import { DatabaseUnavailableError } from './database-error.ts';
 
 export const handleHttpError: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
   if (response.headersSent) {

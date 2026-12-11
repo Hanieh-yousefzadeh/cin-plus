@@ -1,12 +1,12 @@
 import { setTimeout as pause } from 'node:timers/promises';
-import type { Database } from '../user-auth/service.js';
+import type { Database } from '../user-auth/service.ts';
 import { randomUUID } from 'node:crypto';
-import { probe, render } from './ffmpeg.js';
-import { claimJob, extendLease, finishJob, releaseCancelledLease } from './jobs.js';
-import { cleanupTemporary } from './operations.js';
-import { commitOutputs, refreshMedia } from './outputs.js';
-import type { MediaStorage } from './storage.js';
-import { enqueue, positiveEnv } from './uploads.js';
+import { probe, render } from './ffmpeg.ts';
+import { claimJob, extendLease, finishJob, releaseCancelledLease } from './jobs.ts';
+import { cleanupTemporary } from './operations.ts';
+import { commitOutputs, refreshMedia } from './outputs.ts';
+import type { MediaStorage } from './storage.ts';
+import { enqueue, positiveEnv } from './uploads.ts';
 
 export async function processNext(db: Database, storage: MediaStorage, capacity: number, leaseMs: number, stopping?: AbortSignal) {
   if (stopping?.aborted) return false;

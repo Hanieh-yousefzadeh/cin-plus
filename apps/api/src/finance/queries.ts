@@ -1,7 +1,7 @@
-import { CatalogError } from '../catalog/input.js';
-import type { Prisma } from '../generated/prisma/client.js';
-import type { Transaction } from '../user-auth/service.js';
-import type { orderQuery, page } from './input.js';
+import { CatalogError } from '../catalog/input.ts';
+import type { Prisma } from '../generated/prisma/client.ts';
+import type { Transaction } from '../user-auth/service.ts';
+import type { orderQuery, page } from './input.ts';
 
 function missing(): never {
   throw new CatalogError(404, 'Financial record not found.');

@@ -1,5 +1,5 @@
-import { adminSecurity, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
-import { requestDescriptionLimit, requestTitleLimit } from './input.js';
+import { adminSecurity, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
+import { requestDescriptionLimit, requestTitleLimit } from './input.ts';
 
 const error = { $ref: '#/components/responses/AuthError' };
 const errors = { '400': error, '401': error, '500': error, '503': error };

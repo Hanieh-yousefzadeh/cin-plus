@@ -1,4 +1,4 @@
-import { errors, jsonResponse, pathId } from '../catalog/openapi.js';
+import { errors, jsonResponse, pathId } from '../catalog/openapi.ts';
 
 const base = '/media/{itemId}/editions/{editionId}/releases/{releaseId}';
 const deliveryErrors = { '400': errors['400'], '401': errors['401'], '403': errors['401'],

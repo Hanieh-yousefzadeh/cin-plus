@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { mediaUnavailable } from './delivery-access.js';
-import type { MediaRead, MediaStorage } from './storage.js';
+import { mediaUnavailable } from './delivery-access.ts';
+import type { MediaRead, MediaStorage } from './storage.ts';
 
 const blockBytes = 64 * 1024;
 const checksumBytes = 64;

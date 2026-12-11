@@ -1,6 +1,6 @@
-import { disconnectDatabase, getDatabase } from './database.js';
-import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.js';
-import { runPaymentWorker } from './subscription-payments/worker.js';
+import { disconnectDatabase, getDatabase } from './database.ts';
+import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.ts';
+import { runPaymentWorker } from './subscription-payments/worker.ts';
 
 const shutdown = new AbortController();
 process.once('SIGINT', () => shutdown.abort());

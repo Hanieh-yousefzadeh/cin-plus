@@ -1,5 +1,5 @@
-import { adminSecurity, errors, jsonBody, jsonResponse } from '../catalog/openapi.js';
-import { pageBodyLimit, socialLinkLimit, type PageKey } from './input.js';
+import { adminSecurity, errors, jsonBody, jsonResponse } from '../catalog/openapi.ts';
+import { pageBodyLimit, socialLinkLimit, type PageKey } from './input.ts';
 
 const body = { type: 'string', maxLength: pageBodyLimit, description: 'متن ساده؛ رشتهٔ خالی متن را پاک می‌کند.' };
 const socialLinks = {

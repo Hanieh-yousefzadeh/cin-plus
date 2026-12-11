@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { getDatabase } from '../database.js';
-import { dummyPasswordHash, hashPassword, verifyPassword } from '../password.js';
-import { createSessionToken, tokenDigest } from '../session-token.js';
-import type { AdminAuthConfig } from './config.js';
+import type { getDatabase } from '../database.ts';
+import { dummyPasswordHash, hashPassword, verifyPassword } from '../password.ts';
+import { createSessionToken, tokenDigest } from '../session-token.ts';
+import type { AdminAuthConfig } from './config.ts';
 
 type Database = ReturnType<typeof getDatabase>;
 export type AdminSession = { id: string; admin_id: string };

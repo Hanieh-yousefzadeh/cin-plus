@@ -1,5 +1,5 @@
-import type { SupportDeliveryChannel, SupportDeliveryStatus } from '../generated/prisma/client.js';
-import type { Database } from '../user-auth/service.js';
+import type { SupportDeliveryChannel, SupportDeliveryStatus } from '../generated/prisma/client.ts';
+import type { Database } from '../user-auth/service.ts';
 
 interface SupportReply {
   messageId: string;

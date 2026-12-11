@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { Database, Transaction } from '../user-auth/service.js';
-import { missing } from '../catalog/service.js';
-import { lockPlayable, lockQueue } from './locking.js';
-import { enqueue, mediaConflict } from './uploads.js';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import { missing } from '../catalog/service.ts';
+import { lockPlayable, lockQueue } from './locking.ts';
+import { enqueue, mediaConflict } from './uploads.ts';
 
 export type Lease = { id: string; lease_token: string };
 

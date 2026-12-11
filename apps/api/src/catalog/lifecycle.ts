@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { Transaction } from '../user-auth/service.js';
-import { CatalogError } from './input.js';
-import { lockItem, lockSeason, missing, rejectDeleted } from './service.js';
+import type { Transaction } from '../user-auth/service.ts';
+import { CatalogError } from './input.ts';
+import { lockItem, lockSeason, missing, rejectDeleted } from './service.ts';
 
 export interface CatalogMediaReadiness {
   // The media implementation must check and lock its readiness state in this transaction.

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { AuthConfig } from '../auth-config.js';
-import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.js';
-import type { RegistrationDelivery } from '../registration/sms.js';
-import type { UserIdentity } from './input.js';
-import { finishUserLogin, recordUnknownAttempt, withUserLock, type Database } from './service.js';
+import type { AuthConfig } from '../auth-config.ts';
+import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.ts';
+import type { RegistrationDelivery } from '../registration/sms.ts';
+import type { UserIdentity } from './input.ts';
+import { finishUserLogin, recordUnknownAttempt, withUserLock, type Database } from './service.ts';
 
 const purpose = 'login';
 

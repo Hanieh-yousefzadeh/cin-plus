@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { verifyPassword } from '../password.js';
-import { createSessionToken, tokenDigest } from '../session-token.js';
-import type { EmailChangeInput } from './input.js';
-import { withUserLock, type Database, type Transaction, type UserSession } from './service.js';
+import { verifyPassword } from '../password.ts';
+import { createSessionToken, tokenDigest } from '../session-token.ts';
+import type { EmailChangeInput } from './input.ts';
+import { withUserLock, type Database, type Transaction, type UserSession } from './service.ts';
 
 export interface EmailChangeDelivery {
   verificationPage: URL;

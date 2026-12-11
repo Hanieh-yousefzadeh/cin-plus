@@ -1,6 +1,6 @@
-import type { RefundVerifier } from '../finance/refunds.js';
-import { durableMockStore, memoryMockStore, type MockPaymentStore } from './mock-store.js';
-import type { Database } from '../user-auth/service.js';
+import type { RefundVerifier } from '../finance/refunds.ts';
+import { durableMockStore, memoryMockStore, type MockPaymentStore } from './mock-store.ts';
+import type { Database } from '../user-auth/service.ts';
 
 export type GatewaySession = { kind: 'created'; reference: string } | { kind: 'rejected' };
 

@@ -1,8 +1,8 @@
-import { CatalogError } from '../catalog/input.js';
-import type { ContentRequestGroup } from '../generated/prisma/client.js';
-import type { favoritePage } from '../interactions/input.js';
-import type { Transaction } from '../user-auth/service.js';
-import type { groupPage, requestDecision } from './input.js';
+import { CatalogError } from '../catalog/input.ts';
+import type { ContentRequestGroup } from '../generated/prisma/client.ts';
+import type { favoritePage } from '../interactions/input.ts';
+import type { Transaction } from '../user-auth/service.ts';
+import type { groupPage, requestDecision } from './input.ts';
 
 type GroupSummary = Pick<ContentRequestGroup, 'id' | 'normalized_title' | 'kind' | 'year' | 'status' | 'created_at' | 'decided_at'>;
 

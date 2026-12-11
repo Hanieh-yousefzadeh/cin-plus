@@ -1,15 +1,15 @@
-import { decideDelivery } from './delivery.js';
-import { resolveConflict } from './actions.js';
-import { FinancialConflictResolution } from '../generated/prisma/enums.js';
-import { subscriptionIdempotencyKey } from '../subscription-orders/input.js';
+import { decideDelivery } from './delivery.ts';
+import { resolveConflict } from './actions.ts';
+import { FinancialConflictResolution } from '../generated/prisma/enums.ts';
+import { subscriptionIdempotencyKey } from '../subscription-orders/input.ts';
 import express from 'express';
-import { fields, invalid, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
-import { actionInput, option, optionalId, orderQuery, page, pageKeys } from './input.js';
-import { listConflicts, listOrders, orderActions, orderActivity, orderRefunds, readConflict, readOrder } from './queries.js';
+import { fields, invalid, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
+import { actionInput, option, optionalId, orderQuery, page, pageKeys } from './input.ts';
+import { listConflicts, listOrders, orderActions, orderActivity, orderRefunds, readConflict, readOrder } from './queries.ts';
 
 export const financeRouter = express.Router();
 financeRouter.use(noStore, requireAdminSession);

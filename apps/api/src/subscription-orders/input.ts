@@ -1,4 +1,4 @@
-import { CatalogError, fields, uuid } from '../catalog/input.js';
+import { CatalogError, fields, uuid } from '../catalog/input.ts';
 
 export function subscriptionIdempotencyKey(key: string | undefined) {
   if (key?.length !== 36 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key)) {

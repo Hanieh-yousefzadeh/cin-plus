@@ -1,4 +1,4 @@
-import { CatalogError, fields, invalid } from '../catalog/input.js';
+import { CatalogError, fields, invalid } from '../catalog/input.ts';
 
 export const messageLimit = 10000;
 

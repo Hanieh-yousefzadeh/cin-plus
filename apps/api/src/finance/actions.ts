@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { AdminSession } from '../admin-auth/service.js';
-import { CatalogError } from '../catalog/input.js';
-import { catalogWrite } from '../catalog/service.js';
-import type { FinancialActionOperation, FinancialConflictResolution, Prisma } from '../generated/prisma/client.js';
-import type { Database, Transaction } from '../user-auth/service.js';
+import type { AdminSession } from '../admin-auth/service.ts';
+import { CatalogError } from '../catalog/input.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import type { FinancialActionOperation, FinancialConflictResolution, Prisma } from '../generated/prisma/client.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
 
 type Target = { orderId: string; userId: string; conflictId?: string };
 type ActionRequest = {

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
-import { CatalogError } from '../catalog/input.js';
-import { validateAttachment } from '../support/file-content.js';
-import { mediaUnavailable } from './delivery-access.js';
-import { byteRange } from './delivery-download.js';
-import { openMedia, streamMedia } from './delivery-files.js';
-import { inspectDownload, probeTrailer } from './ffmpeg.js';
-import type { MediaStorage } from './storage.js';
-import { positiveEnv } from './uploads.js';
+import { CatalogError } from '../catalog/input.ts';
+import { validateAttachment } from '../support/file-content.ts';
+import { mediaUnavailable } from './delivery-access.ts';
+import { byteRange } from './delivery-download.ts';
+import { openMedia, streamMedia } from './delivery-files.ts';
+import { inspectDownload, probeTrailer } from './ffmpeg.ts';
+import type { MediaStorage } from './storage.ts';
+import { positiveEnv } from './uploads.ts';
 
 export const imageTypes = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' } as const;
 export const imageLimit = 5_000_000;

@@ -1,11 +1,11 @@
-import { enqueueFinancialSms } from '../finance/sms.js';
+import { enqueueFinancialSms } from '../finance/sms.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { CatalogError } from '../catalog/input.js';
-import type { PaymentAttempt, PaymentReceipt, PaymentReceiptHoldReason, SubscriptionOrder } from '../generated/prisma/client.js';
-import { planPurchasedPeriod, purchasedQueueCapacity } from '../subscription-periods/service.js';
-import { timestampFromUs } from '../subscription-periods/calendar.js';
-import { type Database, type Transaction } from '../user-auth/service.js';
-import { callGateway, gatewayReference, paymentReconciliationDelaySeconds, type GatewayVerification, type PaymentGateway, type VerifiedPayment } from './gateway.js';
+import { CatalogError } from '../catalog/input.ts';
+import type { PaymentAttempt, PaymentReceipt, PaymentReceiptHoldReason, SubscriptionOrder } from '../generated/prisma/client.ts';
+import { planPurchasedPeriod, purchasedQueueCapacity } from '../subscription-periods/service.ts';
+import { timestampFromUs } from '../subscription-periods/calendar.ts';
+import { type Database, type Transaction } from '../user-auth/service.ts';
+import { callGateway, gatewayReference, paymentReconciliationDelaySeconds, type GatewayVerification, type PaymentGateway, type VerifiedPayment } from './gateway.ts';
 
 type VerificationTarget = { userId: string; orderId: string; attemptId: string };
 type LockedAttempt = PaymentAttempt & { started_in_time: boolean; dispatch_result_lost: boolean };

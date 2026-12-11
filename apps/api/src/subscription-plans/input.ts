@@ -1,4 +1,4 @@
-import { fields, invalid, text } from '../catalog/input.js';
+import { fields, invalid, text } from '../catalog/input.ts';
 
 export const planFields = ['name', 'term', 'priceToman', 'isActive'] as const;
 export const planTerms = ['one_month', 'three_months', 'one_year'] as const;

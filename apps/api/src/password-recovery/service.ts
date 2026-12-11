@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { hashPassword } from '../password.js';
-import { createSessionToken, tokenDigest } from '../session-token.js';
-import { withUserLock, type Database } from '../user-auth/service.js';
+import { hashPassword } from '../password.ts';
+import { createSessionToken, tokenDigest } from '../session-token.ts';
+import { withUserLock, type Database } from '../user-auth/service.ts';
 
 export interface RecoveryDelivery {
   checkCaptcha(token: string, signal: AbortSignal): Promise<boolean>;

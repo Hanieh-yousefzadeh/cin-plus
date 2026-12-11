@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { MockPaymentOutcome } from '../generated/prisma/client.js';
-import type { Database } from '../user-auth/service.js';
+import type { MockPaymentOutcome } from '../generated/prisma/client.ts';
+import type { Database } from '../user-auth/service.ts';
 
 type Session = {
   attempt_id: string;

@@ -1,6 +1,6 @@
-import { CatalogError, fields, invalid } from '../catalog/input.js';
-import type { Transaction } from '../user-auth/service.js';
-import { favoritePage } from '../interactions/input.js';
+import { CatalogError, fields, invalid } from '../catalog/input.ts';
+import type { Transaction } from '../user-auth/service.ts';
+import { favoritePage } from '../interactions/input.ts';
 
 const selection = { id: true, username_key: true, status: true, blocked_at: true, deleted_at: true } as const;
 

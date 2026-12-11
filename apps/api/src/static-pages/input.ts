@@ -1,6 +1,6 @@
 import { domainToASCII } from 'node:url';
-import { fields, invalid, text } from '../catalog/input.js';
-import { missing } from '../catalog/service.js';
+import { fields, invalid, text } from '../catalog/input.ts';
+import { missing } from '../catalog/service.ts';
 
 export type PageKey = 'about' | 'contact';
 export const pageBodyLimit = 20_000;

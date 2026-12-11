@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { AdminSession } from '../admin-auth/service.js';
-import { CatalogError } from '../catalog/input.js';
-import type { ManualSubscriptionOperation } from '../generated/prisma/client.js';
-import { withUserLock, type Database } from '../user-auth/service.js';
-import type { CalendarDuration } from './calendar.js';
-import { appendManualPeriodLocked } from './service.js';
+import type { AdminSession } from '../admin-auth/service.ts';
+import { CatalogError } from '../catalog/input.ts';
+import type { ManualSubscriptionOperation } from '../generated/prisma/client.ts';
+import { withUserLock, type Database } from '../user-auth/service.ts';
+import type { CalendarDuration } from './calendar.ts';
+import { appendManualPeriodLocked } from './service.ts';
 
 export function grantManualSubscription(
   db: Database, admin: AdminSession, userId: string, operation: ManualSubscriptionOperation,

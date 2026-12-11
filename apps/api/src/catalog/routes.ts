@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response } from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import type { Database } from '../user-auth/service.js';
-import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text } from './input.js';
-import { changeLifecycle, replaceSlug, type CatalogMediaReadiness } from './lifecycle.js';
-import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted } from './service.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import type { Database } from '../user-auth/service.ts';
+import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text } from './input.ts';
+import { changeLifecycle, replaceSlug, type CatalogMediaReadiness } from './lifecycle.ts';
+import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted } from './service.ts';
 
 export function endpoint(handler: (db: Database, request: Request, response: Response) => Promise<void>): RequestHandler {
   return async (request, response, next) => {
     try {
-      const { getDatabase } = await import('../database.js');
+      const { getDatabase } = await import('../database.ts');
       await handler(getDatabase(), request, response);
     } catch (error) {
       if (error instanceof CatalogError) response.status(error.status).json({ error: error.message });

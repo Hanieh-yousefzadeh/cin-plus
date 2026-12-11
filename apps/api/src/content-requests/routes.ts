@@ -1,15 +1,15 @@
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { fields, uuid } from '../catalog/input.js';
-import { catalogWrite } from '../catalog/service.js';
-import { favoritePage } from '../interactions/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
-import { asUser } from '../interactions/service.js';
-import { requireUserSession } from '../user-auth/routes.js';
-import { finalizeRequestGroup, listGroupRequests, listRequestGroups } from './admin-service.js';
-import { contentRequestInput, groupPage, requestDecision } from './input.js';
-import { submitContentRequest } from './service.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { fields, uuid } from '../catalog/input.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import { favoritePage } from '../interactions/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
+import { asUser } from '../interactions/service.ts';
+import { requireUserSession } from '../user-auth/routes.ts';
+import { finalizeRequestGroup, listGroupRequests, listRequestGroups } from './admin-service.ts';
+import { contentRequestInput, groupPage, requestDecision } from './input.ts';
+import { submitContentRequest } from './service.ts';
 
 const json = express.json({ limit: '16kb', inflate: false });
 export const userContentRequestRouter = express.Router();

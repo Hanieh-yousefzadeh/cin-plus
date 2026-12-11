@@ -1,5 +1,5 @@
-import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
-import { planFields, planNameLimit, planTerms } from './input.js';
+import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
+import { planFields, planNameLimit, planTerms } from './input.ts';
 
 const properties = {
   name: { type: 'string', minLength: 1, maxLength: planNameLimit, description: 'نام طرح پس از حذف فاصله‌های ابتدا و انتها.' },

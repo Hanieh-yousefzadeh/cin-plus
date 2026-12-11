@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { CatalogError, fields, invalid, uuid } from '../catalog/input.js';
-import { missing } from '../catalog/service.js';
-import type { Database, Transaction } from '../user-auth/service.js';
-import type { MediaStorage } from './storage.js';
-import { lockPlayable, lockQueue } from './locking.js';
+import { CatalogError, fields, invalid, uuid } from '../catalog/input.ts';
+import { missing } from '../catalog/service.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
+import type { MediaStorage } from './storage.ts';
+import { lockPlayable, lockQueue } from './locking.ts';
 
 const editions = ['persian_dubbed', 'original', 'original_fa_burned'];
 export const mediaConflict = () => new CatalogError(409, 'Media operation conflicts with current state.');

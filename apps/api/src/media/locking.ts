@@ -1,5 +1,5 @@
-import type { Transaction } from '../user-auth/service.js';
-import { lockItem, lockSeason, missing, rejectDeleted } from '../catalog/service.js';
+import type { Transaction } from '../user-auth/service.ts';
+import { lockItem, lockSeason, missing, rejectDeleted } from '../catalog/service.ts';
 
 export async function lockPlayable(tx: Transaction, id: string, allowDeleted = false) {
   const playable = await tx.playableItem.findUnique({ where: { catalog_item_id: id } });

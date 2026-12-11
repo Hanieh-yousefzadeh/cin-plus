@@ -1,4 +1,4 @@
-import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.js';
+import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
 
 const text = { type: 'string' };
 const identifier = { type: 'string', format: 'uuid' };

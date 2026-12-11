@@ -1,11 +1,11 @@
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { fields, invalid, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { siteContentWrite } from '../site-content-write.js';
-import { handleBodyError, noStore, rejectBody } from '../interactions/routes.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { fields, invalid, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { siteContentWrite } from '../site-content-write.ts';
+import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
 import { adminHomepage, createSection, homepageLimit, orderSections, publicHomepage,
-  replaceRecommendations, replaceSectionItems, replaceSlider, replaceStars } from './service.js';
+  replaceRecommendations, replaceSectionItems, replaceSlider, replaceStars } from './service.ts';
 
 export const homepageRouter = express.Router();
 export const adminHomepageRouter = express.Router();

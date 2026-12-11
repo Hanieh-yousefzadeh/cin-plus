@@ -1,6 +1,6 @@
-import { hashPassword, verifyPassword } from '../password.js';
-import type { PasswordChangeInput } from './input.js';
-import { withUserLock, type Database, type UserSession } from './service.js';
+import { hashPassword, verifyPassword } from '../password.ts';
+import type { PasswordChangeInput } from './input.ts';
+import { withUserLock, type Database, type UserSession } from './service.ts';
 
 export async function changeUserPassword(db: Database, session: UserSession, input: PasswordChangeInput): Promise<boolean> {
   const owner = await db.userAccount.findUnique({ where: { id: session.user_id }, select: { password_hash: true } });

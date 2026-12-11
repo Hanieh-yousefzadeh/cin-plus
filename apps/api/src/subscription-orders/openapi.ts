@@ -1,6 +1,6 @@
-import { errors, jsonBody, jsonResponse } from '../catalog/openapi.js';
-import { SubscriptionOrderStatus, SubscriptionPlanTerm } from '../generated/prisma/enums.js';
-import { visibleOrderStatuses } from './history.js';
+import { errors, jsonBody, jsonResponse } from '../catalog/openapi.ts';
+import { SubscriptionOrderStatus, SubscriptionPlanTerm } from '../generated/prisma/enums.ts';
+import { visibleOrderStatuses } from './history.ts';
 
 const uuid = { type: 'string', format: 'uuid' };
 const timestamp = { type: 'string', format: 'date-time' };

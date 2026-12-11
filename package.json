@@ -1,5 +1,11 @@
 {
   "name": "cin-plus",
   "private": true,
-  "packageManager": "pnpm@11.25.0"
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "pnpm --filter @cin-plus/api exec node --watch --env-file-if-exists=../../.env src/index.ts",
+    "db:status": "pnpm --filter @cin-plus/api exec node scripts/migrate-db.mjs status",
+    "db:migrate": "pnpm --filter @cin-plus/api exec node scripts/migrate-db.mjs dev",
+    "db:deploy": "pnpm --filter @cin-plus/api exec node scripts/migrate-db.mjs deploy"
+  }
 }

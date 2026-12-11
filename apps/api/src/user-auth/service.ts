@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { AuthConfig } from '../auth-config.js';
-import type { getDatabase } from '../database.js';
-import { dummyPasswordHash, verifyPassword } from '../password.js';
-import { createSessionToken, tokenDigest } from '../session-token.js';
-import type { UserLoginInput } from './input.js';
+import type { AuthConfig } from '../auth-config.ts';
+import type { getDatabase } from '../database.ts';
+import { dummyPasswordHash, verifyPassword } from '../password.ts';
+import { createSessionToken, tokenDigest } from '../session-token.ts';
+import type { UserLoginInput } from './input.ts';
 
 export type Database = ReturnType<typeof getDatabase>;
 export type Transaction = Parameters<Parameters<Database['$transaction']>[0]>[0];

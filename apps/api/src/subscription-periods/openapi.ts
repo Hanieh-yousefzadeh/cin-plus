@@ -1,5 +1,5 @@
-import { errors, jsonResponse } from '../catalog/openapi.js';
-import { periodHistoryStatuses } from './history.js';
+import { errors, jsonResponse } from '../catalog/openapi.ts';
+import { periodHistoryStatuses } from './history.ts';
 
 const id = { type: 'string', format: 'uuid' };
 const date = { type: 'string', format: 'date-time', nullable: true };

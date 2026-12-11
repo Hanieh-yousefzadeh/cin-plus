@@ -4,7 +4,7 @@ import { mkdir, open, readdir, rename, rm, rmdir, lstat, writeFile, type FileHan
 import { dirname, isAbsolute, resolve, relative, sep } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { CatalogError } from '../catalog/input.js';
+import { CatalogError } from '../catalog/input.ts';
 
 export const stagedPartTimeoutMs = 300_000;
 
@@ -28,7 +28,10 @@ export interface MediaStorage {
 }
 
 export class LocalMediaStorage implements MediaStorage {
-  constructor(private readonly root: string) {
+  private readonly root: string;
+
+  constructor(root: string) {
+    this.root = root;
     if (!isAbsolute(root)) throw new Error('MEDIA_ROOT must be an absolute private storage path.');
     const fromRepository = relative(process.cwd(), resolve(root));
     if (!fromRepository || (!fromRepository.startsWith('..' + sep) && fromRepository !== '..' && !isAbsolute(fromRepository))) {

@@ -1,13 +1,13 @@
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { fields, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
-import { requireUserSession } from '../user-auth/routes.js';
-import { commentCursor, commentInput, moderationDecision } from './comment-input.js';
-import { changeCommentLike, createComment, deleteOwnComment, listAdminComments, listPublicComments, moderateComment } from './comments.js';
-import { handleBodyError, noStore, rejectBody } from './routes.js';
-import { asUser } from './service.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { fields, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import { requireUserSession } from '../user-auth/routes.ts';
+import { commentCursor, commentInput, moderationDecision } from './comment-input.ts';
+import { changeCommentLike, createComment, deleteOwnComment, listAdminComments, listPublicComments, moderateComment } from './comments.ts';
+import { handleBodyError, noStore, rejectBody } from './routes.ts';
+import { asUser } from './service.ts';
 
 const json = express.json({ limit: '16kb', inflate: false });
 const collection = '/items/:itemId/comments';

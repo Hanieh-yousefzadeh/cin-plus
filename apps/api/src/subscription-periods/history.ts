@@ -1,7 +1,7 @@
-import { CatalogError } from '../catalog/input.js';
-import { withSubscriptionUser } from '../subscription-orders/session.js';
-import type { Database, UserSession } from '../user-auth/service.js';
-import { timestampFromUs } from './calendar.js';
+import { CatalogError } from '../catalog/input.ts';
+import { withSubscriptionUser } from '../subscription-orders/session.ts';
+import type { Database, UserSession } from '../user-auth/service.ts';
+import { timestampFromUs } from './calendar.ts';
 
 export const periodHistoryStatuses = ['active', 'queued', 'expired'] as const;
 type PeriodHistoryStatus = typeof periodHistoryStatuses[number];

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { CatalogError } from '../catalog/input.js';
-import type { SubscriptionOrder, SubscriptionPlan } from '../generated/prisma/client.js';
-import { purchasedQueueCapacity } from '../subscription-periods/service.js';
-import { type Database, type Transaction, type UserSession } from '../user-auth/service.js';
-import { withSubscriptionUser } from './session.js';
-import type { subscriptionOrderInput } from './input.js';
+import { CatalogError } from '../catalog/input.ts';
+import type { SubscriptionOrder, SubscriptionPlan } from '../generated/prisma/client.ts';
+import { purchasedQueueCapacity } from '../subscription-periods/service.ts';
+import { type Database, type Transaction, type UserSession } from '../user-auth/service.ts';
+import { withSubscriptionUser } from './session.ts';
+import type { subscriptionOrderInput } from './input.ts';
 
 const operation = 'create_subscription_order';
 const startWindowMs = 15 * 60 * 1000;

@@ -1,13 +1,13 @@
 import express from 'express';
-import { requireAdminSession } from '../admin-auth/routes.js';
-import { CatalogError, invalid, uuid } from '../catalog/input.js';
-import { endpoint } from '../catalog/routes.js';
-import { catalogWrite } from '../catalog/service.js';
-import { acceptPart, beginUpload, completeUpload, positiveEnv, readUpload, stagePart, uploadInput } from './uploads.js';
-import { cancelJob, retryJob } from './jobs.js';
-import { manageQuality } from './outputs.js';
-import { deleteNotification, listEditions, notifications, readNotification, storageUsage } from './operations.js';
-import type { MediaStorage } from './storage.js';
+import { requireAdminSession } from '../admin-auth/routes.ts';
+import { CatalogError, invalid, uuid } from '../catalog/input.ts';
+import { endpoint } from '../catalog/routes.ts';
+import { catalogWrite } from '../catalog/service.ts';
+import { acceptPart, beginUpload, completeUpload, positiveEnv, readUpload, stagePart, uploadInput } from './uploads.ts';
+import { cancelJob, retryJob } from './jobs.ts';
+import { manageQuality } from './outputs.ts';
+import { deleteNotification, listEditions, notifications, readNotification, storageUsage } from './operations.ts';
+import type { MediaStorage } from './storage.ts';
 
 export function createMediaRouter(storage?: MediaStorage) {
   const router = express.Router();

@@ -1,13 +1,13 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
-import { readAuthConfig } from '../auth-config.js';
-import { bearerToken } from '../session-token.js';
-import type { RegistrationDelivery } from '../registration/sms.js';
-import { emailChangeInput, emailChangeToken, mobileChangeInput, mobileChangeVerification, passwordChangeInput, userIdentity, userLoginInput } from './input.js';
-import { startEmailChange, verifyEmailChange, type EmailChangeDelivery } from './email-change.js';
-import { startMobileChange, verifyMobileChange } from './mobile-change.js';
-import { reserveLoginOtp, verifyLoginOtp } from './otp.js';
-import { changeUserPassword } from './password-change.js';
-import { findUserSession, loginUser, revokeUserSession } from './service.js';
+import { readAuthConfig } from '../auth-config.ts';
+import { bearerToken } from '../session-token.ts';
+import type { RegistrationDelivery } from '../registration/sms.ts';
+import { emailChangeInput, emailChangeToken, mobileChangeInput, mobileChangeVerification, passwordChangeInput, userIdentity, userLoginInput } from './input.ts';
+import { startEmailChange, verifyEmailChange, type EmailChangeDelivery } from './email-change.ts';
+import { startMobileChange, verifyMobileChange } from './mobile-change.ts';
+import { reserveLoginOtp, verifyLoginOtp } from './otp.ts';
+import { changeUserPassword } from './password-change.ts';
+import { findUserSession, loginUser, revokeUserSession } from './service.ts';
 
 const unauthorized = { error: 'Authentication failed.' };
 const invalid = { error: 'Invalid authentication request.' };
@@ -15,7 +15,7 @@ const emailChangeUnavailable = { error: 'Email change is temporarily unavailable
 const mobileChangeUnavailable = { error: 'Mobile change is temporarily unavailable.' };
 
 async function database() {
-  const { getDatabase } = await import('../database.js');
+  const { getDatabase } = await import('../database.ts');
   return getDatabase();
 }
 

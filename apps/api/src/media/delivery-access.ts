@@ -1,8 +1,8 @@
-import { CatalogError } from '../catalog/input.js';
-import { visible } from '../catalog/public.js';
-import { bearerToken } from '../session-token.js';
-import { activeSubscriptionEnd } from '../subscription-periods/service.js';
-import { findCurrentUserSession, type Database } from '../user-auth/service.js';
+import { CatalogError } from '../catalog/input.ts';
+import { visible } from '../catalog/public.ts';
+import { bearerToken } from '../session-token.ts';
+import { activeSubscriptionEnd } from '../subscription-periods/service.ts';
+import { findCurrentUserSession, type Database } from '../user-auth/service.ts';
 
 export type DeliveryTarget = { itemId: string; editionId: string; releaseId: string };
 export type DeliveryKind = 'hls' | 'download';

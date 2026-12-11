@@ -1,5 +1,5 @@
-import { mediaUnavailable, type loadDelivery } from './delivery-access.js';
-import { outputVersion } from './delivery-files.js';
+import { mediaUnavailable, type loadDelivery } from './delivery-access.ts';
+import { outputVersion } from './delivery-files.ts';
 
 export function downloadAsset(delivery: Awaited<ReturnType<typeof loadDelivery>>, quality: number, revision: string) {
   const asset = delivery.qualities.find(row => row.resolution === quality)?.download;

@@ -1,14 +1,14 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
-import { accountIdentifier, validPassword } from '../account-input.js';
-import { bearerToken } from '../session-token.js';
-import { readAdminAuthConfig } from './config.js';
-import { findAdminSession, loginAdmin, revokeAdminSession } from './service.js';
+import { accountIdentifier, validPassword } from '../account-input.ts';
+import { bearerToken } from '../session-token.ts';
+import { readAdminAuthConfig } from './config.ts';
+import { findAdminSession, loginAdmin, revokeAdminSession } from './service.ts';
 
 const unauthorized = { error: 'Authentication failed.' };
 const invalidRequest = { error: 'Invalid authentication request.' };
 
 async function database() {
-  const { getDatabase } = await import('../database.js');
+  const { getDatabase } = await import('../database.ts');
   return getDatabase();
 }
 

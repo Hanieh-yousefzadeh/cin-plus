@@ -1,5 +1,5 @@
-import { fields, invalid, text, uuid } from '../catalog/input.js';
-import { PaymentReceiptDeliveryState, PaymentReceiptHoldReason, SubscriptionOrderStatus } from '../generated/prisma/enums.js';
+import { fields, invalid, text, uuid } from '../catalog/input.ts';
+import { PaymentReceiptDeliveryState, PaymentReceiptHoldReason, SubscriptionOrderStatus } from '../generated/prisma/enums.ts';
 
 export function optionalId(value: unknown) {
   return value === undefined ? undefined : uuid(value);

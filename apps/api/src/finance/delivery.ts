@@ -1,8 +1,8 @@
-import type { AdminSession } from '../admin-auth/service.js';
-import { CatalogError } from '../catalog/input.js';
-import { deliverReceipt, lockDeliveryReceipts, lockPayment } from '../subscription-payments/verification.js';
-import type { Database } from '../user-auth/service.js';
-import { performAction } from './actions.js';
+import type { AdminSession } from '../admin-auth/service.ts';
+import { CatalogError } from '../catalog/input.ts';
+import { deliverReceipt, lockDeliveryReceipts, lockPayment } from '../subscription-payments/verification.ts';
+import type { Database } from '../user-auth/service.ts';
+import { performAction } from './actions.ts';
 
 export function decideDelivery(
   db: Database, admin: AdminSession, orderId: string, receiptId: string, approve: boolean,
