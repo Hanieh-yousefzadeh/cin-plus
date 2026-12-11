@@ -41,7 +41,7 @@ export default async function Home() {
         <form action="/" method="get"><button className="inline-block rounded-lg bg-[#5b34e7] px-4 py-2">تلاش دوباره</button></form>
       </section>}
       {data && !hasContent && <p role="status" className="mx-auto max-w-screen-xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
-      {data && data.slider.length > 0 && <Hero items={data.slider} />}
+      {data && <Hero items={data.slider} />}
       {data && <div className="mx-auto max-w-[1280px] space-y-12 sm:space-y-16 lg:space-y-[104px]">
         {data.sections.map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
         {data.stars.length > 0 && <section>
