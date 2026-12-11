@@ -1,0 +1,47 @@
+export type Card = {
+  id: string;
+  title: string;
+  year: number | null;
+  imageKey: string | null;
+};
+
+export type Person = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  imageKey: string;
+};
+
+export type Homepage = {
+  slider: Card[];
+  sections: { id: string; title: string; items: Card[] }[];
+  stars: Person[];
+  recommendations: Card[];
+};
+
+export function apiUrl(path: string): URL {
+  const origin = new URL(process.env.CIN_API_BASE_URL ?? 'http://127.0.0.1:3000');
+  if (!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password
+    || origin.pathname !== '/' || origin.search || origin.hash) {
+    throw new Error('CIN_API_BASE_URL must be an HTTP(S) origin.');
+  }
+  return new URL(path, origin);
+}
+
+export async function loadHomepage(): Promise<Homepage | null> {
+  try {
+    const response = await fetch(apiUrl('/homepage'), {
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json() as Homepage | null;
+    if (!data || !Array.isArray(data.slider) || !Array.isArray(data.sections)
+      || !data.sections.every(section => section && Array.isArray(section.items))
+      || !Array.isArray(data.stars) || !Array.isArray(data.recommendations)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}

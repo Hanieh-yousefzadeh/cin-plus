@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+body {
+  /* Map Figma home frame 1:6187's gradient axis to the page height. */
+  background: linear-gradient(180deg, #111114 0%, #15131c 79.7927%, #4d26a7 179.6773%);
+  color: #fff;
+  font-family: Tahoma, Arial, sans-serif;
+  min-block-size: 100dvh;
+}
+
+:focus-visible {
+  outline: 2px solid #c29bff;
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
