@@ -1,5 +1,6 @@
 import { AuthConfigurationError } from './auth-config.ts';
 import { DatabaseConfigurationError } from './database-error.ts';
+import { RegistrationSmsConfigurationError } from './registration/sms.ts';
 import { PaymentGatewayConfigurationError } from './subscription-payments/gateway.ts';
 import { installShutdownHandlers, startServer } from './server.ts';
 
@@ -22,7 +23,8 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  console.error(error instanceof DatabaseConfigurationError || error instanceof AuthConfigurationError || error instanceof PaymentGatewayConfigurationError
+  console.error(error instanceof DatabaseConfigurationError || error instanceof AuthConfigurationError
+    || error instanceof PaymentGatewayConfigurationError || error instanceof RegistrationSmsConfigurationError
     ? error.message : 'CIN+ API failed to start.');
   process.exitCode = 1;
 }
