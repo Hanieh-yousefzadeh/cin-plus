@@ -13,7 +13,7 @@ CIN+ serves a Persian-language streaming and download catalog, subscriber accoun
 2. Inspect the approved Figma frames and variants for the page. Check shared components, tokens, typography, spacing, assets, responsive layouts, and interactions. Reuse approved foundations and resolve missing states or important design ambiguities with the user.
 3. Map the page's data, actor permissions, and actions to real API operations. From the repository root, read `apps/api/src/openapi.ts`, the matching module OpenAPI definitions, and the handlers mounted in `apps/api/src/app.ts`. Verify methods, payloads, auth, response and error shapes, pagination, and content types as applicable. Report mismatches or missing capabilities before implementing the affected flow.
 4. Present the page scope, exact files, dependencies, risks, and verification plan for approval. Implement the approved UI and connect it to the actual API before moving to another page. Include loading, error, empty, and success states and show which actions are unavailable and why.
-5. Verify the integration, interactions, and responsive states. Present the integrated page for review before starting the next one.
+5. Verify the integration, interactions, and responsive acceptance criteria. Present the integrated page for review before starting the next one.
 
 ## Frontend implementation
 
@@ -38,6 +38,12 @@ Read `docs/backend-media-pipeline.fa.md` before player work. Check it against `a
 - Use the delivery response to determine availability and download metadata for the two approved choices: `persian_dubbed` and `original_fa_burned`. Keep their qualities and file sizes separate. Burned-in Persian subtitles are always visible in `original_fa_burned`. The API may also return `original`. Never show it as a third choice without approval or label it as `original_fa_burned`. Report any edition outside the approved choices and request product-owner approval before exposing it.
 - Support HLS adaptive playback and manual quality selection in the first release. Get playable qualities from the selected edition's actual HLS manifest. Use the returned download entries for MP4 options. An edition may offer downloads without a playable master URL.
 - For subscriber content, send the bearer header to the API origin for the master playlist, rendition playlists, segments, and downloads as documented. Verify browser and player support for those requests, including any cross-origin requirements, before recommending a player. Keep tokens out of URLs. Follow the documented Range and ETag behavior for download resume. Refresh available options when a versioned URL becomes stale and handle expired access.
+
+## Responsive implementation and acceptance criteria
+
+- Plan responsive behavior for every page and component across mobile, tablet, laptop, and desktop where applicable. Use approved Figma responsive variants and measurements, and reuse existing project breakpoints. Ask for approval when an important layout decision is missing. Do not introduce fixed breakpoints where Figma or project conventions already define them.
+- Adapt navigation, grids, forms, tables, dialogs, media players, and overall page layout to the available space. A scaled-down desktop layout is insufficient. Check for broken or clipped content and unintended horizontal page overflow. Keep any intentional scrolling within the relevant component.
+- Include responsive acceptance criteria in the page proposal. Test each implemented page at representative mobile, tablet, and desktop widths, plus laptop widths when they have distinct behavior. Record the viewports and results for review. The page is complete only when the responsive criteria pass.
 
 ## Verify and hand off
 
