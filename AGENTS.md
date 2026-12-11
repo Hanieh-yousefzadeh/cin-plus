@@ -39,8 +39,10 @@ Figma is the source of truth for the UI. Inspect the relevant frames, components
 3. Implement one page at a time.
 4. Connect that page to its actual backend API immediately after implementing its UI.
 5. Handle loading, error, empty, and success states.
-6. Test interactions and responsive behavior.
+6. Test interactions and verify the responsive acceptance criteria before marking the page complete.
 7. Present the integrated page for user review before moving to the next page.
+
+Responsive design is mandatory for every frontend page and component. Support mobile, tablet, laptop, and desktop layouts wherever the UI applies. Follow approved Figma responsive variants and measurements when available, and reuse established project breakpoints. Adapt the layout to each context and prevent unintended horizontal overflow. Define responsive acceptance criteria before implementation and verify each page at representative mobile, tablet, and desktop widths before marking it complete. Verify laptop layouts separately when they have distinct behavior.
 
 ## Media and playback
 
