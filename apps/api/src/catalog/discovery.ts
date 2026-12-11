@@ -47,7 +47,7 @@ function result(item: BrowseItem) {
 export async function homepageCatalogCards(tx: Transaction, ids: string[]) {
   if (!ids.length) return [];
   const items = await tx.catalogItem.findMany({ where: { AND: [publicVisible, { id: { in: ids } }] }, include: browseInclude });
-  return items.map(result);
+  return items.map(item => ({ ...result(item), imdbScore: item.imdb_score }));
 }
 
 function queryInteger(value: unknown, min: number, max: number) {

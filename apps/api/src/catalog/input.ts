@@ -53,14 +53,18 @@ function keys(value: unknown) {
   return [...new Set(value.map(key))];
 }
 
-export const metadataFields = ['title', 'country', 'language', 'year', 'ageRating', 'imageKey'] as const;
+export const metadataFields = ['title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'imdbScore'] as const;
 
 export function metadata(body: Record<string, unknown>) {
+  const score = body.imdbScore;
+  if (score !== undefined && score !== null
+    && (typeof score !== 'number' || !Number.isFinite(score) || score < 1 || score > 10)) invalid();
   return {
     title: body.title === undefined ? undefined : text(body.title, 250),
     countries: body.country === undefined ? undefined : keys(body.country),
     languages: body.language === undefined ? undefined : keys(body.language),
     release_year: body.year === undefined ? undefined : body.year === null ? null : number(body.year, 1, 9999),
+    imdb_score: score,
     age_rating: body.ageRating === undefined ? undefined : body.ageRating === null ? null : key(body.ageRating),
     image_key: body.imageKey === undefined ? undefined : body.imageKey === null ? null : opaqueFileKey(body.imageKey),
   };

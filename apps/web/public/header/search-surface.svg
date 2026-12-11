@@ -1,0 +1,22 @@
+<svg width="320" height="48" viewBox="0 0 320 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Frame 1000003006" filter="url(#filter0_i_1_6195)">
+<mask id="path-1-inside-1_1_6195" fill="white">
+<path d="M0 13C0 5.8203 5.8203 0 13 0H307C314.18 0 320 5.8203 320 13V35C320 42.1797 314.18 48 307 48H13C5.82029 48 0 42.1797 0 35V13Z"/>
+</mask>
+<path d="M0 13C0 5.8203 5.8203 0 13 0H307C314.18 0 320 5.8203 320 13V35C320 42.1797 314.18 48 307 48H13C5.82029 48 0 42.1797 0 35V13Z" fill="#191A25"/>
+<path d="M0 0H320H0ZM320 35C320 42.732 313.732 49 306 49H14C6.26801 49 0 42.732 0 35C0 41.6274 5.8203 47 13 47H307C314.18 47 320 41.6274 320 35ZM0 48V0V48ZM320 0V48V0Z" fill="#5915BA" mask="url(#path-1-inside-1_1_6195)"/>
+</g>
+<defs>
+<filter id="filter0_i_1_6195" x="0" y="0" width="320" height="48" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feMorphology radius="1" operator="erode" in="SourceAlpha" result="effect1_innerShadow_1_6195"/>
+<feOffset/>
+<feGaussianBlur stdDeviation="2"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.894118 0 0 0 0 0.894118 0 0 0 0 0.894118 0 0 0 0.6 0"/>
+<feBlend mode="normal" in2="shape" result="effect1_innerShadow_1_6195"/>
+</filter>
+</defs>
+</svg>
