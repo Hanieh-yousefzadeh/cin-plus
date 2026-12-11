@@ -12,12 +12,13 @@ const section = object({ id, title, itemIds: ids });
 const card = {
   type: 'object',
   additionalProperties: false,
-  required: ['id', 'kind', 'title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'path'],
+  required: ['id', 'kind', 'title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'imdbScore', 'path'],
   properties: {
     id, kind: { type: 'string', enum: ['movie', 'series', 'episode'] }, title: { type: 'string' },
     path: { type: 'string' }, country: { type: 'array', items: { type: 'string' } },
     language: { type: 'array', items: { type: 'string' } }, year: { type: 'integer', nullable: true },
     ageRating: { type: 'string', nullable: true }, imageKey: { type: 'string', nullable: true },
+    imdbScore: { type: 'number', minimum: 1, maximum: 10, nullable: true },
     access: { type: 'string', enum: ['free', 'subscription'] }, hasTrailer: { type: 'boolean' },
   },
 };

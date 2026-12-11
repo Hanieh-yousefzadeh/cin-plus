@@ -3,6 +3,7 @@ export type Card = {
   title: string;
   year: number | null;
   imageKey: string | null;
+  imdbScore?: number | null;
 };
 
 export type Person = {

@@ -9,7 +9,7 @@ import 'swiper/css/effect-creative';
 import { HomeIcon } from './home-icon';
 import { Artwork } from '../features/homepage/artwork';
 
-export type PosterSlide = { id: string; title: string; year?: number | null; image?: string };
+export type PosterSlide = { id: string; title: string; year?: number | null; imdbScore?: number | null; image?: string };
 
 export function PosterSlider({ slides, label, showYear = true }: {
   slides: PosterSlide[];
@@ -22,7 +22,7 @@ export function PosterSlider({ slides, label, showYear = true }: {
   const loop = slides.length >= 5;
   if (!slides.length) return null;
 
-  return <section aria-label={label} className="relative mx-auto max-w-7xl">
+  return <section aria-label={label} className="relative mx-auto max-w-7xl lg:max-w-[min(1280px,max(1px,calc((100svh_-_216px)*1280/397)))]">
     <div className="relative">
       <Swiper
         modules={[A11y, EffectCreative, Keyboard]}
@@ -45,6 +45,10 @@ export function PosterSlider({ slides, label, showYear = true }: {
             {isActive && <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black via-black/75 to-transparent px-5 pb-5 pt-14 sm:px-6">
               {showYear && slide.year != null && <p className="mb-1 text-base text-neutral-200">{slide.year}</p>}
               <h2 className="line-clamp-3 wrap-anywhere text-xl font-bold sm:text-2xl"><bdi>{slide.title}</bdi></h2>
+              {slide.imdbScore != null && <p dir="ltr" className="mt-2 flex justify-end gap-2 text-sm">
+                <span className="rounded bg-[#f5c518] px-2 font-bold text-black">IMDb</span>
+                <span>{slide.imdbScore.toFixed(1)}/10</span>
+              </p>}
             </div>}
           </div>}
         </SwiperSlide>)}

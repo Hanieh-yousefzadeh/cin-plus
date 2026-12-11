@@ -13,13 +13,14 @@ export const metadata = {
   country: { type: 'array', maxItems: 32, items: { type: 'string' } },
   language: { type: 'array', maxItems: 32, items: { type: 'string' } },
   year: { type: 'integer', minimum: 1, maximum: 9999, nullable: true },
+  imdbScore: { type: 'number', minimum: 1, maximum: 10, nullable: true },
   ageRating: { type: 'string', nullable: true },
   imageKey: { type: 'string', nullable: true },
 };
 export const itemSchema = { type: 'object', required: ['id', 'kind', 'title'], properties: {
   id, kind: { type: 'string', enum: ['movie', 'series', 'episode'] }, title: metadata.title,
   countries: metadata.country, languages: metadata.language, release_year: metadata.year, age_rating: metadata.ageRating,
-  image_key: metadata.imageKey, published_at: date, deleted_at: date,
+  image_key: metadata.imageKey, imdb_score: metadata.imdbScore, published_at: date, deleted_at: date,
   playable: { type: 'object', nullable: true, properties: { access_level: access, season_id: { ...id, nullable: true },
     episode_number: { type: 'integer', nullable: true } } },
   urls: { type: 'array', items: { type: 'object', properties: { slug_key: { type: 'string' } } } },

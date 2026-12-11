@@ -167,6 +167,7 @@ model CatalogItem {
   kind         String
   title        String
   release_year Int?
+  imdb_score   Float?
   age_rating   String?
   countries    String[]      @default([])
   languages    String[]      @default([])
