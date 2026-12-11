@@ -1,24 +1,4 @@
 <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g filter="url(#filter0_i_14_29)">
-<mask id="path-1-inside-1_14_29" fill="white">
-<path d="M0 24C0 10.7452 10.7452 0 24 0C37.2548 0 48 10.7452 48 24C48 37.2548 37.2548 48 24 48C10.7452 48 0 37.2548 0 24Z"/>
-</mask>
-<path d="M0 24C0 10.7452 10.7452 0 24 0C37.2548 0 48 10.7452 48 24C48 37.2548 37.2548 48 24 48C10.7452 48 0 37.2548 0 24Z" fill="#191A25"/>
-<path d="M0 0H48H0ZM48 25C48 38.2548 37.2548 49 24 49C10.7452 49 0 38.2548 0 25V24C0 36.7025 10.7452 47 24 47C37.2548 47 48 36.7025 48 24V25ZM0 48V0V48ZM48 0V48V0Z" fill="#462A6C" mask="url(#path-1-inside-1_14_29)"/>
 <path d="M28.875 20.5C28.875 23.1924 26.6924 25.375 24 25.375C21.3076 25.375 19.125 23.1924 19.125 20.5C19.125 17.8076 21.3076 15.625 24 15.625C26.6924 15.625 28.875 17.8076 28.875 20.5Z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="white"/>
 <path d="M16.125 32.875C16.125 29.125 19.125 25.375 24 25.375C28.875 25.375 31.875 29.125 31.875 32.875" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="white"/>
-</g>
-<defs>
-<filter id="filter0_i_14_29" x="0" y="0" width="48" height="48" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-<feFlood flood-opacity="0" result="BackgroundImageFix"/>
-<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
-<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
-<feMorphology radius="1" operator="erode" in="SourceAlpha" result="effect1_innerShadow_14_29"/>
-<feOffset/>
-<feGaussianBlur stdDeviation="2"/>
-<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
-<feColorMatrix type="matrix" values="0 0 0 0 0.894118 0 0 0 0 0.894118 0 0 0 0 0.894118 0 0 0 0.6 0"/>
-<feBlend mode="normal" in2="shape" result="effect1_innerShadow_14_29"/>
-</filter>
-</defs>
 </svg>

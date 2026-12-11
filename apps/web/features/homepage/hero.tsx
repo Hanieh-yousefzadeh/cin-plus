@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { Card } from './api';
+import { HomeIcon } from '../../components/home-icon';
 import { Artwork } from './artwork';
 
 export function Hero({ items }: { items: Card[] }) {
@@ -11,7 +12,7 @@ export function Hero({ items }: { items: Card[] }) {
   function step(delta: number) {
     setIndex(position => (position + delta + items.length) % items.length);
   }
-  return <section aria-label="برگزیده‌ها" className="relative mx-auto max-w-[1280px]">
+  return <section aria-label="برگزیده‌ها" className="relative mx-auto max-w-7xl">
     <div className="relative isolate">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden items-center justify-center lg:flex">
         {[-2, 2, -1, 1].filter(offset => items.length > Math.abs(offset)).map(offset => {
@@ -25,19 +26,19 @@ export function Hero({ items }: { items: Card[] }) {
           </div>;
         })}
       </div>
-      <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-2xl shadow-[0_0_50px_#00000057] sm:aspect-[1.874] lg:w-[58.125%]">
+      <div className="relative mx-auto aspect-4/3 w-full overflow-hidden rounded-2xl shadow-[0_0_50px_#00000057] sm:aspect-[1.874] lg:w-[58.125%]">
         <Artwork key={current.id} src={current.imageKey ? '/assets/items/' + current.id : undefined}
           sizes="(min-width: 1440px) 744px, (min-width: 1024px) 58vw, 100vw" />
-        <div aria-live="polite" className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/75 to-transparent px-5 pb-5 pt-16 sm:px-8">
+        <div aria-live="polite" className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black via-black/75 to-transparent px-5 pb-5 pt-16 sm:px-8">
           {current.year && <p className="mb-1 text-sm text-neutral-200">{current.year}</p>}
-          <h1 className="line-clamp-3 [overflow-wrap:anywhere] text-xl font-bold sm:text-2xl"><bdi>{current.title}</bdi></h1>
+          <h1 className="line-clamp-3 wrap-anywhere text-xl font-bold sm:text-2xl"><bdi>{current.title}</bdi></h1>
         </div>
       </div>
       {items.length > 1 && <>
         <button type="button" aria-label="اسلاید قبلی" onClick={() => step(-1)}
-          className="absolute start-2 top-1/2 grid h-12 w-10 -translate-y-1/2 place-items-center rounded-lg bg-[#462a6c] text-2xl lg:start-[16%]">‹</button>
+          className="absolute inset-s-2 top-1/2 grid h-12 w-10 -translate-y-1/2 place-items-center rounded-lg bg-[#462a6c] text-2xl lg:inset-s-[16%]"><HomeIcon name="chevronRight" /></button>
         <button type="button" aria-label="اسلاید بعدی" onClick={() => step(1)}
-          className="absolute end-2 top-1/2 grid h-12 w-10 -translate-y-1/2 place-items-center rounded-lg bg-[#462a6c] text-2xl lg:end-[16%]">›</button>
+          className="absolute inset-e-2 top-1/2 grid h-12 w-10 -translate-y-1/2 place-items-center rounded-lg bg-[#462a6c] text-2xl lg:inset-e-[16%]"><HomeIcon name="chevronLeft" /></button>
       </>}
     </div>
     {items.length > 1 && <div className="mx-auto mt-5 flex max-w-[80%] flex-wrap justify-center gap-y-1 sm:mt-10">
