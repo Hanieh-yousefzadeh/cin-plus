@@ -1,10 +1,22 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "IRANYekanFN";
+  src: url("../components/fonts/IRANYekanRegularFaNum.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@theme inline {
+  --font-sans: "IRANYekanFN", Tahoma, Arial, sans-serif;
+}
+
 body {
   /* Map Figma home frame 1:6187's gradient axis to the page height. */
   background: linear-gradient(180deg, #111114 0%, #15131c 79.7927%, #4d26a7 179.6773%);
   color: #fff;
-  font-family: Tahoma, Arial, sans-serif;
+  font-family: var(--font-sans);
   min-block-size: 100dvh;
 }
 
