@@ -57,9 +57,9 @@ Each variant has its own available qualities and file sizes. Users select a vari
 
 Support HLS adaptive streaming and manual quality selection in the first release. Verify the backend's actual media outputs, playback URLs, and authorization requirements before implementing a player. A frontend library's features alone do not establish backend support. See `docs/backend-media-pipeline.fa.md`.
 
-## Windows development and Linux production
+## Windows development
 
-Windows is the intended local development environment, and Linux is the intended production environment. The media pipeline is expected to work in both. Before proposing media portability changes, identify platform-specific dependencies, including the current use of Linux `/proc/self/fd` in `apps/api/src/media/storage.ts`. Prefer a portable abstraction or an OS-specific adapter when appropriate. Obtain separate explicit approval before changing the media pipeline or backend.
+CIN+ is a local Windows prototype. Run the API, frontend, workers, and tests directly on Windows. Keep PostgreSQL in the existing Docker Compose setup. Use a private media directory writable only by trusted local users. See `docs/backend-native-windows.md`. Obtain separate explicit approval before changing backend behavior or the media pipeline.
 
 ## Dates and business rules
 
