@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { hashPassword } from '../dist/password.js';
-import { startServer } from '../dist/server.js';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { hashPassword } from '../src/password.ts';
+import { startServer } from '../src/server.ts';
 
 const generic = { error: 'Authentication failed.' };
 const digest = token => createHash('sha256').update(token).digest();

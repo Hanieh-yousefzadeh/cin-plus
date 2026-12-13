@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { finalizeRequestGroup } from '../dist/content-requests/admin-service.js';
-import { contentRequestInput } from '../dist/content-requests/input.js';
-import { submitContentRequest } from '../dist/content-requests/service.js';
-import { createApp } from '../dist/app.js';
-import { startHttpServer } from '../dist/server.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
+import { finalizeRequestGroup } from '../src/content-requests/admin-service.ts';
+import { contentRequestInput } from '../src/content-requests/input.ts';
+import { submitContentRequest } from '../src/content-requests/service.ts';
+import { createApp } from '../src/app.ts';
+import { startHttpServer } from '../src/server.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
 
 async function isolatedDatabase() {
   const url = URL.parse(process.env.TEST_DATABASE_URL ?? '');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
 
 const start = new Date('2026-01-01T00:00:00Z');
 const deadline = new Date('2026-01-01T00:15:00Z');

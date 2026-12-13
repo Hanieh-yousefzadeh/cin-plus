@@ -6,18 +6,18 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { createApp } from '../dist/app.js';
-import { getDatabase, disconnectDatabase } from '../dist/database.js';
-import { startHttpServer } from '../dist/server.js';
-import { LocalMediaStorage } from '../dist/media/storage.js';
-import { hlsFingerprint, sealOutput } from '../dist/media/integrity.js';
-import { outputVersion } from '../dist/media/delivery-files.js';
-import { appendManualPeriod } from '../dist/subscription-periods/service.js';
-import { createSubscriptionOrder } from '../dist/subscription-orders/service.js';
-import { mockPaymentSandbox } from '../dist/subscription-payments/gateway.js';
-import { startSubscriptionPayment } from '../dist/subscription-payments/service.js';
-import { verifySubscriptionPayment } from '../dist/subscription-payments/verification.js';
-import { synchronizeReceiptRefunds } from '../dist/finance/refunds.js';
+import { createApp } from '../src/app.ts';
+import { getDatabase, disconnectDatabase } from '../src/database.ts';
+import { startHttpServer } from '../src/server.ts';
+import { LocalMediaStorage } from '../src/media/storage.ts';
+import { hlsFingerprint, sealOutput } from '../src/media/integrity.ts';
+import { outputVersion } from '../src/media/delivery-files.ts';
+import { appendManualPeriod } from '../src/subscription-periods/service.ts';
+import { createSubscriptionOrder } from '../src/subscription-orders/service.ts';
+import { mockPaymentSandbox } from '../src/subscription-payments/gateway.ts';
+import { startSubscriptionPayment } from '../src/subscription-payments/service.ts';
+import { verifySubscriptionPayment } from '../src/subscription-payments/verification.ts';
+import { synchronizeReceiptRefunds } from '../src/finance/refunds.ts';
 
 test('media entitlements and active transfer revocation across API instances', { timeout: 45_000 }, async t => {
   const url = new URL(process.env.TEST_DATABASE_URL);
@@ -225,7 +225,7 @@ test('media entitlements and active transfer revocation across API instances', {
     assert.equal(await mismatch.text(), '0123456789');
   });
 
-  await t.test('each endpoint checks publication, membership, account and actual subscription', async () => {
+  await t.test('each endpoint checks publication, membership, account and actual subscription', async t => {
     for (const path of [free.masterUrl, free.variantUrl, free.segmentUrl, free.downloadUrl]) await status(path, undefined, 200);
     for (const path of [paid.masterUrl, paid.variantUrl, paid.segmentUrl, paid.downloadUrl]) {
       await status(path, undefined, 401);
@@ -251,13 +251,21 @@ test('media entitlements and active transfer revocation across API instances', {
     await status(paid.downloadUrl, subscriber.token, 206, { headers: { Range: 'bytes=1-20' } });
     await db.playableItem.update({ where: { catalog_item_id: paid.itemId }, data: { republish_required: false } });
     await storage.remove(free.segment);
-    await symlink(storage.path(paid.segment), storage.path(free.segment));
-    await status(free.segmentUrl, undefined, 404);
-    await storage.remove(free.segment);
+    await t.test('denies a file symlink when the OS permits creating one', async linkTest => {
+      try {
+        await symlink(storage.path(paid.segment), storage.path(free.segment), 'file');
+      } catch (error) {
+        if (process.platform !== 'win32' || !['EPERM', 'EACCES'].includes(error.code)) throw error;
+        linkTest.skip('This Windows account cannot create file symlinks');
+        return;
+      }
+      try { await status(free.segmentUrl, undefined, 404); }
+      finally { await storage.remove(free.segment); }
+    });
     await status(free.segmentUrl, undefined, 404);
     await writeFile(storage.path(free.segment), Buffer.alloc(188, 0x47));
-    // An intermediate symlink is also rejected by the storage adapter.
-    await symlink(storage.path('outputs/' + paid.releaseId), storage.path('alias'));
+    // A Windows directory junction must not redirect a protected read.
+    await symlink(storage.path('outputs/' + paid.releaseId), storage.path('alias'), 'junction');
     assert.equal(await storage.openRead('alias/master.m3u8'), null);
   });
 

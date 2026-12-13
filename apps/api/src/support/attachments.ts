@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, createWriteStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
 import { Transform } from 'node:stream';
 import { finished, pipeline } from 'node:stream/promises';
 import Busboy from 'busboy';
@@ -114,7 +113,7 @@ async function parseMultipart(req: Request, storage: MediaStorage, folder: strin
           if (size > settings.max_file_bytes || aggregate > maxMessageBytes) callback(new AttachmentLimit());
           else { digest.update(chunk); callback(null, chunk); }
         },
-      }), createWriteStream(storage.path(key), { flags: 'wx', mode: 0o600 }));
+      }), createWriteStream(storage.path(key), { flags: 'wx' }));
       if (stream.truncated) throw new AttachmentLimit();
       return { id, object_key: key, format, mime_type: mimeTypes[format], size_bytes: size, digest: digest.digest('hex') };
     };
@@ -246,20 +245,16 @@ export async function streamAttachment(response: Response, storage: MediaStorage
   attachment: Awaited<ReturnType<typeof findAttachment>>,
 ) {
   if (!storage) throw new CatalogError(503, 'Support attachment storage is unavailable.');
-  const file = await open(storage.path(attachment.object_key), constants.O_RDONLY | constants.O_NOFOLLOW)
-    .catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT' || error.code === 'ELOOP') throw new CatalogError(404, 'Support attachment not found.');
-      throw error;
-    });
+  const file = await storage.openRead(attachment.object_key);
+  if (!file) throw new CatalogError(404, 'Support attachment not found.');
   try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size !== attachment.size_bytes) throw new CatalogError(404, 'Support attachment not found.');
+    if (file.size !== BigInt(attachment.size_bytes)) throw new CatalogError(404, 'Support attachment not found.');
     response.set({
       'Content-Type': mimeTypes[attachment.format], 'Content-Disposition': `attachment; filename="attachment-${attachment.id}.${attachment.format.toLowerCase()}"`,
       'Content-Length': String(attachment.size_bytes), 'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",
     });
-    await pipeline(file.createReadStream({ autoClose: false }), response);
+    await pipeline(file.stream(), response);
   } finally {
     await file.close();
   }

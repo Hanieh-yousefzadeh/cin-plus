@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
-import { streamMedia } from '../dist/media/delivery-files.js';
+import { streamMedia } from '../src/media/delivery-files.ts';
 
 test('an expired revalidation cannot write bytes while a fresh decision is pending', { timeout: 3000 }, async t => {
   let clock = 100;

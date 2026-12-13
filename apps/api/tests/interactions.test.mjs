@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { favoritePage, ratingScore } from '../dist/interactions/input.js';
-import { openApiDocument } from '../dist/openapi.js';
+import { favoritePage, ratingScore } from '../src/interactions/input.ts';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('favorite pagination validates a bounded limit and canonical UUID cursor', () => {
   const after = 'BBBBBBBB-0000-0000-0000-000000000000';
@@ -44,7 +44,7 @@ test('ratings validate integer inputs and document nullable public aggregates', 
 });
 
 test('comment inputs reject spoofed authors and invalid cursors and document grouped paging', async () => {
-  const { commentCursor, commentInput, moderationDecision } = await import('../dist/interactions/comment-input.js');
+  const { commentCursor, commentInput, moderationDecision } = await import('../src/interactions/comment-input.ts');
   const id = 'bbbbbbbb-0000-0000-0000-000000000000';
   const time = '2026-01-01T00:00:00.125Z';
   assert.deepEqual(commentInput({ body: ' متن ', parentId: id }), { body: 'متن', parentId: id });

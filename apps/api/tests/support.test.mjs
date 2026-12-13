@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { supportMessageInput } from '../dist/support/input.js';
-import { openApiDocument } from '../dist/openapi.js';
+import { supportMessageInput } from '../src/support/input.ts';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('support requires a nonblank, bounded text body and preserves multiline messages', () => {
   assert.equal(supportMessageInput({ body: ' سلام\n پاسخ ' }), 'سلام\n پاسخ');
@@ -23,7 +23,7 @@ test('support validates document and image contents independently of the submitt
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { PDFDocument, PDFName } = await import('pdf-lib');
-  const { attachmentFormat, validateAttachment } = await import('../dist/support/file-content.js');
+  const { attachmentFormat, validateAttachment } = await import('../src/support/file-content.ts');
   const root = await mkdtemp(join(tmpdir(), 'cin-support-content-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const path = join(root, 'bytes');
@@ -82,7 +82,7 @@ test('support OpenAPI documents private downloads and bounded multipart arrays',
 });
 
 test('only admin responses select external channels and OpenAPI distinguishes confirmed delivery', async () => {
-  const { supportReplyInput } = await import('../dist/support/input.js');
+  const { supportReplyInput } = await import('../src/support/input.ts');
   assert.deepEqual(supportReplyInput({ body: 'text', deliveryChannel: 'sms' }), { body: 'text', deliveryChannel: 'sms' });
   assert.throws(() => supportReplyInput({ body: 'text', deliveryChannel: 'email', email: 'override@example.test' }), { status: 400 });
   assert.throws(() => supportReplyInput({ body: 'text', deliveryChannel: 'other' }), { status: 400 });
@@ -110,9 +110,9 @@ test('attachment staging retains files when commit confirmation is lost and keep
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { Readable } = await import('node:stream');
-  const { withMessageInput } = await import('../dist/support/attachments.js');
-  const { Prisma } = await import('../dist/generated/prisma/client.js');
-  const { LocalMediaStorage } = await import('../dist/media/storage.js');
+  const { withMessageInput } = await import('../src/support/attachments.ts');
+  const { Prisma } = await import('../src/generated/prisma/client.ts');
+  const { LocalMediaStorage } = await import('../src/media/storage.ts');
   const directory = await mkdtemp(join(tmpdir(), 'cin-support-commit-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const storage = new LocalMediaStorage(directory);

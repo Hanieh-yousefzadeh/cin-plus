@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createApp } from '../dist/app.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { hashPassword } from '../dist/password.js';
-import { startHttpServer } from '../dist/server.js';
-import { verifyMobileChange } from '../dist/user-auth/mobile-change.js';
+import { createApp } from '../src/app.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { hashPassword } from '../src/password.ts';
+import { startHttpServer } from '../src/server.ts';
+import { verifyMobileChange } from '../src/user-auth/mobile-change.ts';
 
 const unauthorized = { status: 401, body: { error: 'Authentication failed.' } };
 const changed = { status: 204, body: null };

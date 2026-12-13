@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import {
   RegistrationSmsConfigurationError, registrationDeliveryFromEnvironment,
-} from '../dist/registration/sms.js';
+} from '../src/registration/sms.ts';
 
 test('fake SMS is opt-in and requires development on loopback', () => {
   assert.equal(registrationDeliveryFromEnvironment({}, '127.0.0.1'), undefined);
@@ -38,7 +38,7 @@ test('production entry point fails before database or HTTP startup with or witho
     delete env.SUBSCRIPTION_PAYMENT_GATEWAY;
     delete env.DEV_FAKE_SMS;
     if (fakeSms) env.DEV_FAKE_SMS = fakeSms;
-    const child = spawnSync(process.execPath, ['dist/index.js'], { encoding: 'utf8', timeout: 5000, env });
+    const child = spawnSync(process.execPath, ['src/index.ts'], { encoding: 'utf8', timeout: 5000, env });
     assert.equal(child.status, 1);
     assert.equal(child.stdout, '');
     assert.equal(child.stderr.trim(), 'Production startup requires a configured SMS sender.');

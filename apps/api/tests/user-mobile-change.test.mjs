@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { mobileChangeInput, mobileChangeVerification } from '../dist/user-auth/input.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { mobileChangeInput, mobileChangeVerification } from '../src/user-auth/input.ts';
 
 test('mobile change normalizes the number and rejects client-supplied owners and malformed OTPs', () => {
   assert.equal(mobileChangeInput({ mobile: '۰۹۱۲ ۳۴۵ ۶۷۸۹' }), '+989123456789');

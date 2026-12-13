@@ -7,7 +7,7 @@ import { readAuthConfig } from './auth-config.ts';
 import { mediaStorageFromEnvironment } from './media/storage.ts';
 import { mediaReadiness } from './media/outputs.ts';
 import { registrationDeliveryFromEnvironment } from './registration/sms.ts';
-import { createShutdown } from './shutdown.ts';
+import { createShutdown, onShutdownRequested } from './shutdown.ts';
 
 export async function startHttpServer(
   host: string, port: number, handler: RequestListener, disconnect: () => Promise<void>,
@@ -61,8 +61,9 @@ export function installShutdownHandlers(shutdown: () => Promise<void>): void {
     } catch {
       console.error('CIN+ API could not shut down cleanly.');
       process.exit(1);
+    } finally {
+      if (process.connected) process.disconnect?.();
     }
   }
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  onShutdownRequested(stop);
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { emailChangeInput, emailChangeToken } from '../dist/user-auth/input.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { emailChangeInput, emailChangeToken } from '../src/user-auth/input.ts';
 
 test('email change uses account normalization and accepts only the required fields', () => {
   const input = { email: '  New@Example.Test  ', currentPassword: ' current password ' };

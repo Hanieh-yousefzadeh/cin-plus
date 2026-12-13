@@ -1,8 +1,8 @@
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
-import { accountIdentifier, validPassword } from '../dist/account-input.js';
-import { provisionAdmin } from '../dist/admin-auth/service.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
+import { accountIdentifier, validPassword } from '../src/account-input.ts';
+import { provisionAdmin } from '../src/admin-auth/service.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
 
 async function readPassword() {
   const muted = new Writable({ write(_chunk, _encoding, done) { done(); } });
@@ -11,12 +11,12 @@ async function readPassword() {
   const cancel = () => controller.abort();
   terminal.once('SIGINT', cancel);
   terminal.once('close', cancel);
-  process.once('SIGTERM', cancel);
+  process.once('SIGBREAK', cancel);
   try {
     process.stderr.write('Super Admin password (hidden): ');
     return await terminal.question('', { signal: controller.signal });
   } finally {
-    process.removeListener('SIGTERM', cancel);
+    process.removeListener('SIGBREAK', cancel);
     terminal.close();
     process.stderr.write('\n');
   }

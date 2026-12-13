@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { startServer } from '../dist/server.js';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { startServer } from '../src/server.ts';
 
 test('built API shares a Prisma pool, queries isolated PostgreSQL and closes the connection', async (t) => {
   const value = process.env.TEST_DATABASE_URL;

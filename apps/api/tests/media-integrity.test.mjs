@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { test } from 'node:test';
-import { openVerifiedMedia, sealOutput } from '../dist/media/integrity.js';
-import { LocalMediaStorage } from '../dist/media/storage.js';
+import { openVerifiedMedia, sealOutput } from '../src/media/integrity.ts';
+import { LocalMediaStorage } from '../src/media/storage.ts';
 
 test('a Range verifies only the relevant blocks of the pinned media descriptor', async t => {
   const root = await mkdtemp(join(tmpdir(), 'cin-integrity-'));

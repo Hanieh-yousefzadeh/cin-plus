@@ -98,7 +98,7 @@ async function decodeImage(path: string, demuxer: string) {
     child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-xerror', '-abort_on', 'empty_output',
       '-max_alloc', '67108864', '-threads', '1', '-max_pixels', '16777216', '-protocol_whitelist', 'pipe',
       '-f', demuxer, '-i', 'pipe:0', '-f', 'null', '-'],
-    { stdio: ['pipe', 'ignore', 'pipe'], signal: AbortSignal.timeout(5000), killSignal: 'SIGKILL' });
+    { stdio: ['pipe', 'ignore', 'pipe'], signal: AbortSignal.timeout(5000), windowsHide: true });
   } catch {
     throw unavailable();
   }

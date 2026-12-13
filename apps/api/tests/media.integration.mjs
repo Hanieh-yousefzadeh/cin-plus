@@ -5,14 +5,15 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createApp } from '../dist/app.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { claimJob, finishJob, releaseCancelledLease } from '../dist/media/jobs.js';
-import { mediaReadiness, playbackReady, refreshMedia } from '../dist/media/outputs.js';
-import { maintainMedia, processNext } from '../dist/media/worker.js';
-import { cleanupTemporary } from '../dist/media/operations.js';
-import { LocalMediaStorage } from '../dist/media/storage.js';
-import { startHttpServer } from '../dist/server.js';
+import { replaceMediaProcess } from './fixtures/media-process.mjs';
+import { createApp } from '../src/app.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { claimJob, finishJob, releaseCancelledLease } from '../src/media/jobs.ts';
+import { mediaReadiness, playbackReady, refreshMedia } from '../src/media/outputs.ts';
+import { maintainMedia, processNext } from '../src/media/worker.ts';
+import { cleanupTemporary } from '../src/media/operations.ts';
+import { LocalMediaStorage } from '../src/media/storage.ts';
+import { startHttpServer } from '../src/server.ts';
 
 test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
   const url = new URL(process.env.TEST_DATABASE_URL);
@@ -493,11 +494,8 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     const bin = join(root, 'process-fixture');
     const ready = join(bin, 'ready');
     await mkdir(bin);
-    await writeFile(join(bin, 'ffprobe'), `#!${process.execPath}\n` +
-      `require('node:fs').writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000);\n`,
-    { mode: 0o700 });
-    const oldPath = process.env.PATH;
-    process.env.PATH = bin + ':' + oldPath;
+    const restoreProbe = replaceMediaProcess('ffprobe', [process.execPath, '-e',
+      `require('node:fs').writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000);`]);
     const stop = new AbortController();
     const worker = processNext(db, storage, 1, 9000, stop.signal);
     try {
@@ -521,7 +519,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       assert.equal(await finishJob(db, lease, () => assert.fail('Stale result accepted')), false);
     } finally {
       stop.abort();
-      process.env.PATH = oldPath;
+      restoreProbe();
       await worker;
     }
   });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { periodHistoryStatus } from '../dist/subscription-periods/history.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { periodHistoryStatus } from '../src/subscription-periods/history.ts';
 
 test('subscription period history changes status at the exact half-open boundaries', () => {
   assert.equal(periodHistoryStatus(1000n, 2000n, 999n), 'queued');

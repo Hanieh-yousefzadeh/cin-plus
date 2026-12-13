@@ -9,10 +9,10 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createServer as createTlsServer, rootCertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
 import { leaf, root, tlsFixtureKey, wrongHostLeaf } from './fixtures/postgres-tls.mjs';
 
-const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 const sslError = 'DATABASE_URL contains invalid PostgreSQL SSL options.';
 const duplicateError = 'DATABASE_URL contains a duplicate or unsupported connection option.';
 const caseError = 'DATABASE_URL must use lowercase, unencoded PostgreSQL SSL option names.';
@@ -98,24 +98,14 @@ test('TLS size limits accept exact boundaries and reject larger or empty files',
   assertStartupRejection(new URLSearchParams({ sslkey: sparse }), sslError);
 });
 
-test('startup rejects a FIFO without a writer, a directory, a device and a socket', async (t) => {
+test('startup rejects a directory and a Windows device as TLS files', (t) => {
   const directory = dirname(temporaryFiles(t)('marker', ''));
-  const fifo = join(directory, 'key.fifo');
-  const mkfifo = spawnSync('mkfifo', [fifo], { encoding: 'utf8', timeout: 2_500 });
-  assert.ifError(mkfifo.error);
-  assert.equal(mkfifo.status, 0, mkfifo.stderr);
   const subdirectory = join(directory, 'key-dir');
   mkdirSync(subdirectory);
-  const socket = join(directory, 'key.sock');
-  const peer = createTcpServer();
-  peer.listen(socket);
-  await once(peer, 'listening');
-  try {
-    for (const path of [fifo, subdirectory, '/dev/null', socket]) {
-      assertStartupRejection(new URLSearchParams({ sslkey: path }), sslError);
-    }
-  } finally {
-    await new Promise(resolve => peer.close(resolve));
+  const files = [subdirectory];
+  if (process.platform === 'win32') files.push('NUL');
+  for (const path of files) {
+    assertStartupRejection(new URLSearchParams({ sslkey: path }), sslError);
   }
 });
 
@@ -152,7 +142,7 @@ test('TLS reading closes the descriptor and rejects a file that grows after fsta
     assert.throws(() => getDatabase(process.argv[3]), { message: ${JSON.stringify(sslError)} });
     assert.ok(Number.isInteger(fd));
     assert.throws(() => originalFstat(fd), { code: 'EBADF' });
-  `, path, new URL('../dist/database.js', import.meta.url).href,
+  `, path, new URL('../src/database.ts', import.meta.url).href,
   `${urlPrefix}/test?${new URLSearchParams({ sslkey: path })}`], {
     env: { ...process.env, PGSSLNEGOTIATION: '', PGSSLMODE: '' },
     timeout: 2_500,

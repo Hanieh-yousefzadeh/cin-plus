@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readAuthConfig } from '../dist/auth-config.js';
-import { userLoginInput } from '../dist/user-auth/input.js';
+import { readAuthConfig } from '../src/auth-config.ts';
+import { userLoginInput } from '../src/user-auth/input.ts';
 
 const input = { username: '  Viewer  ', email: ' Viewer@Example.Test ', password: 'fixture password' };
 
@@ -25,7 +25,7 @@ test('user session policy defaults are separate and invalid settings fail before
   assert.deepEqual(readAuthConfig('USER', {
     USER_LOGIN_FAILURE_THRESHOLD: '3', USER_LOGIN_LOCK_SECONDS: '120', USER_SESSION_TTL_SECONDS: '600',
   }), { failureThreshold: 3, lockSeconds: 120, sessionSeconds: 600 });
-  const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+  const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
   const result = spawnSync(process.execPath, [entry], {
     env: { ...process.env, USER_SESSION_TTL_SECONDS: 'invalid-fixture-value' },
     encoding: 'utf8', timeout: 3000,

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { creditInput, draft, opaqueFileKey, slug } from '../dist/catalog/input.js';
-import { discoveryQuery } from '../dist/catalog/discovery.js';
-import { openApiDocument } from '../dist/openapi.js';
+import { creditInput, draft, opaqueFileKey, slug } from '../src/catalog/input.ts';
+import { discoveryQuery } from '../src/catalog/discovery.ts';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('catalog drafts normalize metadata and require access only for playable content', () => {
   const input = { title: ' فیلم ', slug: ' فیلم-یک ', access: 'free', country: [' IR ', 'ir'], language: [' FA '], year: 2026 };
   assert.deepEqual(draft(input, 'movie').data, {
-    title: 'فیلم', countries: ['ir'], languages: ['fa'], release_year: 2026, age_rating: undefined, image_key: undefined,
+    title: 'فیلم', countries: ['ir'], languages: ['fa'], release_year: 2026, imdb_score: undefined, age_rating: undefined, image_key: undefined,
   });
   assert.equal(draft(input, 'movie').slug, 'فیلم-یک');
   assert.throws(() => draft(input, 'series'), { status: 400 });

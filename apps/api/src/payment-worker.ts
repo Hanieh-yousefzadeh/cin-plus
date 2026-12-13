@@ -1,10 +1,10 @@
 import { disconnectDatabase, getDatabase } from './database.ts';
 import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.ts';
 import { runPaymentWorker } from './subscription-payments/worker.ts';
+import { onShutdownRequested } from './shutdown.ts';
 
 const shutdown = new AbortController();
-process.once('SIGINT', () => shutdown.abort());
-process.once('SIGTERM', () => shutdown.abort());
+onShutdownRequested(() => shutdown.abort());
 
 try {
   const poll = process.env.PAYMENT_WORKER_POLL_MS ?? '1000';
@@ -19,5 +19,6 @@ try {
   console.error('CIN+ payment worker could not start or stopped unexpectedly.');
   process.exitCode = 1;
 } finally {
+  if (process.connected) process.disconnect?.();
   await disconnectDatabase();
 }

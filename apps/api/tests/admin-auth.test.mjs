@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readAdminAuthConfig } from '../dist/admin-auth/config.js';
-import { dummyPasswordHash, hashPassword, verifyPassword } from '../dist/password.js';
+import { readAdminAuthConfig } from '../src/admin-auth/config.ts';
+import { dummyPasswordHash, hashPassword, verifyPassword } from '../src/password.ts';
 
 test('Argon2id uses random salts and verifies passwords without a different algorithm', async () => {
   const first = await hashPassword('password fixture');
@@ -21,7 +21,7 @@ test('admin settings have safe defaults and are validated before the API listens
   assert.deepEqual(readAdminAuthConfig({
     ADMIN_LOGIN_FAILURE_THRESHOLD: '2', ADMIN_LOGIN_LOCK_SECONDS: '30', ADMIN_SESSION_TTL_SECONDS: '120',
   }), { failureThreshold: 2, lockSeconds: 30, sessionSeconds: 120 });
-  const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+  const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
   for (const [key, value] of [
     ['ADMIN_LOGIN_FAILURE_THRESHOLD', '0'],
     ['ADMIN_LOGIN_LOCK_SECONDS', '1.5'],

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { paymentGatewayFromEnvironment, PaymentGatewayConfigurationError } from '../dist/subscription-payments/gateway.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { paymentGatewayFromEnvironment, PaymentGatewayConfigurationError } from '../src/subscription-payments/gateway.ts';
 
 test('mock gateway requires explicit sandbox selection and a recognized sandbox environment', async () => {
   assert.equal(paymentGatewayFromEnvironment({ NODE_ENV: 'production' }), undefined);
@@ -27,7 +27,7 @@ test('mock gateway requires explicit sandbox selection and a recognized sandbox 
 });
 
 test('production startup refuses mock configuration before opening a database or listener', () => {
-  const child = spawnSync(process.execPath, ['dist/index.js'], {
+  const child = spawnSync(process.execPath, ['src/index.ts'], {
     encoding: 'utf8', timeout: 5000,
     env: { ...process.env, NODE_ENV: 'production', SUBSCRIPTION_PAYMENT_GATEWAY: 'mock', DATABASE_URL: '' },
   });
@@ -60,7 +60,7 @@ test('verification HTTP documents a bodyless lookup rather than receipt submissi
 });
 
 test('the dedicated payment worker also rejects mock configuration in production', () => {
-  const child = spawnSync(process.execPath, ['dist/payment-worker.js'], {
+  const child = spawnSync(process.execPath, ['src/payment-worker.ts'], {
     encoding: 'utf8', timeout: 5000,
     env: { ...process.env, NODE_ENV: 'production', SUBSCRIPTION_PAYMENT_GATEWAY: 'mock', DATABASE_URL: '' },
   });

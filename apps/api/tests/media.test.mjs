@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { uploadInput } from '../dist/media/uploads.js';
-import { openApiDocument } from '../dist/openapi.js';
+import { uploadInput } from '../src/media/uploads.ts';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('media upload validates byte counts and subtitle ownership references', () => {
   const id = '00000000-0000-0000-0000-000000000001';
@@ -32,10 +32,11 @@ test('generated MPEG-TS must contain complete aligned transport packets and read
   const { mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
   const { createHash } = await import('node:crypto');
   const { join } = await import('node:path');
-  const { LocalMediaStorage } = await import('../dist/media/storage.js');
-  const { hlsFingerprint } = await import('../dist/media/integrity.js');
-  const { inspectDownload, inspectVariant, render } = await import('../dist/media/ffmpeg.js');
-  const root = await mkdtemp('/tmp/cin-media-ts-test-');
+  const { tmpdir } = await import('node:os');
+  const { LocalMediaStorage } = await import('../src/media/storage.ts');
+  const { hlsFingerprint } = await import('../src/media/integrity.ts');
+  const { inspectDownload, inspectVariant, render } = await import('../src/media/ffmpeg.ts');
+  const root = await mkdtemp(join(tmpdir(), 'cin media آزمون '));
   try {
     const storage = new LocalMediaStorage(root);
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=854x480:r=12:d=4.5',
@@ -96,6 +97,13 @@ test('generated MPEG-TS must contain complete aligned transport packets and read
 
     const [download] = await render(storage, 'source.mp4', undefined, 'generated-download', 'download', 480);
     await inspectDownload(storage, download.key, download.size);
+    await storage.write('subtitle.srt', '1\r\n00:00:00,000 --> 00:00:02,000\r\nزیرنویس فارسی\r\n');
+    const [subtitled] = await render(storage, 'source.mp4', 'subtitle.srt', 'generated-subtitles', 'download', 480);
+    await inspectDownload(storage, subtitled.key, subtitled.size);
+    const frame = key => execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.5', '-i', storage.path(key),
+      '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1']);
+    assert.ok(frame(subtitled.key).some(pixel => pixel > 100), 'Expected visible subtitle pixels on black');
+    assert.ok(frame(download.key).every(pixel => pixel < 20));
     await writeFile(storage.path(download.key), Buffer.alloc(Number(download.size)));
     await assert.rejects(inspectDownload(storage, download.key, download.size), /Invalid MP4/);
   } finally {

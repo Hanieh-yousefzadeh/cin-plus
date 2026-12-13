@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open, readdir, rename, rm, rmdir, lstat, writeFile, type FileHandle } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdir, open, readdir, realpath, rename, rm, rmdir, lstat, writeFile, type FileHandle } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve, relative, sep } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -31,7 +31,7 @@ export class LocalMediaStorage implements MediaStorage {
   private readonly root: string;
 
   constructor(root: string) {
-    this.root = root;
+    this.root = resolve(root);
     if (!isAbsolute(root)) throw new Error('MEDIA_ROOT must be an absolute private storage path.');
     const fromRepository = relative(process.cwd(), resolve(root));
     if (!fromRepository || (!fromRepository.startsWith('..' + sep) && fromRepository !== '..' && !isAbsolute(fromRepository))) {
@@ -40,29 +40,23 @@ export class LocalMediaStorage implements MediaStorage {
   }
 
   path(key: string) {
-    if (!/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*(?:\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)*$/.test(key)) {
+    if (!/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*(?:\/[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)*$/.test(key)
+      || key.split('/').some(part => /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(part))) {
       throw new Error('Invalid private storage key.');
     }
     return resolve(this.root, key);
   }
 
   async openRead(key: string): Promise<MediaRead | null> {
-    const parts = this.path(key).split('/').filter(Boolean);
-    const name = parts.pop();
-    if (!name) return null;
-    const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-    let directory: FileHandle | undefined;
+    const target = this.path(key);
     let file: FileHandle | undefined;
     try {
-      // Pin every directory so replacement or a symlink cannot redirect a later open.
-      directory = await open('/', directoryFlags);
-      for (const part of parts) {
-        const parent = directory;
-        directory = await open('/proc/self/fd/' + parent.fd + '/' + part, directoryFlags);
-        await parent.close();
-      }
-      file = await open('/proc/self/fd/' + directory.fd + '/' + name,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      // The local prototype's media root is writable only by trusted local users.
+      // Reject existing link redirects; this check is not race-proof against local writers.
+      const root = await realpath(this.root);
+      const actual = await realpath(target);
+      if (relative(resolve(root, key), actual) || !(await lstat(target)).isFile()) return null;
+      file = await open(actual, 'r');
       const stat = await file.stat({ bigint: true });
       if (!stat.isFile() || stat.size <= 0n || stat.size > BigInt(Number.MAX_SAFE_INTEGER)) return null;
       const handle = file;
@@ -76,12 +70,12 @@ export class LocalMediaStorage implements MediaStorage {
       if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
       throw error;
     } finally {
-      await Promise.all([directory?.close(), file?.close()]);
+      await file?.close();
     }
   }
 
   async prepare(key: string) {
-    await mkdir(this.path(key), { recursive: true, mode: 0o700 });
+    await mkdir(this.path(key), { recursive: true });
   }
 
   async list(key: string) {
@@ -104,7 +98,7 @@ export class LocalMediaStorage implements MediaStorage {
   }
 
   async write(key: string, value: string) {
-    await writeFile(this.path(key), value, { flag: 'wx', mode: 0o600 });
+    await writeFile(this.path(key), value, { flag: 'wx' });
   }
 
   async remove(key: string) {
@@ -131,7 +125,7 @@ export class LocalMediaStorage implements MediaStorage {
           if (bytes > length) callback(new CatalogError(400, 'Invalid media part length.'));
           else { hash.update(chunk); callback(null, chunk); }
         },
-      }), createWriteStream(this.path(key), { flags: 'wx', mode: 0o600 }),
+      }), createWriteStream(this.path(key), { flags: 'wx' }),
       { signal: AbortSignal.timeout(stagedPartTimeoutMs) });
       if (bytes !== length) throw new CatalogError(400, 'Invalid media part length.');
       return { key, checksum: hash.digest('hex') };
@@ -145,19 +139,25 @@ export class LocalMediaStorage implements MediaStorage {
     const target = this.path(key);
     const expires = Date.now() + timeout;
     const temp = target + '.' + expires + '.' + randomUUID();
-    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await mkdir(dirname(target), { recursive: true });
     const storage = this;
     let bytes = 0n;
     async function* chunks() {
       for (const part of parts) {
-        for await (const block of createReadStream(storage.path(part))) {
-          bytes += BigInt(block.length);
-          yield block;
+        const source = await storage.openRead(part);
+        if (!source) throw new CatalogError(409, 'Incomplete media upload.');
+        try {
+          for await (const block of source.stream()) {
+            bytes += BigInt(block.length);
+            yield block;
+          }
+        } finally {
+          await source.close();
         }
       }
     }
     try {
-      await pipeline(chunks(), createWriteStream(temp, { flags: 'wx', mode: 0o600 }), { signal: AbortSignal.timeout(timeout) });
+      await pipeline(chunks(), createWriteStream(temp, { flags: 'wx' }), { signal: AbortSignal.timeout(timeout) });
       if (bytes !== expected || !(await lstat(temp)).isFile()) throw new CatalogError(409, 'Incomplete media upload.');
       await rename(temp, target);
     } finally {

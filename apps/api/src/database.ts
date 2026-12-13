@@ -1,5 +1,5 @@
 import { X509Certificate } from 'node:crypto';
-import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { createSecureContext, type ConnectionOptions } from 'node:tls';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { DatabaseConfigurationError, DatabaseUnavailableError } from './database-error.ts';
@@ -134,7 +134,10 @@ function validateTlsOptions(options: URLSearchParams): {
 }
 
 function readTlsFile(path: string, limit: number): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  if (path.startsWith('\\\\.\\') || path.toLowerCase().startsWith('\\\\?\\pipe\\') || !statSync(path).isFile()) {
+    throw new Error('Invalid TLS file type or size.');
+  }
+  const fd = openSync(path, 'r');
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.size > limit) throw new Error('Invalid TLS file type or size.');
