@@ -5,8 +5,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createItem } from '../dist/catalog/service.js';
-import { LocalMediaStorage } from '../dist/media/storage.js';
+import { createItem } from '../src/catalog/service.ts';
+import { LocalMediaStorage } from '../src/media/storage.ts';
 import { siteFixture } from './fixtures/site-content.mjs';
 
 test('managed catalog assets and private profile images on isolated PostgreSQL', { timeout: 35000 }, async t => {

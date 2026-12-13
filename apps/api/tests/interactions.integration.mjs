@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createApp } from '../dist/app.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { findUserSession } from '../dist/user-auth/service.js';
-import { asUser } from '../dist/interactions/service.js';
-import { changeCommentLike } from '../dist/interactions/comments.js';
-import { startHttpServer } from '../dist/server.js';
+import { createApp } from '../src/app.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { findUserSession } from '../src/user-auth/service.ts';
+import { asUser } from '../src/interactions/service.ts';
+import { changeCommentLike } from '../src/interactions/comments.ts';
+import { startHttpServer } from '../src/server.ts';
 
 test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t => {
   const url = URL.parse(process.env.TEST_DATABASE_URL ?? '');

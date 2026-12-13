@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { profileUpdates } from '../dist/user-profile/input.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { profileUpdates } from '../src/user-profile/input.ts';
 
 const cutoff = new Date('2026-03-20T21:00:00Z');
 

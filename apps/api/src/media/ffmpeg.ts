@@ -17,21 +17,27 @@ const bitrate: Record<number, number> = { 480: 800, 720: 2000, 1080: 4000 };
 function invoke(executable: 'ffmpeg' | 'ffprobe', args: string[], signal?: AbortSignal, cwd?: string) {
   return new Promise<string>((resolve, reject) => {
     const timeoutMs = positiveEnv('MEDIA_PROCESS_TIMEOUT_MS', 3_600_000, 2_147_483_647);
-    const child = spawn(executable, args, { cwd, signal, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] });
-    const timeout = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    const child = spawn(executable, args, { cwd, signal, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let terminated = false;
+    function stop() {
+      if (terminated) return;
+      terminated = true;
+      child.kill();
+    }
+    const timeout = setTimeout(stop, timeoutMs);
     let processError: Error | undefined;
     let size = 0;
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > 64 * 1024) child.kill('SIGKILL');
+      if (size > 64 * 1024) stop();
       else chunks.push(chunk);
     });
     child.once('error', error => { processError = error; });
     child.once('close', code => {
       clearTimeout(timeout);
       if (processError) reject(processError);
-      else if (code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
+      else if (code === 0 && !terminated) resolve(Buffer.concat(chunks).toString('utf8'));
       else reject(new Error('Media executable failed.'));
     });
   });

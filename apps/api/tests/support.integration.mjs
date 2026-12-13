@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { crc32 } from 'node:zlib';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createApp } from '../dist/app.js';
-import { LocalMediaStorage } from '../dist/media/storage.js';
-import { startHttpServer } from '../dist/server.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
+import { replaceMediaProcess } from './fixtures/media-process.mjs';
+import { createApp } from '../src/app.ts';
+import { LocalMediaStorage } from '../src/media/storage.ts';
+import { startHttpServer } from '../src/server.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
 
 async function isolatedDatabase() {
   const url = URL.parse(process.env.TEST_DATABASE_URL ?? '');
@@ -274,21 +275,19 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
     corrupt[idat + 4] = 0;
     corrupt.writeUInt32BE(crc32(corrupt.subarray(idat, end)), end);
     assert.equal((await upload(corrupt)).status, 400);
-    const previous = process.env.PATH;
-    const codecs = join(directory, 'test-codecs');
-    await mkdir(codecs);
-    try {
-      process.env.PATH = codecs;
-      const unavailable = await upload(good);
-      assert.deepEqual([unavailable.status, unavailable.body.error], [503, 'Support image validation is temporarily unavailable.']);
-      await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nprintf "private process diagnostic\\n" >&2\nexit 1\n', { mode: 0o700 });
-      assert.equal((await upload(good)).status, 503);
-      await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nprintf "Error submitting packet to decoder: Cannot allocate memory\\n" >&2\nexit 1\n');
-      assert.equal((await upload(good)).status, 503);
-      await writeFile(join(codecs, 'ffmpeg'), '#!/bin/sh\nexec /bin/sleep 30\n');
-      assert.equal((await upload(good)).status, 503);
-    } finally {
-      process.env.PATH = previous;
+    for (const command of [
+      [join(directory, 'missing-ffmpeg.exe')],
+      [process.execPath, '-e', "process.stderr.write('private process diagnostic'); process.exitCode = 1"],
+      [process.execPath, '-e', "process.stderr.write('Error submitting packet to decoder: Cannot allocate memory'); process.exitCode = 1"],
+      [process.execPath, '-e', 'process.stdin.resume(); setInterval(() => {}, 1000)'],
+    ]) {
+      const restore = replaceMediaProcess('ffmpeg', command);
+      try {
+        const unavailable = await upload(good);
+        assert.deepEqual([unavailable.status, unavailable.body.error], [503, 'Support image validation is temporarily unavailable.']);
+      } finally {
+        restore();
+      }
     }
     assert.deepEqual((await readdir(join(directory, 'support'))).sort(), stored);
     assert.equal(await db.supportMessage.count({ where: { conversation_id: ticket.id } }), messages);

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deliveryToken } from '../dist/media/delivery-access.js';
-import { createSessionToken } from '../dist/session-token.js';
-import { byteRange } from '../dist/media/delivery-download.js';
-import { parseMediaPlaylist } from '../dist/media/delivery-hls.js';
-import { openApiDocument } from '../dist/openapi.js';
+import { deliveryToken } from '../src/media/delivery-access.ts';
+import { createSessionToken } from '../src/session-token.ts';
+import { byteRange } from '../src/media/delivery-download.ts';
+import { parseMediaPlaylist } from '../src/media/delivery-hls.ts';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('media access uses the existing bearer format and distinguishes guests from invalid credentials', () => {
   const token = createSessionToken();

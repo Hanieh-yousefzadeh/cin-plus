@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
-import { app } from '../dist/app.js';
-import { registrationInput } from '../dist/registration/input.js';
+import { app } from '../src/app.ts';
+import { registrationInput } from '../src/registration/input.ts';
 
 const valid = {
   username: '  MovieFan  ', mobile: '۰۹۱۲-۳۴۵۶۷۸۹', password: 'test password',

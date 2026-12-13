@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { setUserBlocked } from '../dist/admin-users/service.js';
-import { synchronizeReceiptRefunds } from '../dist/finance/refunds.js';
-import { appendManualPeriod, hasActiveSubscription } from '../dist/subscription-periods/service.js';
-import { dispatchFinancialSms, enqueueFinancialSms } from '../dist/finance/sms.js';
-import { durableMockStore } from '../dist/subscription-payments/mock-store.js';
-import { claimPaymentVerification, reconcileNextPayment, resumeEligiblePayments, runPaymentWorker } from '../dist/subscription-payments/worker.js';
+import { setUserBlocked } from '../src/admin-users/service.ts';
+import { synchronizeReceiptRefunds } from '../src/finance/refunds.ts';
+import { appendManualPeriod, hasActiveSubscription } from '../src/subscription-periods/service.ts';
+import { dispatchFinancialSms, enqueueFinancialSms } from '../src/finance/sms.ts';
+import { durableMockStore } from '../src/subscription-payments/mock-store.ts';
+import { claimPaymentVerification, reconcileNextPayment, resumeEligiblePayments, runPaymentWorker } from '../src/subscription-payments/worker.ts';
 import { setTimeout as pause } from 'node:timers/promises';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { createApp } from '../dist/app.js';
-import { startHttpServer, startServer } from '../dist/server.js';
-import { mockPaymentSandbox, paymentGatewayFromEnvironment } from '../dist/subscription-payments/gateway.js';
-import { verifySubscriptionPayment } from '../dist/subscription-payments/verification.js';
-import { startSubscriptionPayment } from '../dist/subscription-payments/service.js';
-import { createSubscriptionOrder } from '../dist/subscription-orders/service.js';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { createApp } from '../src/app.ts';
+import { startHttpServer, startServer } from '../src/server.ts';
+import { mockPaymentSandbox, paymentGatewayFromEnvironment } from '../src/subscription-payments/gateway.ts';
+import { verifySubscriptionPayment } from '../src/subscription-payments/verification.ts';
+import { startSubscriptionPayment } from '../src/subscription-payments/service.ts';
+import { createSubscriptionOrder } from '../src/subscription-orders/service.ts';
 
 const maxPrice = 9_223_372_036_854_775_807n;
 
@@ -2013,7 +2013,7 @@ test('worker expiry closes overdue idle and legacy unknown orders while preservi
           payment_start_deadline = statement_timestamp() - interval '1 minute'
       WHERE id IN (${idle}::uuid, ${live}::uuid)`;
   });
-  const { expireIdleSubscriptionOrders } = await import('../dist/subscription-orders/cancellation.js');
+  const { expireIdleSubscriptionOrders } = await import('../src/subscription-orders/cancellation.ts');
   await expireIdleSubscriptionOrders(f.db);
   assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: idle } })).status, 'expired');
   assert.equal((await f.db.subscriptionOrder.findUniqueOrThrow({ where: { id: started } })).status, 'expired');

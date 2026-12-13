@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { passwordChangeInput } from '../dist/user-auth/input.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { passwordChangeInput } from '../src/user-auth/input.ts';
 
 test('password change accepts only the two passwords and applies the existing byte limit', () => {
   const input = { currentPassword: ' current password ', newPassword: 'é'.repeat(512) };

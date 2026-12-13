@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { createApp } from '../dist/app.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { startHttpServer } from '../dist/server.js';
+import { createApp } from '../src/app.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { startHttpServer } from '../src/server.ts';
 
 async function isolatedDatabase() {
   const url = URL.parse(process.env.TEST_DATABASE_URL ?? '');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { createPlanInput, updatePlanInput } from '../dist/subscription-plans/input.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { createPlanInput, updatePlanInput } from '../src/subscription-plans/input.ts';
 
 const valid = { name: ' طرح پایه ', term: 'one_month', priceToman: '00001', isActive: false };
 const max = '9223372036854775807';

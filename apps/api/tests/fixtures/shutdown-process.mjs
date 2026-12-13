@@ -1,9 +1,10 @@
-import { installShutdownHandlers, startHttpServer } from '../../dist/server.js';
+import { installShutdownHandlers, startHttpServer } from '../../src/server.ts';
 
 const release = Promise.withResolvers();
 const fail = process.argv.includes('--fail-disconnect');
 process.on('message', (message) => {
   if (message === 'release') release.resolve();
+  if (message === 'shutdown') process.send({ event: 'shutdown-request' });
 });
 
 const { server, shutdown } = await startHttpServer('127.0.0.1', 0, async (request, response) => {
@@ -30,7 +31,4 @@ installShutdownHandlers(() => {
   process.send({ event: 'draining' });
   return pending;
 });
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => process.send({ event: signal }));
-}
 process.send({ event: 'ready', port: server.address().port });

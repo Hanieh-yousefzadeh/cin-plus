@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
-import { app } from '../dist/app.js';
+import { app } from '../src/app.ts';
 
 let server;
 let baseUrl;

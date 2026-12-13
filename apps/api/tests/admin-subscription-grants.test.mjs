@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('manual subscription OpenAPI requires Super Admin, a reason and an idempotency key', () => {
   for (const [path, action] of [['grants', 'grant'], ['extensions', 'extend']]) {

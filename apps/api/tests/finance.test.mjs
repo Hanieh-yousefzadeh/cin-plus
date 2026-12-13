@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { actionInput, orderQuery } from '../dist/finance/input.js';
-import { openApiDocument } from '../dist/openapi.js';
+import { actionInput, orderQuery } from '../src/finance/input.ts';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('financial inputs bound pages, convert exact dates and allow decisions without a reason or ticket', () => {
   const id = randomUUID();

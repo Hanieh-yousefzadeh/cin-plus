@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { siteFixture } from './fixtures/site-content.mjs';
-import { createItem } from '../dist/catalog/service.js';
+import { createItem } from '../src/catalog/service.ts';
 
 test('Homepage management and publication on isolated PostgreSQL', { timeout: 30000 }, async t => {
   const items = [], people = [], sections = [];
@@ -67,7 +67,7 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
     const publicPage = await page();
     assert.deepEqual(ids(publicPage.slider), [series, movie]);
     assert.deepEqual(Object.keys(publicPage.slider[1]).sort(), [
-      'access', 'ageRating', 'country', 'hasTrailer', 'id', 'imageKey', 'kind', 'language', 'path', 'title', 'year',
+      'access', 'ageRating', 'country', 'hasTrailer', 'id', 'imageKey', 'imdbScore', 'kind', 'language', 'path', 'title', 'year',
     ].sort());
     assert.deepEqual(ids(publicPage.stars), people.toReversed());
     assert.deepEqual(Object.keys(publicPage.stars[0]).sort(), ['firstName', 'id', 'imageKey', 'lastName', 'path']);

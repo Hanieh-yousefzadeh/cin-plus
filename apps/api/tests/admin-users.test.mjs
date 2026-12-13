@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('OpenAPI documents admin-only user status routes', () => {
   for (const [suffix, method] of [['/block', 'post'], ['/unblock', 'post'], ['', 'delete']]) {

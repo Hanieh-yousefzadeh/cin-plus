@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import { createApp } from '../dist/app.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { hashPassword } from '../dist/password.js';
-import { startHttpServer } from '../dist/server.js';
+import { createApp } from '../src/app.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { hashPassword } from '../src/password.ts';
+import { startHttpServer } from '../src/server.ts';
 
 function isolatedUrl() {
   const value = process.env.TEST_DATABASE_URL;

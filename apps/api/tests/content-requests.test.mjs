@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contentRequestInput } from '../dist/content-requests/input.js';
-import { openApiDocument } from '../dist/openapi.js';
+import { contentRequestInput } from '../src/content-requests/input.ts';
+import { openApiDocument } from '../src/openapi.ts';
 
 test('content request input normalizes the title and preserves original casing', () => {
   assert.deepEqual(contentRequestInput({ title: '  Cafe\u0301  ', kind: 'movie', year: 2000, description: '  دوبله  ' }), {
@@ -39,7 +39,7 @@ test('OpenAPI documents minimal receipts and has no user history route', () => {
 });
 
 test('admin request validation accepts only final statuses and bounded, well-formed cursors', async () => {
-  const { groupPage, requestDecision } = await import('../dist/content-requests/input.js');
+  const { groupPage, requestDecision } = await import('../src/content-requests/input.ts');
   const id = 'b847f26e-97ca-43e3-8877-4787a512789f';
   assert.deepEqual(groupPage({}), { limit: 20, after: null });
   assert.deepEqual(groupPage({ limit: '100', after: '5:' + id }), { limit: 100, after: { count: 5, id } });

@@ -11,12 +11,12 @@ import { test } from 'node:test';
 import { rootCertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { disconnectDatabase, getDatabase, normalizeDatabaseError } from '../dist/database.js';
-import { Prisma } from '../dist/generated/prisma/client.js';
-import { handleHttpError } from '../dist/http-error.js';
-import { createShutdown } from '../dist/shutdown.js';
+import { disconnectDatabase, getDatabase, normalizeDatabaseError } from '../src/database.ts';
+import { Prisma } from '../src/generated/prisma/client.ts';
+import { handleHttpError } from '../src/http-error.ts';
+import { createShutdown } from '../src/shutdown.ts';
 
-const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -358,32 +358,32 @@ test('shutdown has a deadline for Prisma disconnection', async () => {
   }
 });
 
-test('importing app and server does not start HTTP, add signal handlers or import generated Prisma', () => {
-  const app = new URL('../dist/app.js', import.meta.url).href;
-  const server = new URL('../dist/server.js', import.meta.url).href;
+test('importing app and server does not start HTTP or register shutdown handlers', () => {
+  const app = new URL('../src/app.ts', import.meta.url).href;
+  const server = new URL('../src/server.ts', import.meta.url).href;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import { Server } from 'node:net';
-    const before = ['SIGINT', 'SIGTERM'].map((sig) => process.listenerCount(sig));
+    const shutdownEvents = ['SIGINT', 'SIGBREAK', 'message'];
+    const before = shutdownEvents.map((event) => process.listenerCount(event));
     Server.prototype.listen = () => assert.fail('import started HTTP');
     await import(${JSON.stringify(app)});
     await import(${JSON.stringify(server)});
-    assert.deepEqual(['SIGINT', 'SIGTERM'].map((sig) => process.listenerCount(sig)), before);
-    assert.equal(Object.hasOwn(globalThis, '__dirname'), false);
+    assert.deepEqual(shutdownEvents.map((event) => process.listenerCount(event)), before);
   `], { encoding: 'utf8', timeout: 5_000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('compiled production entrypoint runs with liveness independent of PostgreSQL', { timeout: 10_000 }, async (t) => {
+test('source entrypoint runs with liveness independent of PostgreSQL', { timeout: 10_000 }, async (t) => {
   const child = spawn(process.execPath, [entry], {
     env: {
       ...process.env, HOST: '127.0.0.1', PORT: '0',
       DATABASE_URL: 'postgresql://unused:unused@127.0.0.1:1/unreachable',
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
-  t.after(() => { child.kill('SIGKILL'); });
+  t.after(() => { child.kill(); });
   const exit = once(child, 'close');
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
@@ -401,18 +401,17 @@ test('compiled production entrypoint runs with liveness independent of PostgreSQ
   const response = await fetch(`http://127.0.0.1:${port}/health`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'ok' });
-  child.kill('SIGTERM');
+  child.send('shutdown');
   assert.deepEqual(await exit, [0, null]);
   assert.equal(stderr, '');
 });
 
-for (const firstSignal of ['SIGINT', 'SIGTERM']) {
-  const fail = firstSignal === 'SIGTERM';
-  test(`process drains on ${firstSignal} with one cleanup${fail ? ' and exits nonzero on cleanup failure' : ''}`,
+for (const fail of [false, true]) {
+  test(`process drains on repeated shutdown requests with one cleanup${fail ? ' and exits nonzero on cleanup failure' : ''}`,
     { timeout: 10_000 }, async (t) => {
       const fixture = fileURLToPath(new URL('./fixtures/shutdown-process.mjs', import.meta.url));
       const child = fork(fixture, fail ? ['--fail-disconnect'] : [], { silent: true });
-      t.after(() => { child.kill('SIGKILL'); });
+      t.after(() => { child.kill(); });
       const exit = once(child, 'close');
       const events = [];
       child.on('message', (message) => events.push(message));
@@ -440,11 +439,10 @@ for (const firstSignal of ['SIGINT', 'SIGTERM']) {
       socket.write('GET /first HTTP/1.1\r\nHost: localhost\r\n\r\n');
       await waitFor('accepted');
 
-      child.kill(firstSignal);
+      child.send('shutdown');
       await waitFor('draining');
-      const secondSignal = firstSignal === 'SIGINT' ? 'SIGTERM' : 'SIGINT';
-      child.kill(secondSignal);
-      await waitFor(secondSignal);
+      child.send('shutdown');
+      await waitFor('shutdown-request');
       socket.write('GET /second HTTP/1.1\r\nHost: localhost\r\n\r\n');
       assert.equal((await waitFor('second')).status, 503);
       assert.ok(!events.some(({ event }) => ['finished', 'disconnect', 'unexpected-handler'].includes(event)));

@@ -4,8 +4,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { verifyPassword } from '../dist/password.js';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { verifyPassword } from '../src/password.ts';
 
 const password = randomBytes(24).toString('base64url');
 const username = `fixture-admin-${randomUUID()}`;
@@ -38,11 +38,11 @@ function childProcess(command, args, options, onOutput) {
 
 async function provision(env, identifier, address, input) {
   const path = fileURLToPath(new URL('../scripts/provision-admin.mjs', import.meta.url));
-  const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-  const args = [process.execPath, path, identifier, address].map(shellQuote).join(' ');
-  assert.equal(args.includes(input), false);
+  const fixture = fileURLToPath(new URL('./fixtures/provision-terminal.mjs', import.meta.url));
+  const args = [fixture, path, identifier, address];
+  assert.ok(args.every(arg => !arg.includes(input)));
   let sent = false;
-  const cli = childProcess('script', ['--quiet', '--return', '--command', args, '/dev/null'], {
+  const cli = childProcess(process.execPath, args, {
     env, signal: AbortSignal.timeout(10_000),
   }, (output, child) => {
     if (!sent && output.includes('password (hidden):')) {
@@ -57,7 +57,7 @@ async function provision(env, identifier, address, input) {
   return cli.output();
 }
 
-test('admin authentication through the built API and isolated PostgreSQL', { timeout: 40_000 }, async (t) => {
+test('admin authentication through the source API and isolated PostgreSQL', { timeout: 40_000 }, async (t) => {
   const testDatabase = isolatedUrl();
   const env = {
     ...process.env, DATABASE_URL: testDatabase, PORT: '0', HOST: '127.0.0.1',
@@ -99,23 +99,23 @@ test('admin authentication through the built API and isolated PostgreSQL', { tim
     assert.equal(await verifyPassword(admin.password_hash, password), true);
   });
 
-  const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+  const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url));
   let ready;
   const listening = new Promise(resolve => { ready = resolve; });
-  const api = childProcess(process.execPath, [entry], { env, signal: AbortSignal.timeout(38_000) }, (output) => {
+  const api = childProcess(process.execPath, [entry], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], signal: AbortSignal.timeout(38_000) }, (output) => {
     const match = /CIN\+ API listening on 127\.0\.0\.1:(\d+)/.exec(output);
     if (match) ready(`http://127.0.0.1:${match[1]}`);
   });
   const rawTokens = [];
   t.after(async () => {
-    api.child.kill('SIGTERM');
+    api.child.send('shutdown');
     const [code] = await api.exited;
     assert.equal(code, 0);
     assert.equal(api.output().includes(password), false);
     for (const token of rawTokens) assert.equal(api.output().includes(token), false);
   });
   const base = await Promise.race([
-    listening, api.exited.then(() => { throw new Error('Built API exited before listening.'); }),
+    listening, api.exited.then(() => { throw new Error('Source API exited before listening.'); }),
   ]);
   const call = (path, options = {}) => fetch(base + path, { ...options, signal: AbortSignal.timeout(8000) });
   const login = (identifier, secret = password) => call('/admin/auth/login', {

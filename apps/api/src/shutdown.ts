@@ -1,5 +1,15 @@
 import type { Server } from 'node:http';
 
+export function onShutdownRequested(stop: () => void): void {
+  process.on('SIGINT', stop);
+  process.on('SIGBREAK', stop);
+  if (process.connected) {
+    process.on('message', message => {
+      if (message === 'shutdown') stop();
+    });
+  }
+}
+
 async function withDeadline(
   action: Promise<void>,
   timeoutMs: number,

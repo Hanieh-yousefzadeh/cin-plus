@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { getDatabase, disconnectDatabase } from '../dist/database.js';
-import { createApp } from '../dist/app.js';
-import { startHttpServer } from '../dist/server.js';
+import { getDatabase, disconnectDatabase } from '../src/database.ts';
+import { createApp } from '../src/app.ts';
+import { startHttpServer } from '../src/server.ts';
 
 function isolatedUrl() {
   const value = process.env.TEST_DATABASE_URL;

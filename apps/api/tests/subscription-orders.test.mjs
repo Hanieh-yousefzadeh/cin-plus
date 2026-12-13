@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openApiDocument } from '../dist/openapi.js';
-import { subscriptionOrderInput } from '../dist/subscription-orders/input.js';
+import { openApiDocument } from '../src/openapi.ts';
+import { subscriptionOrderInput } from '../src/subscription-orders/input.ts';
 
 const id = 'ea84ced2-0b6c-482f-8899-8b2b842eecde';
 const key = 'f4b78b95-664e-43b9-bac3-9d5133257f29';

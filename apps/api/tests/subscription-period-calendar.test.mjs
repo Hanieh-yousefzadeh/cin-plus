@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addTehranDuration, calendarEndUs, timestampFromUs } from '../dist/subscription-periods/calendar.js';
+import { addTehranDuration, calendarEndUs, timestampFromUs } from '../src/subscription-periods/calendar.ts';
 
 const add = (start, value, unit = 'month') => addTehranDuration(new Date(start), { value, unit }).toISOString();
 

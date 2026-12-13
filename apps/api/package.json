@@ -8,14 +8,14 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc",
-    "start": "node --env-file-if-exists=../../.env dist/index.js",
-    "start:payments": "node --env-file-if-exists=../../.env dist/payment-worker.js",
-    "start:media": "node --env-file-if-exists=../../.env dist/media-worker.js",
+    "start": "node --env-file-if-exists=../../.env src/index.ts",
+    "start:payments": "node --env-file-if-exists=../../.env src/payment-worker.ts",
+    "start:media": "node --env-file-if-exists=../../.env src/media-worker.ts",
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
     "db:check": "node --env-file-if-exists=../../.env scripts/check-db.ts",
     "db:provision-admin": "node --env-file-if-exists=../../.env scripts/provision-admin.mjs",
-    "test": "pnpm run build && node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",

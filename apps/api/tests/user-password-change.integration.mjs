@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createApp } from '../dist/app.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { hashPassword } from '../dist/password.js';
-import { startHttpServer } from '../dist/server.js';
-import { changeUserPassword } from '../dist/user-auth/password-change.js';
-import { revokeUserSession } from '../dist/user-auth/service.js';
+import { createApp } from '../src/app.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { hashPassword } from '../src/password.ts';
+import { startHttpServer } from '../src/server.ts';
+import { changeUserPassword } from '../src/user-auth/password-change.ts';
+import { revokeUserSession } from '../src/user-auth/service.ts';
 
 const password = 'original-fixture-password';
 const updated = 'updated-fixture-password';

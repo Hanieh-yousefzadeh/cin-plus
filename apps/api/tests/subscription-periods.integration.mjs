@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { setUserBlocked } from '../dist/admin-users/service.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { startServer } from '../dist/server.js';
-import { timestampFromUs } from '../dist/subscription-periods/calendar.js';
+import { setUserBlocked } from '../src/admin-users/service.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { startServer } from '../src/server.ts';
+import { timestampFromUs } from '../src/subscription-periods/calendar.ts';
 import {
   appendManualPeriod, pauseSubscriptionPeriods, planPurchasedPeriod, purchasedQueueCapacity, resumeSubscriptionPeriods,
-} from '../dist/subscription-periods/service.js';
-import { withUserLock } from '../dist/user-auth/service.js';
+} from '../src/subscription-periods/service.ts';
+import { withUserLock } from '../src/user-auth/service.ts';
 
 const month = { value: 1, unit: 'month' };
 const micros = text => BigInt(Date.parse(text)) * 1000n;

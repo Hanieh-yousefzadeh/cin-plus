@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { deleteUserAccount, setUserBlocked } from '../dist/admin-users/service.js';
-import { disconnectDatabase, getDatabase } from '../dist/database.js';
-import { Prisma } from '../dist/generated/prisma/client.js';
-import { hashPassword } from '../dist/password.js';
-import { startServer } from '../dist/server.js';
+import { deleteUserAccount, setUserBlocked } from '../src/admin-users/service.ts';
+import { disconnectDatabase, getDatabase } from '../src/database.ts';
+import { Prisma } from '../src/generated/prisma/client.ts';
+import { hashPassword } from '../src/password.ts';
+import { startServer } from '../src/server.ts';
 
 const password = 'test-only-admin-blocking-password';
 const unauthorized = { status: 401, body: { error: 'Authentication failed.' } };
