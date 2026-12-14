@@ -5,7 +5,6 @@ import { createApp } from './app.ts';
 import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.ts';
 import { readAuthConfig } from './auth-config.ts';
 import { mediaStorageFromEnvironment } from './media/storage.ts';
-import { mediaReadiness } from './media/outputs.ts';
 import { registrationDeliveryFromEnvironment } from './registration/sms.ts';
 import { createShutdown, onShutdownRequested } from './shutdown.ts';
 
@@ -42,7 +41,7 @@ export async function startServer(host: string, port: number, databaseUrl?: stri
   const database = getDatabase(databaseUrl);
   try {
     const storage = mediaStorageFromEnvironment();
-    const handler = createApp(registrationDelivery, undefined, undefined, storage ? mediaReadiness(storage) : undefined, storage, undefined, gateway);
+    const handler = createApp(registrationDelivery, undefined, undefined, storage, undefined, gateway);
     const http = await startHttpServer(host, port, handler, disconnectDatabase);
     return { ...http, database };
   } catch (error) {

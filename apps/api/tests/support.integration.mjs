@@ -70,7 +70,7 @@ test('support tickets on isolated PostgreSQL', { timeout: 45000 }, async t => {
   const [first, second] = await Promise.all(users.map(user => createSession(db, user, 'user')));
   await db.adminAccount.create({ data: { id: adminId, username_key: 'support-fixture', password_hash: 'fixture' } });
   const admin = await createSession(db, adminId, 'admin');
-  http = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, new LocalMediaStorage(directory), senders), disconnectDatabase);
+  http = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, new LocalMediaStorage(directory), senders), disconnectDatabase);
   const base = 'http://127.0.0.1:' + http.server.address().port;
   async function call(path, method, token, body, key = randomUUID()) {
     const response = await fetch(base + path, { method, signal: AbortSignal.timeout(10000), headers: {

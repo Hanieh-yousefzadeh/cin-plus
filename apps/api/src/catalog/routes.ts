@@ -3,7 +3,7 @@ import express, { type ErrorRequestHandler, type Request, type RequestHandler, t
 import { requireAdminSession } from '../admin-auth/routes.ts';
 import type { Database } from '../user-auth/service.ts';
 import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text } from './input.ts';
-import { changeLifecycle, replaceSlug, type CatalogMediaReadiness } from './lifecycle.ts';
+import { changeLifecycle, replaceSlug } from './lifecycle.ts';
 import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted } from './service.ts';
 
 export function endpoint(handler: (db: Database, request: Request, response: Response) => Promise<void>): RequestHandler {
@@ -20,7 +20,7 @@ export function endpoint(handler: (db: Database, request: Request, response: Res
   };
 }
 
-export function createAdminCatalogRouter(readiness?: CatalogMediaReadiness) {
+export function createAdminCatalogRouter() {
   const adminCatalogRouter = express.Router();
   const json = express.json({ limit: '16kb', inflate: false });
   adminCatalogRouter.use((_request, response, next) => {
@@ -124,7 +124,7 @@ export function createAdminCatalogRouter(readiness?: CatalogMediaReadiness) {
     for (const action of ['publish', 'unpublish', 'delete', 'restore'] as const) {
       adminCatalogRouter.post(`/${resource}/:id/${action}`, endpoint(async (db, request, response) => {
         const id = uuid(request.params.id);
-        await catalogWrite(db, response.locals.adminSession, tx => changeLifecycle(tx, readiness, target, id, action));
+        await catalogWrite(db, response.locals.adminSession, tx => changeLifecycle(tx, target, id, action));
         response.status(204).end();
       }));
     }

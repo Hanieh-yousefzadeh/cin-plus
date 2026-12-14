@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { CatalogMediaReadiness } from '../catalog/lifecycle.ts';
 import { missing } from '../catalog/service.ts';
 import type { Database, Transaction } from '../user-auth/service.ts';
 import { inspectDownload, inspectMaster, inspectVariant, masterPlaylists, writeMaster, type Rendition } from './ffmpeg.ts';
@@ -37,7 +36,7 @@ async function rewriteMaster(tx: Transaction, storage: MediaStorage, release: st
   return true;
 }
 
-async function refreshLocked(tx: Transaction, storage: MediaStorage, playable: string, wasPublished: boolean) {
+async function refreshLocked(tx: Transaction, storage: MediaStorage, playable: string) {
   const active = await tx.mediaRelease.findMany({ where: { playable_id: playable, active_for: { isNot: null } },
     include: { qualities: true, hls: true } });
   let servedHealthy = false;
@@ -51,7 +50,7 @@ async function refreshLocked(tx: Transaction, storage: MediaStorage, playable: s
       const state = healthy ? 'ready' : 'unhealthy';
       if (state !== quality.hls_status) await tx.qualityOutput.update({ where: { id: quality.id }, data: { hls_status: state } });
     }
-    if (wasPublished && release.hls?.health === 'healthy') {
+    if (release.hls?.health === 'healthy') {
       try {
         const previous = await masterPlaylists(storage, release.hls.manifest_key);
         if (previous.some(key => usable.has(key))) servedHealthy = true;
@@ -59,25 +58,22 @@ async function refreshLocked(tx: Transaction, storage: MediaStorage, playable: s
     }
     if (await rewriteMaster(tx, storage, release.id)) anyHealthy = true;
   }
-  if (!servedHealthy && wasPublished) {
+  if (active.length && !servedHealthy) {
     await tx.playableItem.update({ where: { catalog_item_id: playable }, data: { republish_required: true } });
   }
   return anyHealthy;
 }
 
-export function mediaReadiness(storage: MediaStorage): CatalogMediaReadiness {
-  return {
-    async hasHealthyHls(tx, playable) {
-      // Catalog already owns the playable lock. Reconcile the usable subset before it commits publication.
-      return refreshLocked(tx, storage, playable, false);
-    },
-  };
+export async function confirmMediaRecovery(tx: Transaction, storage: MediaStorage, playable: string) {
+  const item = await lockPlayable(tx, playable);
+  if (!item.playable?.republish_required || !await refreshLocked(tx, storage, playable)) throw mediaConflict();
+  await tx.playableItem.update({ where: { catalog_item_id: playable }, data: { republish_required: false } });
 }
 
 export async function refreshMedia(db: Database, storage: MediaStorage, playable: string) {
   return db.$transaction(async tx => {
-    const item = await lockPlayable(tx, playable, true);
-    return refreshLocked(tx, storage, playable, item.published_at !== null);
+    await lockPlayable(tx, playable, true);
+    return refreshLocked(tx, storage, playable);
   });
 }
 
@@ -90,7 +86,7 @@ export async function playbackReady(db: Database, storage: MediaStorage, playabl
         include: { series: { include: { item: true } } } });
       if (!season.published_at || season.deleted_at || !season.series.item.published_at || season.series.item.deleted_at) return false;
     }
-    const healthy = await refreshLocked(tx, storage, playable, true);
+    const healthy = await refreshLocked(tx, storage, playable);
     if (!healthy) return false;
     const playback = await tx.playableItem.findUniqueOrThrow({ where: { catalog_item_id: playable }, select: { republish_required: true } });
     return !playback.republish_required;
@@ -143,10 +139,7 @@ export function commitOutputs(db: Database, storage: MediaStorage, lease: Lease,
   return finishJob(db, lease, async tx => {
     const release = await tx.mediaRelease.findUniqueOrThrow({ where: { id: job.release_id } });
     if (release.status === 'superseded' || !results.length) throw mediaConflict();
-    if (job.scope === 'hls') {
-      const item = await tx.catalogItem.findUniqueOrThrow({ where: { id: job.release.playable_id }, select: { published_at: true } });
-      if (item.published_at) await refreshLocked(tx, storage, job.release.playable_id, true);
-    }
+    if (job.scope === 'hls') await refreshLocked(tx, storage, job.release.playable_id);
     for (const output of results) {
       const data = job.scope === 'hls'
         ? { hls_status: 'ready', hls_playlist_key: output.key, hls_bytes: output.size }
@@ -170,7 +163,7 @@ export function commitOutputs(db: Database, storage: MediaStorage, lease: Lease,
 
 export async function manageQuality(tx: Transaction, storage: MediaStorage, playable: string, editionId: string,
   resolution: number, action: 'enable' | 'disable' | 'delete' | 'regenerate') {
-  const item = await lockPlayable(tx, playable);
+  await lockPlayable(tx, playable);
   const edition = await tx.videoEdition.findFirst({ where: { id: editionId, playable_id: playable, active_release_id: { not: null } },
     include: { active: true } });
   if (!edition?.active) missing();
@@ -196,6 +189,6 @@ export async function manageQuality(tx: Transaction, storage: MediaStorage, play
     hls_bytes: null, hls_status: 'deleted', download_status: 'deleted' } : { enabled: action === 'enable' };
   await tx.qualityOutput.update({ where: { id: quality.id }, data });
   if (action === 'delete' && quality.download) await tx.downloadAsset.delete({ where: { quality_id: quality.id } });
-  await refreshLocked(tx, storage, playable, item.published_at !== null);
+  await refreshLocked(tx, storage, playable);
   return {};
 }

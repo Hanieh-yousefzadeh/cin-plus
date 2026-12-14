@@ -51,10 +51,7 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     id: sessionId, admin_id: adminId, domain: 'admin', token_digest: createHash('sha256').update(token).digest(),
     created_at: new Date(), expires_at: new Date(Date.now() + 300_000),
   } });
-  const healthChecks = new Map();
-  const app = createApp(undefined, undefined, undefined, {
-    async hasHealthyHls(tx, id) { return healthChecks.get(id)?.(tx); },
-  });
+  const app = createApp();
   const api = await startHttpServer('127.0.0.1', 0, app, disconnectDatabase);
   shutdown = api.shutdown;
   const base = `http://127.0.0.1:${api.server.address().port}`;
@@ -145,50 +142,23 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal((await call(admin + '/seasons/' + season.id, 'PATCH', { seasonNumber: 3 })).data.season_number, 3);
   });
 
-  await t.test('publication requires exact true and rolls back an unsuccessful Media check', async () => {
-    const path = `${admin}/items/${movie.id}/publish`;
-    const state = () => db.catalogItem.findUniqueOrThrow({ where: { id: movie.id }, select: {
-      published_at: true, playable: { select: { republish_required: true } },
-    } });
-    await db.playableItem.update({ where: { catalog_item_id: movie.id }, data: { republish_required: true } });
-    const before = await state();
-    const rejected = async () => {
-      const result = await call(path, 'POST');
-      assert.equal(result.status, 409);
-      assert.deepEqual(result.data, { error: 'A healthy HLS output is required for publication.' });
-      assert.deepEqual(await state(), before);
-    };
-
-    await rejected();
-    for (const value of [false, { healthy: false }, { healthy: true }, undefined, null, 'true', 1]) {
-      healthChecks.set(movie.id, () => value);
-      await rejected();
-    }
-    healthChecks.set(movie.id, async tx => {
-      await tx.playableItem.update({ where: { catalog_item_id: movie.id }, data: { republish_required: false } });
-      throw new Error('Private Media failure');
-    });
-    await rejected();
-
-    healthChecks.set(movie.id, () => true);
-    assert.equal((await call(path, 'POST')).status, 204);
-    const published = await state();
-    assert.ok(published.published_at);
-    assert.equal(published.playable.republish_required, false);
-    assert.equal((await call(`${admin}/items/${movie.id}/unpublish`, 'POST')).status, 204);
-    healthChecks.delete(movie.id);
+  await t.test('publishes movie metadata without any uploaded media or configured storage', async () => {
+    const path = `${admin}/items/${movie.id}`;
+    assert.equal(await db.videoEdition.count({ where: { playable_id: movie.id } }), 0);
+    assert.equal(await db.uploadSession.count({ where: { playable_id: movie.id } }), 0);
+    assert.equal((await call(path + '/publish', 'POST')).status, 204);
+    assert.equal((await call('/catalog/movies/' + movieSlug)).data.id, movie.id);
+    assert.ok((await call('/catalog/items?type=movie')).data.items.some(item => item.id === movie.id));
+    assert.equal((await call(path + '/unpublish', 'POST')).status, 204);
   });
 
-  await t.test('publication checks HLS, historical parent URLs resolve and hidden records never redirect', async () => {
+  await t.test('metadata-only publication, historical parent URLs resolve and hidden records never redirect', async () => {
     const item = id => admin + '/items/' + id;
     const seasonRoute = admin + '/seasons/' + season.id;
     const oldPath = `/catalog/series/${seriesSlug}/seasons/first/episodes/first`;
-    assert.equal((await call(item(movie.id) + '/publish', 'POST')).status, 409);
-    assert.equal((await call(item(episode.id) + '/publish', 'POST')).status, 409);
     assert.equal((await call(oldPath)).status, 404);
     assert.equal((await call(item(series.id) + '/publish', 'POST')).status, 204);
     assert.equal((await call(seasonRoute + '/publish', 'POST')).status, 204);
-    healthChecks.set(episode.id, () => true);
     assert.equal((await call(item(episode.id) + '/publish', 'POST')).status, 204);
     assert.equal((await call(oldPath)).data.access, 'free');
 
@@ -325,7 +295,6 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal((await call(seriesAdmin + '/credits', 'PUT', { credits: [] })).status, 204);
     assert.equal((await call(`${admin}/items/${secondEpisode.id}/credits`, 'PUT',
       { credits: [{ personId: person.id, role: 'actor' }] })).status, 204);
-    healthChecks.set(secondEpisode.id, () => true);
     assert.equal((await call(`${admin}/items/${secondEpisode.id}/publish`, 'POST')).status, 204);
     const listedEpisodes = await call(common + 'type=episode');
     assert.ok(listedEpisodes.data.items.some(row => row.id === episode.id));

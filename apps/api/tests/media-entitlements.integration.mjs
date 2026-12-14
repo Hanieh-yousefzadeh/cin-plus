@@ -164,7 +164,7 @@ test('media entitlements and active transfer revocation across API instances', {
       return stream;
     } };
   };
-  const app = () => createApp(undefined, undefined, undefined, undefined, storage);
+  const app = () => createApp(undefined, undefined, undefined, storage);
   const writer = await startHttpServer('127.0.0.1', 0, app(), async () => {});
   const reader = await startHttpServer('127.0.0.1', 0, app(), async () => {});
   servers.push(writer, reader);

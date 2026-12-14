@@ -28,6 +28,9 @@ const resolution = { name: 'resolution', in: 'path', required: true, schema: { t
 const uploadFields = { id: identifier, partBytes: { type: 'integer' }, expiresAt: { type: 'string', format: 'date-time' } };
 
 export const mediaPaths = {
+  '/admin/media/items/{item}/confirm-recovery': {
+    post: operation('تأیید بازیابی پخش پس از ترمیم HLS، مستقل از انتشار کاتالوگ', 204, undefined, [item, explicitConfirmation]),
+  },
   [uploadRoot]: { post: {
     ...operation('ایجاد نشست بارگذاری رسانه', 201, object(uploadFields), [item]),
     requestBody: jsonBody({ sizeBytes: byteCount, edition: { type: 'string', enum: editionKinds },

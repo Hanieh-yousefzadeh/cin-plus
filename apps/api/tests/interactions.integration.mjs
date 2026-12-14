@@ -66,7 +66,7 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
     tokens.push(await session(id, 'user'));
   }
   const [user, other] = tokens;
-  const app = createApp(undefined, undefined, undefined, { hasHealthyHls: async () => true });
+  const app = createApp();
   const http = await startHttpServer('127.0.0.1', 0, app, disconnectDatabase);
   shutdown = http.shutdown;
   const base = 'http://127.0.0.1:' + http.server.address().port;

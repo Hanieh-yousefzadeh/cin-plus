@@ -82,7 +82,7 @@ const transition = (summary: string, requestBody?: ReturnType<typeof jsonBody>) 
   responses: { ...errors, '204': { description: 'عملیات ثبت شد.' } },
 });
 const lifecycleActions = {
-  publish: 'انتشار دستی. فیلم و قسمت به HLS سالم نیاز دارند.',
+  publish: 'انتشار دستی اطلاعات کاتالوگ، مستقل از وضعیت رسانه.',
   unpublish: 'خارج کردن از انتشار',
   delete: 'حذف نرم',
   restore: 'بازیابی از حذف نرم',
