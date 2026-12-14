@@ -109,7 +109,7 @@ async function fixture(t) {
   async function start(gateway) {
     const app = gateway
       ? await startHttpServer('127.0.0.1', 0,
-        createApp(undefined, undefined, undefined, undefined, undefined, undefined, gateway), disconnectDatabase)
+        createApp(undefined, undefined, undefined, undefined, undefined, gateway), disconnectDatabase)
       : await startServer('127.0.0.1', 0, url.href);
     shutdown = app.shutdown;
     return async function call(path, token, body, key, method = 'POST') {

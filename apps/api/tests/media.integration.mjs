@@ -9,7 +9,7 @@ import { replaceMediaProcess } from './fixtures/media-process.mjs';
 import { createApp } from '../src/app.ts';
 import { disconnectDatabase, getDatabase } from '../src/database.ts';
 import { claimJob, finishJob, releaseCancelledLease } from '../src/media/jobs.ts';
-import { mediaReadiness, playbackReady, refreshMedia } from '../src/media/outputs.ts';
+import { playbackReady, refreshMedia } from '../src/media/outputs.ts';
 import { maintainMedia, processNext } from '../src/media/worker.ts';
 import { cleanupTemporary } from '../src/media/operations.ts';
 import { LocalMediaStorage } from '../src/media/storage.ts';
@@ -26,6 +26,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'cin-media-'));
   const storage = new LocalMediaStorage(root);
   const adminId = randomUUID();
+  const userId = randomUUID();
   const apiToken = randomBytes(32).toString('base64url');
   const items = [];
   let shutdown;
@@ -51,6 +52,8 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       await db.playableItem.deleteMany({ where: { catalog_item_id: { in: items } } });
       await db.catalogItem.deleteMany({ where: { id: { in: items } } });
       await db.authSession.deleteMany({ where: { admin_id: adminId } });
+      await db.authSession.deleteMany({ where: { user_id: userId } });
+      await db.userAccount.deleteMany({ where: { id: userId } });
       await db.adminAccount.deleteMany({ where: { id: adminId } });
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -61,7 +64,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
   await db.adminAccount.create({ data: { id: adminId, username_key: 'media-test', password_hash: 'fixture' } });
   await db.authSession.create({ data: { id: randomUUID(), admin_id: adminId, domain: 'admin',
     token_digest: createHash('sha256').update(apiToken).digest(), created_at: new Date(), expires_at: new Date(Date.now() + 120000) } });
-  const api = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, mediaReadiness(storage), storage), disconnectDatabase);
+  const api = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, storage), disconnectDatabase);
   shutdown = api.shutdown;
   const origin = 'http://127.0.0.1:' + api.server.address().port;
   async function call(path, method, body, token = apiToken) {
@@ -161,7 +164,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     }
     for (const id of queued.data.jobIds) assert.equal((await call(path(id) + '/cancel', 'POST')).status, 204);
   });
-  await t.test('generates real FFmpeg outputs, validates replacements and enforces manual republication', async () => {
+  await t.test('generates real FFmpeg outputs, validates replacements and enforces manual media recovery', async t => {
     const fixture = join(root, 'test.mp4');
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=1280x720:d=1',
       '-threads', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', fixture]);
@@ -187,7 +190,10 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     await step();
     await step();
     const publish = () => call('/admin/catalog/items/' + movie + '/publish', 'POST');
-    assert.equal((await publish()).status, 409);
+    assert.equal((await publish()).status, 204);
+    const recoveryPath = '/admin/media/items/' + movie + '/confirm-recovery';
+    const recover = () => call(recoveryPath + '?confirm=true', 'POST');
+    assert.equal((await fetch(origin + '/media/' + movie)).status, 404);
     const first = await upload(video, 'original');
     for (let attempt = 0; attempt < 3; attempt++) assert.equal(await step(), true);
     const initial = await active();
@@ -198,7 +204,6 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     assert.doesNotMatch(firstManifest, /720\/stream\.m3u8/);
     assert.deepEqual(initial.qualities.map(row => row.hls_status), ['ready', 'pending']);
     assert.ok(initial.qualities.every(row => !row.download));
-    assert.equal((await publish()).status, 204);
     assert.equal(await playbackReady(db, storage, movie), true);
     const hlsPath = `/media/${movie}/editions/${initial.edition_id}/releases/${initial.id}/hls/master.m3u8`;
     const master = await fetch(origin + hlsPath);
@@ -330,9 +335,30 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
         assert.equal(await playbackReady(db, storage, movie), true);
       }
     }
-    const [rejectedPublication, readyAfterLoss] = await Promise.all([publish(), playbackReady(db, storage, movie)]);
-    assert.equal(rejectedPublication.status, 409);
-    assert.equal(readyAfterLoss, false);
+    assert.equal(await playbackReady(db, storage, movie), false);
+    assert.equal((await recover()).status, 409);
+    assert.equal((await publish()).status, 204);
+    for (const query of ['', '?confirm=false', '?confirm=TRUE', '?confirm=true&confirm=true',
+      '?confirm=true&confirm=false', '?confirm=true&extra=true']) {
+      assert.equal((await call(recoveryPath + query, 'POST')).status, 400, query);
+    }
+    assert.equal((await fetch(origin + recoveryPath + '?confirm=true', { method: 'POST' })).status, 401);
+    await db.userAccount.create({ data: {
+      id: userId, username_key: userId, mobile_key: userId, registered_email_key: userId + '@example.test',
+      mobile_verified_at: new Date(), password_hash: 'fixture', status: 'active',
+    } });
+    const now = Date.now();
+    const userToken = randomBytes(32).toString('base64url');
+    const expiredToken = randomBytes(32).toString('base64url');
+    await db.authSession.createMany({ data: [
+      { id: randomUUID(), domain: 'user', user_id: userId, token_digest: createHash('sha256').update(userToken).digest(),
+        created_at: new Date(now - 60_000), expires_at: new Date(now + 60_000) },
+      { id: randomUUID(), domain: 'admin', admin_id: adminId, token_digest: createHash('sha256').update(expiredToken).digest(),
+        created_at: new Date(now - 60_000), expires_at: new Date(now - 1000) },
+    ] });
+    for (const token of [userToken, expiredToken]) {
+      assert.equal((await call(recoveryPath + '?confirm=true', 'POST', undefined, token)).status, 401);
+    }
     const state = await db.playableItem.findUniqueOrThrow({ where: { catalog_item_id: movie }, include: { item: true } });
     assert.equal(state.republish_required, true);
     assert.ok(state.item.published_at);
@@ -340,6 +366,11 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     for (const segment of segments) await writeFile(storage.path(segment.path), segment.bytes);
     assert.equal(await refreshMedia(db, storage, movie), true);
     assert.equal(await playbackReady(db, storage, movie), false);
+    assert.equal((await call('/admin/catalog/items/' + movie + '/unpublish', 'POST')).status, 204);
+    assert.equal((await recover()).status, 204);
+    const afterRecovery = await db.catalogItem.findUniqueOrThrow({ where: { id: movie } });
+    assert.equal(afterRecovery.published_at, null);
+    assert.equal((await fetch(origin + '/media/' + movie)).status, 404);
     assert.equal((await publish()).status, 204);
     assert.equal(await playbackReady(db, storage, movie), true);
 
@@ -354,7 +385,7 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
       assert.equal((await db.playableItem.findUniqueOrThrow({ where: { catalog_item_id: movie } })).republish_required, false);
       assert.equal(await refreshMedia(db, storage, movie), true);
       assert.equal(await playbackReady(db, storage, movie), false);
-      assert.equal((await publish()).status, 204);
+      assert.equal((await recover()).status, 204);
       assert.equal(await playbackReady(db, storage, movie), true);
     }
 
@@ -398,6 +429,30 @@ test('Media API on isolated PostgreSQL', { timeout: 60000 }, async t => {
     const frame = key => execFileSync('ffmpeg', ['-v', 'error', '-ss', '0.4', '-i', storage.path(key),
       '-frames:v', '1', '-f', 'md5', '-']).toString();
     assert.notEqual(frame(current.qualities[0].download.object_key), frame(burned.qualities[0].download.object_key));
+
+    await t.test('confirms recovery with one healthy edition and keeps stale and damaged releases unavailable', async () => {
+      const removed = await Promise.all([repaired, burned].map(async release =>
+        Promise.all(release.qualities.map(async quality => {
+          const key = quality.hls_playlist_key.replace(/stream\.m3u8$/, '00000.ts');
+          const bytes = await readFile(storage.path(key));
+          await storage.remove(key);
+          return { key, bytes };
+        }))));
+      const masterUrl = release => `/media/${movie}/editions/${release.edition_id}/releases/${release.id}/hls/master.m3u8`;
+      try {
+        assert.equal(await refreshMedia(db, storage, movie), false);
+        for (const { key, bytes } of removed[0]) await writeFile(storage.path(key), bytes);
+        assert.equal((await fetch(origin + masterUrl(repaired))).status, 404);
+        assert.equal((await recover()).status, 204);
+        assert.equal((await fetch(origin + masterUrl(repaired))).status, 200);
+        assert.equal((await fetch(origin + masterUrl(burned))).status, 404);
+        assert.equal((await fetch(origin + hlsPath)).status, 404);
+        assert.equal((await fetch(origin + originalDownload)).status, 404);
+      } finally {
+        for (const { key, bytes } of removed.flat()) await writeFile(storage.path(key), bytes);
+        await refreshMedia(db, storage, movie);
+      }
+    });
   });
   await t.test('manages isolated qualities, cleans unreferenced files and retains sources', async () => {
     const edition = await db.videoEdition.findUniqueOrThrow({

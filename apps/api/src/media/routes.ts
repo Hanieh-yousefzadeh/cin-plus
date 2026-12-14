@@ -1,11 +1,12 @@
 import express from 'express';
 import { requireAdminSession } from '../admin-auth/routes.ts';
-import { CatalogError, invalid, uuid } from '../catalog/input.ts';
+import { CatalogError, fields, invalid, uuid } from '../catalog/input.ts';
 import { endpoint } from '../catalog/routes.ts';
 import { catalogWrite } from '../catalog/service.ts';
 import { acceptPart, beginUpload, completeUpload, positiveEnv, readUpload, stagePart, uploadInput } from './uploads.ts';
 import { cancelJob, retryJob } from './jobs.ts';
-import { manageQuality } from './outputs.ts';
+import { confirmMediaRecovery, manageQuality } from './outputs.ts';
+import { rejectBody } from '../interactions/routes.ts';
 import { deleteNotification, listEditions, notifications, readNotification, storageUsage } from './operations.ts';
 import type { MediaStorage } from './storage.ts';
 
@@ -80,6 +81,14 @@ export function createMediaRouter(storage?: MediaStorage) {
 
   router.get('/items/:item/editions', endpoint(async (db, request, response) => {
     response.json(await listEditions(db, uuid(request.params.item)));
+  }));
+
+  router.post('/items/:item/confirm-recovery', endpoint(async (db, request, response) => {
+    rejectBody(request);
+    if (fields(request.query, ['confirm']).confirm !== 'true') invalid();
+    const item = uuid(request.params.item);
+    await catalogWrite(db, response.locals.adminSession, tx => confirmMediaRecovery(tx, configured(), item));
+    response.status(204).end();
   }));
 
   for (const action of ['enable', 'disable', 'delete', 'regenerate'] as const) {

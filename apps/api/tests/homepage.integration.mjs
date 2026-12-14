@@ -29,7 +29,10 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
       data: { title: slug }, slug, access: 'subscription', episodeNumber: kind === 'episode' ? 1 : undefined,
     }, kind === 'episode' ? seasonId : undefined));
     items.push(row.id);
-    if (state === 'published') await db.catalogItem.update({ where: { id: row.id }, data: { published_at: new Date() } });
+    if (state === 'published') {
+      const result = await call('/admin/catalog/items/' + row.id + '/publish', { method: 'POST', token: admin });
+      assert.equal(result.status, 204);
+    }
     return row.id;
   }
   const movie = await item('movie');

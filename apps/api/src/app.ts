@@ -11,7 +11,6 @@ import { subscriptionPeriodRouter } from './subscription-periods/routes.ts';
 import { adminSubscriptionPeriodRouter } from './subscription-periods/admin-routes.ts';
 import type { PaymentGateway } from './subscription-payments/gateway.ts';
 import { createSubscriptionPaymentRouter } from './subscription-payments/routes.ts';
-import type { CatalogMediaReadiness } from './catalog/lifecycle.ts';
 import { createCatalogAssetRouters } from './catalog/assets.ts';
 import { publicCatalogRouter } from './catalog/public.ts';
 import { createAdminCatalogRouter } from './catalog/routes.ts';
@@ -35,7 +34,7 @@ import { createProfileImageRouter } from './user-profile/image.ts';
 import { userProfileRouter } from './user-profile/routes.ts';
 
 export function createApp(
-  registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery, catalogMedia?: CatalogMediaReadiness, mediaStorage?: MediaStorage,
+  registrationDelivery?: RegistrationDelivery, recoveryDelivery?: RecoveryDelivery, emailChangeDelivery?: EmailChangeDelivery, mediaStorage?: MediaStorage,
   supportSenders?: SupportReplySenders, paymentGateway?: PaymentGateway,
 ) {
   const app = express();
@@ -76,7 +75,7 @@ export function createApp(
   app.use('/admin/comments', adminCommentRouter);
   app.use('/admin/content-requests', adminContentRequestRouter);
   app.use('/admin/catalog', catalogAssets.admin);
-  app.use('/admin/catalog', createAdminCatalogRouter(catalogMedia));
+  app.use('/admin/catalog', createAdminCatalogRouter());
   app.use('/catalog', catalogInteractionRouter);
   app.use('/catalog', catalogCommentRouter);
   app.use('/catalog', publicCatalogRouter);

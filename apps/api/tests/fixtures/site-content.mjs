@@ -47,7 +47,7 @@ export async function siteFixture(t, cleanup, storage) {
   const admin = await login('admin');
   const user = await login('user');
   const expired = await login('admin', true);
-  server = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, undefined, storage), async () => {});
+  server = await startHttpServer('127.0.0.1', 0, createApp(undefined, undefined, undefined, storage), async () => {});
   const origin = 'http://127.0.0.1:' + server.server.address().port;
 
   async function call(path, { method = 'GET', token, body } = {}) {
