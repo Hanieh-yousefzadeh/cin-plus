@@ -64,5 +64,6 @@ export default async function Home() {
       <span aria-disabled="true" className="text-sm text-neutral-400">تماس با ما</span>
       <span aria-disabled="true" className="text-sm text-neutral-400">دربارهٔ ما</span>
     </footer>
+    <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-[24svh] bg-[linear-gradient(to_top,rgb(77_38_167_/_16%),transparent)]" />
   </>;
 }

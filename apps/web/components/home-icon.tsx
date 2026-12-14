@@ -22,12 +22,12 @@ const icons = {
   "search": {
     "width": 24,
     "height": 24,
-    "body": "<path d=\"M21 21L16.514 16.506M19 10.5C19 12.7543 18.1045 14.9163 16.5104 16.5104C14.9163 18.1045 12.7543 19 10.5 19C8.24566 19 6.08365 18.1045 4.48959 16.5104C2.89553 14.9163 2 12.7543 2 10.5C2 8.24566 2.89553 6.08365 4.48959 4.48959C6.08365 2.89553 8.24566 2 10.5 2C12.7543 2 14.9163 2.89553 16.5104 4.48959C18.1045 6.08365 19 8.24566 19 10.5Z\" stroke-width=\"2\" stroke-linecap=\"round\" stroke=\"#E6E6E6\"/>"
+    "body": "<path fill=\"none\" d=\"M21 21L16.514 16.506M19 10.5C19 12.7543 18.1045 14.9163 16.5104 16.5104C14.9163 18.1045 12.7543 19 10.5 19C8.24566 19 6.08365 18.1045 4.48959 16.5104C2.89553 14.9163 2 12.7543 2 10.5C2 8.24566 2.89553 6.08365 4.48959 4.48959C6.08365 2.89553 8.24566 2 10.5 2C12.7543 2 14.9163 2.89553 16.5104 4.48959C18.1045 6.08365 19 8.24566 19 10.5Z\" stroke-width=\"2\" stroke-linecap=\"round\" stroke=\"#E6E6E6\"/>"
   },
   "profile": {
     "width": 24,
     "height": 24,
-    "body": "<path d=\"M16.875 9C16.875 11.6924 14.6924 13.875 12 13.875C9.30761 13.875 7.125 11.6924 7.125 9C7.125 6.30761 9.30761 4.125 12 4.125C14.6924 4.125 16.875 6.30761 16.875 9Z\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"white\"/>\n<path d=\"M4.125 21.375C4.125 17.625 7.125 13.875 12 13.875C16.875 13.875 19.875 17.625 19.875 21.375\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"white\"/>"
+    "body": "<path fill=\"none\" d=\"M16.875 9C16.875 11.6924 14.6924 13.875 12 13.875C9.30761 13.875 7.125 11.6924 7.125 9C7.125 6.30761 9.30761 4.125 12 4.125C14.6924 4.125 16.875 6.30761 16.875 9Z\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"white\"/>\n<path fill=\"none\" d=\"M4.125 21.375C4.125 17.625 7.125 13.875 12 13.875C16.875 13.875 19.875 17.625 19.875 21.375\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"white\"/>"
   },
   "chevronLeft": {
     "width": 24,
@@ -38,10 +38,17 @@ const icons = {
     "width": 24,
     "height": 24,
     "body": "<path d=\"m9 18 6-6-6-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+  },
+  "calendar": {
+    "width": 24,
+    "height": 24,
+    "body": "<path d=\"M6.25 5.25H17.75C19.1307 5.25 20.25 6.36929 20.25 7.75V17.75C20.25 19.1307 19.1307 20.25 17.75 20.25H6.25C4.86929 20.25 3.75 19.1307 3.75 17.75V7.75C3.75 6.36929 4.86929 5.25 6.25 5.25ZM3.75 10H20.25M8 2.75V7.25M16 2.75V7.25\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
   }
 };
 
 export function HomeIcon({ name }: { name: keyof typeof icons }) {
   const icon = icons[name];
-  return <Icon icon={icon} width={icon.width} height={icon.height} aria-hidden="true" className="shrink-0" />;
+  return <Icon icon={icon} width={icon.width} height={icon.height}
+    mode={name === 'calendar' ? 'mask' : undefined}
+    aria-hidden="true" className={name === 'calendar' ? 'shrink-0 text-white' : 'shrink-0'} />;
 }

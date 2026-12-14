@@ -1,6 +1,8 @@
 import { PosterSlider } from '../../components/poster-slider';
 import type { Card } from './api';
 
+const swanPath = '/catalog/movies/the-swan-behind-the-mirror';
+
 export function Hero({ items }: { items: Card[] }) {
   if (!items.length) {
     return <div className="mx-auto max-w-7xl">
@@ -13,6 +15,7 @@ export function Hero({ items }: { items: Card[] }) {
     title: item.title,
     year: item.year,
     imdbScore: item.imdbScore,
+    artworkOnLeft: item.path === swanPath,
     image: item.imageKey ? '/assets/items/' + item.id : undefined,
   }))} />;
 }
