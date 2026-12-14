@@ -87,7 +87,7 @@
 
 .hero-caption::before {
   position: absolute;
-  inset: 14px 0 0;
+  inset: 15px 0 0;
   z-index: -1;
   background: linear-gradient(-15.885deg, #000 10.443%, transparent 62.793%);
   backdrop-filter: blur(1.95px);
