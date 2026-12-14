@@ -4,6 +4,7 @@ export type Card = {
   year: number | null;
   imageKey: string | null;
   imdbScore?: number | null;
+  path?: string;
 };
 
 export type Person = {

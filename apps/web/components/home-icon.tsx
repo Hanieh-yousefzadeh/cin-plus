@@ -38,10 +38,17 @@ const icons = {
     "width": 24,
     "height": 24,
     "body": "<path d=\"m9 18 6-6-6-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+  },
+  "calendar": {
+    "width": 24,
+    "height": 24,
+    "body": "<path d=\"M6.25 5.25H17.75C19.1307 5.25 20.25 6.36929 20.25 7.75V17.75C20.25 19.1307 19.1307 20.25 17.75 20.25H6.25C4.86929 20.25 3.75 19.1307 3.75 17.75V7.75C3.75 6.36929 4.86929 5.25 6.25 5.25ZM3.75 10H20.25M8 2.75V7.25M16 2.75V7.25\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
   }
 };
 
 export function HomeIcon({ name }: { name: keyof typeof icons }) {
   const icon = icons[name];
-  return <Icon icon={icon} width={icon.width} height={icon.height} aria-hidden="true" className="shrink-0" />;
+  return <Icon icon={icon} width={icon.width} height={icon.height}
+    mode={name === 'calendar' ? 'mask' : undefined}
+    aria-hidden="true" className={name === 'calendar' ? 'shrink-0 text-white' : 'shrink-0'} />;
 }

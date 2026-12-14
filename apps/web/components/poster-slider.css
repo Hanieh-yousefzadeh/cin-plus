@@ -1,0 +1,238 @@
+@font-face {
+  font-family: "CIN Hero Inter";
+  src: url("/hero/fonts/inter-variable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 500 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "CIN Hero Jockey One";
+  src: url("/hero/fonts/jockey-one-regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "CIN Hero Jost";
+  src: url("/hero/fonts/jost-variable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+
+@property --hero-near {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --hero-far {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.hero-slider {
+  --hero-shift: 16.7%;
+}
+
+.hero-slider .hero-track {
+  isolation: isolate;
+}
+
+.hero-slider .hero-slide {
+  display: grid;
+  place-items: center;
+}
+
+.hero-slider .swiper-slide {
+  transition-property: transform, --hero-near, --hero-far;
+  transition-timing-function: ease-out;
+}
+
+.hero-card {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #111;
+  transform: scale(calc(1 - .216 * (var(--hero-near, 0) + var(--hero-far, 0))));
+}
+
+.hero-artwork {
+  position: absolute;
+  inset: 0;
+}
+
+.hero-artwork-left img {
+  object-position: left center;
+}
+
+.hero-caption {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  gap: 16px;
+  width: min(380px, 100%);
+  padding: 24px 16px;
+  color: #fff;
+  text-align: right;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.hero-caption::before {
+  position: absolute;
+  inset: 14px 0 0;
+  z-index: -1;
+  background: linear-gradient(-15.885deg, #000 10.443%, transparent 62.793%);
+  backdrop-filter: blur(1.95px);
+  content: "";
+}
+
+.hero-caption-content {
+  display: grid;
+  gap: inherit;
+}
+
+.hero-caption::before,
+.hero-caption-content {
+  opacity: 0;
+}
+
+.hero-caption[data-active="true"]::before,
+.hero-caption[data-active="true"] .hero-caption-content {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The outgoing caption stays with its artwork until the card nears the side tier. */
+  .hero-caption {
+    --caption-opacity: clamp(0, calc((1 - var(--hero-near)) * 4), 1);
+  }
+
+  .hero-caption::before,
+  .hero-caption-content {
+    opacity: var(--caption-opacity);
+  }
+
+  /* The lower rows enter as the card's clipped caption clears its bottom edge. */
+  .hero-caption[data-active="true"] {
+    --caption-entrance: clamp(0, calc(1 - var(--hero-near) / .72), 1);
+  }
+
+  .hero-caption[data-active="true"]::before,
+  .hero-caption[data-active="true"] .hero-caption-content {
+    opacity: var(--caption-entrance);
+  }
+
+  .hero-caption[data-active="true"] .hero-caption-content {
+    translate: 0 calc((1 - var(--caption-entrance)) * 4rem);
+  }
+}
+
+.hero-artwork-left + .hero-caption {
+  width: min(380px, 50%);
+}
+
+.hero-heading {
+  display: grid;
+  gap: 8px;
+  font-family: "CIN Hero Inter", var(--font-sans);
+}
+
+.hero-heading h2 {
+  font-size: clamp(1rem, 3vw, 1.5rem);
+  font-weight: 600;
+  line-height: normal;
+}
+
+.hero-year,
+.hero-rating {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: normal;
+}
+
+.hero-year {
+  gap: 8px;
+}
+
+.hero-rating {
+  gap: 16px;
+  color: #fffbfb;
+  font-family: "CIN Hero Jost", var(--font-sans);
+}
+
+.hero-imdb {
+  display: grid;
+  width: 64px;
+  height: 24px;
+  place-items: center;
+  border-radius: 4px;
+  background: #d2aa09;
+  color: #000;
+  font: 400 20px/1 "CIN Hero Jockey One", var(--font-sans);
+}
+
+.hero-dot span {
+  background: #3b3b3b;
+}
+
+.hero-dot[aria-current="true"] span {
+  background: #fff;
+}
+
+.hero-dot:first-child[aria-current="true"] span {
+  background: #d9d9d9;
+}
+
+.hero-dot:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+@media (width >= 40rem) {
+  .hero-card {
+    aspect-ratio: 744 / 397;
+  }
+}
+
+@media (width >= 64rem) {
+  .hero-slider .swiper-slide {
+    --hero-shift: calc(18.0078125% - 2.6171875% * var(--hero-far-mix, 0));
+  }
+
+  .hero-slider .hero-track {
+    aspect-ratio: 1280 / 397;
+    overflow: clip visible;
+  }
+
+  .hero-slide {
+    height: 100%;
+  }
+
+  .hero-card {
+    /* Interpolate the Figma center, inner, and outer bounds as Swiper moves. */
+    width: calc((744 - 161 * var(--hero-near, 0) - 158 * var(--hero-far, 0)) * 100% / 1280);
+    height: calc((397 - 86 * var(--hero-near, 0) - 83 * var(--hero-far, 0)) * 100% / 397);
+    aspect-ratio: auto;
+    transform: none;
+    box-shadow: 0 0 calc(50.1px - 0.1px * var(--hero-near, 0))
+      rgb(0 0 0 / calc(.43 - .09 * var(--hero-near, 0) - .34 * var(--hero-far, 0)));
+  }
+
+  .hero-caption {
+    min-height: min(165px, 100%);
+    align-content: end;
+    padding-block: clamp(12px, calc((100svh - 236px) * 32 / 397), 32px);
+  }
+}

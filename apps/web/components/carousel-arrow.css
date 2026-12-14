@@ -1,0 +1,24 @@
+.carousel-arrow {
+  display: grid;
+  width: 38.76px;
+  height: 48px;
+  place-items: center;
+  border-radius: 8px;
+  background: rgb(49 24 92 / 60%);
+  backdrop-filter: blur(1px);
+  box-shadow: inset 0 1px 0 rgb(146 136 180 / 24%);
+}
+
+.carousel-arrow svg {
+  width: 28.44px;
+  height: 28.44px;
+}
+
+.carousel-arrow:dir(rtl) svg {
+  transform: scaleX(-1);
+}
+
+.carousel-arrow:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
