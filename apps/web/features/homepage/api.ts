@@ -14,6 +14,15 @@ export type Person = {
   imageKey: string;
 };
 
+export type RecentMovie = {
+  id: string;
+  title: string;
+  originalReleaseDate: string;
+  imageKey: string | null;
+  imdbScore: number | null;
+  genres: string[];
+};
+
 export type Homepage = {
   slider: Card[];
   sections: { id: string; title: string; items: Card[] }[];
@@ -43,6 +52,19 @@ export async function loadHomepage(): Promise<Homepage | null> {
       || !data.sections.every(section => section && Array.isArray(section.items))
       || !Array.isArray(data.stars) || !Array.isArray(data.recommendations)) return null;
     return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadRecentMovies(): Promise<RecentMovie[] | null> {
+  try {
+    const response = await fetch(apiUrl('/homepage/recent-movies'), {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const movies: unknown = await response.json();
+    return Array.isArray(movies) ? movies as RecentMovie[] : null;
   } catch {
     return null;
   }

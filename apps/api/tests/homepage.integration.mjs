@@ -64,6 +64,47 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
     assert.equal((await manage('/sections', { title: ' ', purpose: 'recommendations' }, 'POST')).status, 400);
   });
 
+  await t.test('recent movies use full original release date and public movie visibility', async () => {
+    const route = '/homepage/recent-movies';
+    const releaseDate = (id, value, token = admin) => call('/admin/catalog/items/' + id, {
+      method: 'PATCH', token, body: { originalReleaseDate: value },
+    });
+    const older = await item('movie');
+    const newer = await item('movie');
+    const unknown = await item('movie');
+    const deleted = await item('movie');
+    const unselected = await item('movie');
+    try {
+      const empty = await call(route);
+      assert.equal(empty.status, 200);
+      assert.deepEqual(empty.data, []);
+      const shelfId = await section('فیلم‌های به‌روز شده');
+      assert.equal((await manage('/sections/' + shelfId + '/items', {
+        ids: [older, newer, unknown, draft, series, episode, deleted],
+      })).status, 204);
+      assert.equal((await releaseDate(newer, '2025-02-29')).status, 400);
+      assert.equal((await releaseDate(newer, '2024-02-29', user)).status, 401);
+      for (const [id, date] of [
+        [older, '2024-02-29'], [newer, '2024-10-01'], [draft, '2026-01-01'],
+        [series, '2026-01-01'], [episode, '2026-01-01'], [deleted, '2026-01-01'], [unselected, '2026-01-01'],
+      ]) {
+        assert.equal((await releaseDate(id, date)).status, 200);
+      }
+      await db.catalogItem.update({ where: { id: deleted }, data: { deleted_at: new Date() } });
+      const shelf = await call(route);
+      assert.equal(shelf.status, 200);
+      assert.deepEqual(ids(shelf.data), [newer, older]);
+      assert.deepEqual(shelf.data.map(row => row.originalReleaseDate), ['2024-10-01', '2024-02-29']);
+      assert.deepEqual(shelf.data[0].genres, []);
+      assert.ok(!ids(shelf.data).includes(unknown));
+      assert.equal((await releaseDate(newer, null)).status, 200);
+      assert.deepEqual(ids((await call(route)).data), [older]);
+    } finally {
+      if (sections.length) await db.homepageSection.delete({ where: { id: sections.pop() } });
+      for (const id of [draft, series, episode]) await releaseDate(id, null);
+    }
+  });
+
   await t.test('orders slider and stars, validates references, and hides drafts', async () => {
     assert.equal((await manage('/slider', { ids: [series, draft, movie] })).status, 204);
     assert.equal((await manage('/stars', { ids: people.toReversed() })).status, 204);
