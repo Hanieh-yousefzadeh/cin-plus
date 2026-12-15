@@ -1,10 +1,35 @@
 import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdminSession } from '../admin-auth/routes.ts';
-import type { Database } from '../user-auth/service.ts';
+import type { Database, Transaction } from '../user-auth/service.ts';
 import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text } from './input.ts';
 import { changeLifecycle, replaceSlug } from './lifecycle.ts';
 import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted } from './service.ts';
+
+function genreNameKey(name: string) {
+  return name.normalize('NFKC').toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c-]+/g, '');
+}
+
+function isWuxia(name: string) {
+  return ['wuxia', 'ووشیا'].includes(genreNameKey(name));
+}
+
+function rejectRetiredGenre(name: string) {
+  switch (genreNameKey(name)) {
+    case 'war':
+    case 'جنگ':
+      throw new CatalogError(400, 'War is no longer a catalog genre.');
+    case 'blackcomedy':
+    case 'کمدیسیاه':
+      throw new CatalogError(400, 'Black Comedy is no longer a catalog genre.');
+  }
+}
+
+async function actionGenre(tx: Transaction) {
+  const genres = await tx.genre.findMany({ where: { name: 'اکشن' }, take: 2 });
+  if (genres.length !== 1) throw new CatalogError(409, 'Exactly one Action genre is required to resolve Wuxia.');
+  return genres[0];
+}
 
 export function endpoint(handler: (db: Database, request: Request, response: Response) => Promise<void>): RequestHandler {
   return async (request, response, next) => {
@@ -146,12 +171,19 @@ export function createAdminCatalogRouter() {
     }));
     adminCatalogRouter.post(list, json, endpoint(async (db, request, response) => {
       const id = randomUUID();
-      const value = await catalogWrite(db, response.locals.adminSession, async tx => {
-        if (resource === 'people') return tx.person.create({ data: { id, ...personInput(request.body) } });
+      const { value, status } = await catalogWrite(db, response.locals.adminSession, async tx => {
+        if (resource === 'people') {
+          return { value: await tx.person.create({ data: { id, ...personInput(request.body) } }), status: 201 };
+        }
         const data = { id, name: text(fields(request.body, ['name']).name, 120) };
-        return resource === 'genres' ? tx.genre.create({ data }) : tx.category.create({ data });
+        if (resource === 'genres') {
+          rejectRetiredGenre(data.name);
+          if (isWuxia(data.name)) return { value: await actionGenre(tx), status: 200 };
+        }
+        const value = resource === 'genres' ? await tx.genre.create({ data }) : await tx.category.create({ data });
+        return { value, status: 201 };
       });
-      response.status(201).json(value);
+      response.status(status).json(value);
     }));
     adminCatalogRouter.put(record, json, endpoint(async (db, request, response) => {
       const id = uuid(request.params.id);
@@ -161,6 +193,15 @@ export function createAdminCatalogRouter() {
           return;
         }
         const data = { name: text(fields(request.body, ['name']).name, 120) };
+        if (resource === 'genres') {
+          rejectRetiredGenre(data.name);
+          if (isWuxia(data.name)) {
+            if (id !== (await actionGenre(tx)).id) {
+              throw new CatalogError(409, 'Wuxia resolves to the existing Action genre. Use that genre instead.');
+            }
+            return;
+          }
+        }
         const result = resource === 'genres' ? await tx.genre.updateMany({ where: { id }, data })
           : await tx.category.updateMany({ where: { id }, data });
         if (!result.count) missing();
@@ -185,10 +226,21 @@ export function createAdminCatalogRouter() {
       const id = uuid(request.params.id);
       const ids = classifications(request.body);
       await catalogWrite(db, response.locals.adminSession, async tx => {
-        rejectDeleted(await lockItem(tx, id));
+        const item = await lockItem(tx, id);
+        rejectDeleted(item);
         if (resource === 'genres') {
+          let genreIds = ids;
+          if (item.kind === 'movie' && ids.length) {
+            const genres = await tx.genre.findMany({ where: { id: { in: ids } } });
+            for (const genre of genres) rejectRetiredGenre(genre.name);
+            const wuxiaIds = new Set(genres.filter(genre => isWuxia(genre.name)).map(genre => genre.id));
+            if (wuxiaIds.size) {
+              const action = await actionGenre(tx);
+              genreIds = [...new Set(ids.map(genreId => wuxiaIds.has(genreId) ? action.id : genreId))];
+            }
+          }
           await tx.genreAssignment.deleteMany({ where: { catalog_item_id: id } });
-          await tx.genreAssignment.createMany({ data: ids.map(genre_id => ({ catalog_item_id: id, genre_id })) });
+          await tx.genreAssignment.createMany({ data: genreIds.map(genre_id => ({ catalog_item_id: id, genre_id })) });
         } else {
           await tx.categoryAssignment.deleteMany({ where: { catalog_item_id: id } });
           await tx.categoryAssignment.createMany({ data: ids.map(category_id => ({ catalog_item_id: id, category_id })) });

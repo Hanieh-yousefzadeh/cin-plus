@@ -148,11 +148,22 @@ const taxonomyPaths = Object.fromEntries(['genres', 'categories', 'people'].flat
     get: { summary: 'فهرست مدیریتی', security: adminSecurity, responses: {
       ...errors, '200': jsonResponse('فهرست', { type: 'array', items: model }),
     } },
-    post: { summary: 'ایجاد رکورد', security: adminSecurity, requestBody: body, responses: {
-      ...errors, '201': jsonResponse('رکورد ایجاد شد.', model),
-    } },
+    post: { summary: 'ایجاد رکورد', security: adminSecurity, requestBody: body,
+      ...(resource === 'genres' ? { description: 'ووشیا به اکشن نگاشت می‌شود. جنگ و کمدی سیاه مجاز نیستند.' } : {}),
+      responses: {
+        ...errors, '201': jsonResponse('رکورد ایجاد شد.', model),
+        ...(resource === 'genres' ? {
+          '200': jsonResponse('نام‌های Wuxia و ووشیا به رکورد موجود اکشن نگاشت می‌شوند.', model),
+        } : {}),
+      },
+    },
   }], [`/admin/catalog/${resource}/{id}`, {
-    put: transition('ویرایش رکورد', body),
+    put: {
+      ...transition('ویرایش رکورد', body),
+      ...(resource === 'genres' ? {
+        description: 'نام‌های جنگ و کمدی سیاه مجاز نیستند. نام ووشیا فقط به رکورد موجود اکشن اشاره می‌کند.',
+      } : {}),
+    },
     delete: { ...transition('حذف تأییدشده'), parameters: [pathId(),
       { name: 'confirm', in: 'query', required: true, schema: { type: 'string', enum: ['true'] } }] },
   }]];
@@ -160,7 +171,10 @@ const taxonomyPaths = Object.fromEntries(['genres', 'categories', 'people'].flat
 
 export const metadataPaths = {
   ...taxonomyPaths,
-  '/admin/catalog/items/{id}/genres': put('جایگزینی ژانرهای اثر', { ids: relationList }, ['ids']),
+  '/admin/catalog/items/{id}/genres': {
+    ...put('جایگزینی ژانرهای اثر', { ids: relationList }, ['ids']),
+    description: 'برای فیلم‌ها، شناسهٔ ژانر ووشیا به اکشن نگاشت می‌شود. جنگ و کمدی سیاه مجاز نیستند.',
+  },
   '/admin/catalog/items/{id}/categories': put('جایگزینی دسته‌بندی‌های اثر', { ids: relationList }, ['ids']),
   '/admin/catalog/items/{id}/credits': put('جایگزینی عوامل اثر به ترتیب ارسالی',
     { credits: { type: 'array', maxItems: 200, items: credit } }, ['credits']),
