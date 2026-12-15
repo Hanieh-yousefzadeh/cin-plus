@@ -5,6 +5,7 @@ import { loadHomepage, loadRecentMovies, type Card } from '../features/homepage/
 import { Artwork } from '../features/homepage/artwork';
 import { Hero } from '../features/homepage/hero';
 import { RecentMovies } from '../features/homepage/recent-movies';
+import { CollectionBanner } from '../features/homepage/collection-banner';
 
 const recentMoviesTitle = 'فیلم‌های به‌روز شده';
 
@@ -46,6 +47,12 @@ export default async function Home() {
       {data && !hasContent && <p role="status" className="mx-auto max-w-screen-xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
       {data && <Hero items={data.slider} />}
       <div className="mx-auto max-w-7xl"><RecentMovies movies={recentMovies} title={recentMoviesTitle} /></div>
+      <CollectionBanner
+        heading="دنیای مارول؛ جایی که قهرمانان"
+        headingSecondLine="زاده می‌شوند"
+        description="قهرمانان محبوبتان را در بزرگ‌ترین ماجراجویی‌های سینمایی دنبال کنید."
+        ctaLabel="مشاهده کالکشن مارول"
+      />
       {data && <div className="mx-auto max-w-[1280px] space-y-12 sm:space-y-16 lg:space-y-[104px]">
         {data.sections.filter(section => section.title !== recentMoviesTitle)
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}

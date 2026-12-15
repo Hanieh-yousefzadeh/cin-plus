@@ -1,0 +1,180 @@
+.collection-banner {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+}
+
+.collection-banner::before {
+  position: absolute;
+  z-index: -1;
+  top: -4rem;
+  right: 0;
+  bottom: -5rem;
+  left: -1rem;
+  background:
+    radial-gradient(ellipse 35% 26% at 43% 28%, rgb(198 150 98 / 17%), transparent),
+    radial-gradient(ellipse 24% 37% at 25% 48%, rgb(214 160 99 / 16%), transparent),
+    radial-gradient(ellipse 40% 29% at 42% 68%, rgb(181 123 76 / 16%), transparent),
+    radial-gradient(ellipse 43% 29% at 53% 70%, rgb(92 55 139 / 9%), transparent);
+  pointer-events: none;
+  content: "";
+}
+
+.collection-banner-card {
+  position: relative;
+  isolation: isolate;
+  border-radius: clamp(.875rem, 1.25cqw, 1.125rem);
+}
+
+.collection-banner-surface {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #151127;
+}
+
+.collection-banner-surface::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 12%, rgb(9 8 19 / 88%) 69%);
+  box-shadow: inset 0 0 .5rem rgb(174 136 255 / 18%);
+  content: "";
+}
+
+.collection-banner-galaxy {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(48cqw, 30rem);
+  height: max(100cqw, 62rem);
+  max-width: none;
+  object-fit: cover;
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+
+.collection-banner-collage {
+  position: relative;
+  z-index: -1;
+  aspect-ratio: 720 / 560;
+  width: min(100%, 30rem);
+  margin-inline: auto;
+  overflow: clip;
+}
+
+.collection-banner-collage > img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+}
+
+.collection-banner-collage > .collection-banner-shadow {
+  inset: 4% 0 auto;
+  width: 100%;
+  opacity: .64;
+}
+
+.collection-banner-copy {
+  display: grid;
+  gap: clamp(.75rem, 1.25cqw, 1rem);
+  padding: 1rem clamp(1rem, 3.75cqw, 3rem) 1.5rem;
+}
+
+.collection-banner-copy h2 {
+  max-inline-size: 12.8em;
+  font-size: clamp(1.125rem, 1.85cqw, 1.5rem);
+  line-height: 1.8;
+}
+
+.collection-banner-copy p {
+  color: #D4D4D4;
+  font-size: clamp(.875rem, 1.28cqw, 1rem);
+  line-height: 1.8;
+}
+
+.collection-banner-copy button {
+  position: relative;
+  width: 100%;
+  min-height: clamp(2.75rem, 4.4cqw, 3.5rem);
+  border-radius: .65rem;
+  background: linear-gradient(110deg, #5a17b7, #68439b);
+  box-shadow: inset 2px 3px 7px rgb(191 146 255 / 22%);
+  color: white;
+  font-size: clamp(.9375rem, 1.55cqw, 1.125rem);
+}
+
+.collection-banner-copy button::before {
+  position: absolute;
+  z-index: -1;
+  top: -12px;
+  bottom: -22px;
+  left: -20px;
+  width: 118px;
+  background: radial-gradient(ellipse 56px 16px at 62px calc(100% - 17px), rgb(111 58 184 / 13%), transparent);
+  pointer-events: none;
+  content: "";
+}
+
+@media (hover: hover) {
+  .collection-banner-copy button:hover {
+    box-shadow:
+      inset .125rem .1875rem .25rem rgb(201 161 255 / 33%);
+  }
+}
+
+.collection-banner-copy button:active {
+  box-shadow: inset 0 .125rem .25rem rgb(29 9 60 / 24%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .collection-banner-copy button { transition: box-shadow 140ms ease-out; }
+}
+
+@media (width < 48rem) {
+  .collection-banner-surface { top: min(22cqw, 7rem); }
+}
+
+@media (width >= 48rem) {
+  .collection-banner { padding-block-start: min(10.5cqw, 8.4rem); }
+
+  .collection-banner-card {
+    display: grid;
+    min-height: min(24.5cqw, 19.6rem);
+    align-items: center;
+  }
+
+  .collection-banner::before {
+    right: 44%;
+    bottom: -8rem;
+    left: -2rem;
+  }
+
+  .collection-banner-surface::after {
+    background: linear-gradient(to left, rgb(8 9 19 / 77%), transparent 58%);
+  }
+
+  .collection-banner-collage {
+    position: absolute;
+    bottom: -.1rem;
+    left: 0;
+    width: 45%;
+    border-end-end-radius: inherit;
+  }
+
+  .collection-banner-copy {
+    width: 37%;
+    min-width: min(100%, 16rem);
+    padding-block: clamp(1rem, 3.75cqw, 3rem);
+  }
+
+  .collection-banner-copy h2 {
+    max-inline-size: none;
+    margin-block-end: calc(-1 * clamp(.5rem, 1.05cqw, .85rem));
+  }
+
+  .collection-banner-copy button {
+    width: min(100%, 23.9cqw, 305.92px);
+    justify-self: start;
+  }
+}
