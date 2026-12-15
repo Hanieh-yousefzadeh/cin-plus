@@ -53,7 +53,15 @@ function keys(value: unknown) {
   return [...new Set(value.map(key))];
 }
 
-export const metadataFields = ['title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'imdbScore'] as const;
+export const metadataFields = ['title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'imdbScore', 'originalReleaseDate'] as const;
+
+function originalReleaseDate(value: unknown) {
+  if (value === null || value === undefined) return value;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) invalid();
+  const date = new Date(value + 'T00:00:00.000Z');
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) invalid();
+  return date;
+}
 
 export function metadata(body: Record<string, unknown>) {
   const score = body.imdbScore;
@@ -64,6 +72,7 @@ export function metadata(body: Record<string, unknown>) {
     countries: body.country === undefined ? undefined : keys(body.country),
     languages: body.language === undefined ? undefined : keys(body.language),
     release_year: body.year === undefined ? undefined : body.year === null ? null : number(body.year, 1, 9999),
+    original_release_date: originalReleaseDate(body.originalReleaseDate),
     imdb_score: score,
     age_rating: body.ageRating === undefined ? undefined : body.ageRating === null ? null : key(body.ageRating),
     image_key: body.imageKey === undefined ? undefined : body.imageKey === null ? null : opaqueFileKey(body.imageKey),

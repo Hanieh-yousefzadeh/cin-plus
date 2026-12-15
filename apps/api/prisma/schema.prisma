@@ -167,6 +167,7 @@ model CatalogItem {
   kind         String
   title        String
   release_year Int?
+  original_release_date DateTime? @db.Date
   imdb_score   Float?
   age_rating   String?
   countries    String[]      @default([])
@@ -191,6 +192,7 @@ model CatalogItem {
 
   @@unique([id, kind])
   @@index([release_year])
+  @@index([kind, original_release_date, id], map: "catalog_original_release_order_idx")
   @@index([age_rating])
   @@index([countries], type: Gin)
   @@index([languages], type: Gin)

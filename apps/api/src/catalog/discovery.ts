@@ -50,6 +50,22 @@ export async function homepageCatalogCards(tx: Transaction, ids: string[]) {
   return items.map(item => ({ ...result(item), imdbScore: item.imdb_score }));
 }
 
+export async function recentlyReleasedMovies(tx: Transaction, ids: string[]) {
+  if (!ids.length) return [];
+  const items = await tx.catalogItem.findMany({
+    where: { AND: [publicVisible, { id: { in: ids }, kind: 'movie', original_release_date: { not: null } }] },
+    orderBy: [{ original_release_date: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true, title: true, original_release_date: true, image_key: true, imdb_score: true,
+      genres: { orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }], select: { genre: { select: { name: true } } } },
+    },
+  });
+  return items.flatMap(item => item.original_release_date === null ? [] : [{
+    id: item.id, title: item.title, originalReleaseDate: item.original_release_date.toISOString().slice(0, 10),
+    imageKey: item.image_key, imdbScore: item.imdb_score, genres: item.genres.map(({ genre }) => genre.name),
+  }]);
+}
+
 function queryInteger(value: unknown, min: number, max: number) {
   if (typeof value !== 'string' || !/^\d+$/.test(value)) invalid();
   return number(Number(value), min, max);

@@ -1,9 +1,12 @@
 import { HomeHeader } from '../components/home-header';
 import Image from 'next/image';
 import Link from 'next/link';
-import { loadHomepage, type Card } from '../features/homepage/api';
+import { loadHomepage, loadRecentMovies, type Card } from '../features/homepage/api';
 import { Artwork } from '../features/homepage/artwork';
 import { Hero } from '../features/homepage/hero';
+import { RecentMovies } from '../features/homepage/recent-movies';
+
+const recentMoviesTitle = 'فیلم‌های به‌روز شده';
 
 function Shelf({ title, items }: { title: string; items: Card[] }) {
   if (items.length === 0) return null;
@@ -28,9 +31,9 @@ function Wordmark() {
 }
 
 export default async function Home() {
-  const data = await loadHomepage();
-  const hasContent = data && (data.slider.length || data.stars.length || data.recommendations.length
-    || data.sections.some(section => section.items.length));
+  const [data, recentMovies] = await Promise.all([loadHomepage(), loadRecentMovies()]);
+  const hasContent = recentMovies?.length || (data && (data.slider.length || data.stars.length || data.recommendations.length
+    || data.sections.some(section => section.items.length)));
   return <>
     <HomeHeader />
 
@@ -42,8 +45,10 @@ export default async function Home() {
       </section>}
       {data && !hasContent && <p role="status" className="mx-auto max-w-screen-xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
       {data && <Hero items={data.slider} />}
+      <div className="mx-auto max-w-7xl"><RecentMovies movies={recentMovies} title={recentMoviesTitle} /></div>
       {data && <div className="mx-auto max-w-[1280px] space-y-12 sm:space-y-16 lg:space-y-[104px]">
-        {data.sections.map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
+        {data.sections.filter(section => section.title !== recentMoviesTitle)
+          .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
         {data.stars.length > 0 && <section>
           <h2 className="mb-5 text-xl font-bold">ستارگان</h2>
           <ul className="grid grid-cols-3 gap-4 sm:grid-cols-5 lg:grid-cols-9">

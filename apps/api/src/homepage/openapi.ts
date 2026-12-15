@@ -35,6 +35,14 @@ function replace(summary: string, parameters: object[] = []) {
 }
 
 export const homepagePaths = {
+  '/homepage/recent-movies': { get: {
+    summary: 'فیلم‌های منتشرشدهٔ بخش «فیلم‌های به‌روز شده» به ترتیب تاریخ انتشار اصلی، از جدید به قدیم',
+    security: [],
+    responses: { ...errors, '200': jsonResponse('فیلم‌های دارای تاریخ انتشار اصلی', list(object({
+      id, title, originalReleaseDate: { type: 'string', format: 'date' }, imageKey: card.properties.imageKey,
+      imdbScore: card.properties.imdbScore, genres: { type: 'array', items: { type: 'string' } },
+    }))) },
+  } },
   '/homepage': { get: {
     summary: 'صفحهٔ اصلی عمومی و آثار منتشرشده', security: [],
     responses: { ...errors, '200': jsonResponse('انتخاب‌های مجاز صفحهٔ اصلی', object({
