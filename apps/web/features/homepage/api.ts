@@ -24,11 +24,23 @@ export type RecentShelfItem = {
   genres: string[];
 };
 
+export type ComingSoonItem = {
+  id: string;
+  kind: 'movie' | 'series';
+  title: string;
+  year: number | null;
+  imageKey: string | null;
+  originalReleaseDate: string;
+  synopsis: string | null;
+  genres: string[];
+};
+
 export type Homepage = {
   slider: Card[];
   sections: { id: string; title: string; items: Card[] }[];
   stars: Person[];
   recommendations: (Card & { genres: string[] })[];
+  comingSoon?: ComingSoonItem[];
 };
 
 export function apiUrl(path: string): URL {
@@ -51,7 +63,8 @@ export async function loadHomepage(): Promise<Homepage | null> {
     const data = await response.json() as Homepage | null;
     if (!data || !Array.isArray(data.slider) || !Array.isArray(data.sections)
       || !data.sections.every(section => section && Array.isArray(section.items))
-      || !Array.isArray(data.stars) || !Array.isArray(data.recommendations)) return null;
+      || !Array.isArray(data.stars) || !Array.isArray(data.recommendations)
+      || (data.comingSoon !== undefined && !Array.isArray(data.comingSoon))) return null;
     return data;
   } catch {
     return null;

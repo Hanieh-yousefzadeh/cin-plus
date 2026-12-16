@@ -8,6 +8,7 @@ import { RecentShelf } from '../features/homepage/recent-movies';
 import { CollectionBanner } from '../features/homepage/collection-banner';
 import { BridgertonBanner } from '../features/homepage/bridgerton-banner';
 import { Stars } from '../features/homepage/stars';
+import { ComingSoon } from '../features/homepage/coming-soon';
 
 const recentMoviesTitle = 'فیلم‌های به‌روز شده';
 const recentSeriesTitle = 'سریال‌های به‌روز شده';
@@ -36,7 +37,7 @@ function Wordmark() {
 
 export default async function Home() {
   const [data, recentMovies, recentSeries] = await Promise.all([loadHomepage(), loadRecentShelf('movie'), loadRecentShelf('series')]);
-  const hasContent = recentMovies?.length || recentSeries?.length || (data && (data.slider.length || data.stars.length || data.recommendations.length
+  const hasContent = recentMovies?.length || recentSeries?.length || (data && (data.slider.length || data.stars.length || data.recommendations.length || data.comingSoon?.length
     || data.sections.some(section => section.items.length)));
   return <>
     <HomeHeader />
@@ -58,6 +59,7 @@ export default async function Home() {
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
         <Stars people={data.stars} />
         <RecentShelf title="پیشنهادی" items={data.recommendations} kind="recommendations" />
+        {data.comingSoon?.length ? <ComingSoon items={data.comingSoon} /> : null}
       </div>}
     </main>
 
