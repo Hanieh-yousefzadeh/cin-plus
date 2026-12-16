@@ -8,6 +8,7 @@ export const homepageLimit = 24;
 const recommendationPurpose = 'recommendations';
 const recentShelfTitles = { movie: 'فیلم‌های به‌روز شده', series: 'سریال‌های به‌روز شده' } as const;
 const position = { display_order: 'asc' } as const;
+const isMovieOrSeries = (kind: string | undefined): kind is 'movie' | 'series' => kind === 'movie' || kind === 'series';
 
 async function configuration(tx: Transaction) {
   const slider = await tx.homepageSliderItem.findMany({ orderBy: position, take: homepageLimit });
@@ -45,16 +46,19 @@ export async function publicRecentShelf(tx: Transaction, kind: keyof typeof rece
 export async function publicHomepage(tx: Transaction) {
   const config = await configuration(tx);
   const selected = new Set([...config.slider, ...config.recommendations, ...config.sections.flatMap(row => row.itemIds)]);
-  const eligible = new Map((await homepageCatalogCards(tx, [...selected])).map(item => [item.id, item]));
+  const eligible = new Map((await homepageCatalogCards(tx, [...selected], config.recommendations))
+    .map(item => [item.card.id, item]));
   const cards = (ids: string[]) => ids.flatMap(id => {
     const item = eligible.get(id);
     return item ? [item] : [];
   });
   return {
-    slider: cards(config.slider),
-    sections: config.sections.map(({ id, title, itemIds }) => ({ id, title, items: cards(itemIds) })),
+    slider: cards(config.slider).map(({ card }) => card),
+    sections: config.sections.map(({ id, title, itemIds }) => ({ id, title, items: cards(itemIds).map(({ card }) => card) })),
     stars: config.stars.map(person => ({ ...personResult(person), homepageDisplayName: person.homepage_display_name })),
-    recommendations: cards(config.recommendations),
+    recommendations: cards(config.recommendations)
+      .filter(({ card }) => isMovieOrSeries(card.kind))
+      .map(({ card, genres }) => ({ ...card, genres })),
   };
 }
 
@@ -70,7 +74,7 @@ export async function replaceSlider(tx: Transaction, ids: string[]) {
   const kinds = await choices(tx, ids);
   const rows = ids.map((id, display_order) => {
     const kind = kinds.get(id);
-    if (kind !== 'movie' && kind !== 'series') invalid();
+    if (!isMovieOrSeries(kind)) invalid();
     return { id: randomUUID(), catalog_item_id: id, catalog_kind: kind, display_order };
   });
   await tx.homepageSliderItem.deleteMany();
@@ -103,7 +107,6 @@ export async function orderSections(tx: Transaction, ids: string[]) {
 }
 
 async function replaceItems(tx: Transaction, section_id: string, ids: string[]) {
-  await choices(tx, ids);
   await tx.homepageSectionItem.deleteMany({ where: { section_id } });
   await tx.homepageSectionItem.createMany({
     data: ids.map((catalog_item_id, display_order) => ({ section_id, catalog_item_id, display_order })),
@@ -112,10 +115,13 @@ async function replaceItems(tx: Transaction, section_id: string, ids: string[]) 
 
 export async function replaceSectionItems(tx: Transaction, id: string, ids: string[]) {
   if (!await tx.homepageSection.findFirst({ where: { id, purpose: null }, select: { id: true } })) missing();
+  await choices(tx, ids);
   await replaceItems(tx, id, ids);
 }
 
 export async function replaceRecommendations(tx: Transaction, ids: string[]) {
+  const kinds = await choices(tx, ids);
+  if (ids.some(id => !isMovieOrSeries(kinds.get(id)))) invalid();
   const section = await tx.homepageSection.upsert({
     where: { purpose: recommendationPurpose }, update: {},
     create: { id: randomUUID(), purpose: recommendationPurpose, title: '', display_order: 0 },

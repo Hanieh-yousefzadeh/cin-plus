@@ -57,7 +57,7 @@ export default async function Home() {
         {data.sections.filter(section => section.title !== recentMoviesTitle && section.title !== recentSeriesTitle)
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
         <Stars people={data.stars} />
-        <Shelf title="پیشنهادی" items={data.recommendations} />
+        <RecentShelf title="پیشنهادی" items={data.recommendations} kind="recommendations" />
       </div>}
     </main>
 
