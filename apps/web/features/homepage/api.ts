@@ -11,6 +11,7 @@ export type Person = {
   id: string;
   firstName: string;
   lastName: string;
+  homepageDisplayName?: string | null;
   imageKey: string;
 };
 

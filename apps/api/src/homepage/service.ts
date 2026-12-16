@@ -53,7 +53,7 @@ export async function publicHomepage(tx: Transaction) {
   return {
     slider: cards(config.slider),
     sections: config.sections.map(({ id, title, itemIds }) => ({ id, title, items: cards(itemIds) })),
-    stars: config.stars.map(personResult),
+    stars: config.stars.map(person => ({ ...personResult(person), homepageDisplayName: person.homepage_display_name })),
     recommendations: cards(config.recommendations),
   };
 }

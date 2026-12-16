@@ -131,7 +131,7 @@ export async function personProfile(tx: Transaction, id: string) {
     ] },
     orderBy: [{ title: 'asc' }, { id: 'asc' }], include: browseInclude,
   });
-  return { ...personResult(person), works: works.map(result) };
+  return { ...personResult(person), fullName: person.full_name, works: works.map(result) };
 }
 
 export async function publicRelations(tx: Transaction, itemId: string, parentSeriesId?: string) {

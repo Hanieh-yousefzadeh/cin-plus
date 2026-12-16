@@ -132,8 +132,16 @@ export const publicDetailPaths = Object.fromEntries([
 const nameInput = { type: 'string', maxLength: 120 };
 const storageKey = { type: 'string', maxLength: 512 };
 const relationList = { type: 'array', maxItems: 100, items: id };
-const personFields = { firstName: nameInput, lastName: nameInput, imageKey: storageKey };
-const person = { type: 'object', properties: { id, first_name: nameInput, last_name: nameInput, image_key: storageKey } };
+const fullPersonName = { ...nameInput, maxLength: 240, nullable: true };
+const homepagePersonName = { ...nameInput, nullable: true };
+const personFields = {
+  firstName: nameInput, lastName: nameInput, imageKey: storageKey,
+  fullName: fullPersonName, homepageDisplayName: homepagePersonName,
+};
+const person = { type: 'object', properties: {
+  id, first_name: nameInput, last_name: nameInput, image_key: storageKey,
+  full_name: fullPersonName, homepage_display_name: homepagePersonName,
+} };
 const classification = { type: 'object', properties: { id, name: nameInput } };
 const credit = { type: 'object', required: ['personId', 'role'], additionalProperties: false,
   properties: { personId: id, role: { type: 'string', enum: ['actor', 'director'] } } };
@@ -142,7 +150,7 @@ const put = (summary: string, properties: object, required: string[]) => ({
 });
 const taxonomyPaths = Object.fromEntries(['genres', 'categories', 'people'].flatMap(resource => {
   const people = resource === 'people';
-  const body = jsonBody(people ? personFields : { name: nameInput }, people ? Object.keys(personFields) : ['name']);
+  const body = jsonBody(people ? personFields : { name: nameInput }, people ? ['firstName', 'lastName', 'imageKey'] : ['name']);
   const model = people ? person : classification;
   return [[`/admin/catalog/${resource}`, {
     get: { summary: 'فهرست مدیریتی', security: adminSecurity, responses: {
@@ -213,6 +221,6 @@ export const discoveryPaths = {
     responses: { ...errors, '200': discoveryResponse } } },
   '/catalog/people/{id}': { get: { summary: 'پروفایل شخص و آثار قابل نمایش', parameters: [pathId()],
     responses: { ...errors, '200': jsonResponse('پروفایل', { type: 'object', properties: {
-      ...personSummary.properties, works: { type: 'array', items: publicItemSchema },
+      ...personSummary.properties, fullName: fullPersonName, works: { type: 'array', items: publicItemSchema },
     } }) } } },
 };

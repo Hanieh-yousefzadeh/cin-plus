@@ -7,6 +7,7 @@ import { Hero } from '../features/homepage/hero';
 import { RecentShelf } from '../features/homepage/recent-movies';
 import { CollectionBanner } from '../features/homepage/collection-banner';
 import { BridgertonBanner } from '../features/homepage/bridgerton-banner';
+import { Stars } from '../features/homepage/stars';
 
 const recentMoviesTitle = 'فیلم‌های به‌روز شده';
 const recentSeriesTitle = 'سریال‌های به‌روز شده';
@@ -55,17 +56,7 @@ export default async function Home() {
       {data && <div className="mx-auto max-w-7xl space-y-12 sm:space-y-16 lg:space-y-26">
         {data.sections.filter(section => section.title !== recentMoviesTitle && section.title !== recentSeriesTitle)
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
-        {data.stars.length > 0 && <section>
-          <h2 className="mb-5 text-xl font-bold">ستارگان</h2>
-          <ul className="grid grid-cols-3 gap-4 sm:grid-cols-5 lg:grid-cols-9">
-            {data.stars.map(person => <li key={person.id} className="min-w-0 text-center">
-              <div className="relative mx-auto aspect-square max-w-28 overflow-hidden rounded-full">
-                <Artwork src={person.imageKey ? '/assets/people/' + person.id : undefined} sizes="112px" />
-              </div>
-              <p className="mt-3 wrap-anywhere text-sm"><bdi>{person.firstName} {person.lastName}</bdi></p>
-            </li>)}
-          </ul>
-        </section>}
+        <Stars people={data.stars} />
         <Shelf title="پیشنهادی" items={data.recommendations} />
       </div>}
     </main>

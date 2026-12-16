@@ -288,12 +288,14 @@ model GenreAssignment {
 }
 
 model Person {
-  id            String                 @id @db.Uuid
-  first_name    String
-  last_name     String
-  image_key     String
-  credits       Credit[]
-  homepage_star HomepageStarSelection?
+  id                    String                 @id @db.Uuid
+  first_name            String
+  last_name             String
+  full_name             String?
+  homepage_display_name String?
+  image_key             String
+  credits               Credit[]
+  homepage_star         HomepageStarSelection?
 
   @@index([last_name, first_name])
 }

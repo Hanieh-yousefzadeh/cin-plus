@@ -154,7 +154,8 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
       'access', 'ageRating', 'country', 'hasTrailer', 'id', 'imageKey', 'imdbScore', 'kind', 'language', 'path', 'title', 'year',
     ].sort());
     assert.deepEqual(ids(publicPage.stars), people.toReversed());
-    assert.deepEqual(Object.keys(publicPage.stars[0]).sort(), ['firstName', 'id', 'imageKey', 'lastName', 'path']);
+    assert.deepEqual(Object.keys(publicPage.stars[0]).sort(), ['firstName', 'homepageDisplayName', 'id', 'imageKey', 'lastName', 'path']);
+    assert.equal(publicPage.stars[0].homepageDisplayName, null);
     for (const invalid of [[episode], [movie, movie.toUpperCase()], [randomUUID()]]) {
       assert.equal((await manage('/slider', { ids: invalid })).status, 400);
     }
