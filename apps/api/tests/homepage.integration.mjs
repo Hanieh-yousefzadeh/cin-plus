@@ -170,28 +170,40 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
     const second = await section('منتخب‌ها');
     const firstItems = '/sections/' + first + '/items';
     assert.equal((await manage(firstItems, { ids: [episode, series, draft, movie] })).status, 204);
-    assert.equal((await manage('/recommendations', { ids: [movie, episode, draft] })).status, 204);
+    const recommended = [series, draft, movie];
+    assert.equal((await manage('/recommendations', { ids: recommended })).status, 204);
+    for (const invalid of [[movie, episode], Array.from({ length: 25 }, () => randomUUID())]) {
+      assert.equal((await manage('/recommendations', { ids: invalid })).status, 400);
+      assert.deepEqual((await call('/admin/homepage', { token: admin })).data.recommendations, recommended);
+    }
+    const recommendationSection = await db.homepageSection.findUniqueOrThrow({ where: { purpose: 'recommendations' } });
+    await db.homepageSectionItem.create({ data: {
+      section_id: recommendationSection.id, catalog_item_id: episode, display_order: recommended.length,
+    } });
     assert.equal((await manage('/section-order', { ids: [second, first] })).status, 204);
     const visible = await page();
     assert.deepEqual(ids(visible.sections), [second, first]);
     assert.deepEqual(ids(visible.sections[1].items), [episode, series, movie]);
-    assert.deepEqual(ids(visible.recommendations), [movie, episode]);
+    assert.deepEqual(ids(visible.recommendations), [series, movie]);
     assert.equal((await manage('/section-order', { ids: [first] })).status, 400);
     assert.equal((await manage(firstItems, { ids: [episode, episode] })).status, 400);
     assert.equal((await manage('/sections/' + randomUUID() + '/items', { ids: [] })).status, 404);
     await db.catalogItem.update({ where: { id: series }, data: { published_at: null } });
     assert.deepEqual(ids((await page()).sections[1].items), [movie]);
+    assert.deepEqual(ids((await page()).recommendations), [movie]);
     await db.catalogItem.update({ where: { id: series }, data: { published_at: new Date() } });
     await db.season.update({ where: { id: seasonId }, data: { published_at: null } });
-    assert.deepEqual(ids((await page()).recommendations), [movie]);
+    assert.deepEqual(ids((await page()).sections[1].items), [series, movie]);
     await db.season.update({ where: { id: seasonId }, data: { published_at: new Date() } });
     await db.catalogItem.update({ where: { id: movie }, data: { deleted_at: new Date() } });
-    assert.deepEqual(ids((await page()).recommendations), [episode]);
+    assert.deepEqual(ids((await page()).recommendations), [series]);
     await db.catalogItem.update({ where: { id: movie }, data: { deleted_at: null } });
     assert.equal((await manage(firstItems, { ids: [movie, episode] })).status, 204);
     assert.equal((await manage(firstItems, { ids: [movie, episode] })).status, 204);
     assert.deepEqual(ids((await page()).sections[1].items), [movie, episode]);
     assert.equal(await db.catalogItem.count({ where: { id: { in: items } } }), items.length);
+    assert.equal((await manage('/recommendations', { ids: [] })).status, 204);
+    assert.deepEqual((await page()).recommendations, []);
   });
 
   await t.test('a queued homepage write cannot use a session that expires while waiting', async () => {

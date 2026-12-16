@@ -22,6 +22,10 @@ const card = {
     access: { type: 'string', enum: ['free', 'subscription'] }, hasTrailer: { type: 'boolean' },
   },
 };
+const recommendationCard = {
+  ...card,
+  properties: { ...card.properties, kind: { type: 'string', enum: ['movie', 'series'] } },
+};
 const person = object({
   id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: { type: 'string' },
   homepageDisplayName: { ...title, nullable: true },
@@ -55,7 +59,7 @@ export const homepagePaths = {
     summary: 'صفحهٔ اصلی عمومی و آثار منتشرشده', security: [],
     responses: { ...errors, '200': jsonResponse('انتخاب‌های مجاز صفحهٔ اصلی', object({
       slider: list(card), sections: list(object({ id, title, items: list(card) })),
-      stars: list(person), recommendations: list(card),
+      stars: list(person), recommendations: list(recommendationCard),
     })) },
   } },
   '/admin/homepage': { get: {
@@ -71,7 +75,7 @@ export const homepagePaths = {
   } },
   '/admin/homepage/slider': replace('جایگزینی فهرست مرتب فیلم‌ها و سریال‌های اسلایدر'),
   '/admin/homepage/stars': replace('جایگزینی فهرست مرتب اشخاص منتخب'),
-  '/admin/homepage/recommendations': replace('جایگزینی فهرست مرتب پیشنهادهای دستی'),
+  '/admin/homepage/recommendations': replace('جایگزینی فهرست مرتب فیلم‌ها و سریال‌های پیشنهادی'),
   '/admin/homepage/section-order': replace('ثبت ترتیب همهٔ بخش‌های موجود با ارسال هر شناسه دقیقاً یک بار'),
   '/admin/homepage/sections/{id}/items': replace('جایگزینی اعضای مرتب بخش؛ حذف شناسه فقط عضویت را برمی‌دارد', [pathId()]),
 };
