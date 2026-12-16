@@ -14,7 +14,7 @@ export type Person = {
   imageKey: string;
 };
 
-export type RecentMovie = {
+export type RecentShelfItem = {
   id: string;
   title: string;
   originalReleaseDate: string;
@@ -57,14 +57,14 @@ export async function loadHomepage(): Promise<Homepage | null> {
   }
 }
 
-export async function loadRecentMovies(): Promise<RecentMovie[] | null> {
+export async function loadRecentShelf(kind: 'movie' | 'series'): Promise<RecentShelfItem[] | null> {
   try {
-    const response = await fetch(apiUrl('/homepage/recent-movies'), {
+    const response = await fetch(apiUrl(kind === 'movie' ? '/homepage/recent-movies' : '/homepage/recent-series'), {
       cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) return null;
-    const movies: unknown = await response.json();
-    return Array.isArray(movies) ? movies as RecentMovie[] : null;
+    const items: unknown = await response.json();
+    return Array.isArray(items) ? items as RecentShelfItem[] : null;
   } catch {
     return null;
   }

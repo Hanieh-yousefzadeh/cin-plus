@@ -1,0 +1,101 @@
+.bridgerton-banner {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  color: #fff;
+}
+
+.bridgerton-banner::before {
+  position: absolute;
+  z-index: -1;
+  inset: -12% 0 -26%;
+  background:
+    radial-gradient(ellipse 23% 60% at 18% 55%, rgb(145 131 116 / 24%), transparent),
+    radial-gradient(ellipse 20% 50% at 86% 46%, rgb(133 130 124 / 21%), transparent),
+    radial-gradient(ellipse 23% 33% at 85% 72%, rgb(82 55 105 / 20%), transparent),
+    radial-gradient(ellipse 85% 66% at 50% 54%, #1c1c21 55%, transparent);
+  filter: blur(1.25rem);
+  content: '';
+  pointer-events: none;
+}
+
+.bridgerton-banner-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.bridgerton-banner-copy {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  text-align: right;
+}
+
+.bridgerton-banner-copy h2 {
+  color: #fff2f2;
+  font-family: Arial, sans-serif;
+  font-size: clamp(1.5rem, 3cqw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.15;
+  transform: scaleX(.84);
+  transform-origin: right center;
+}
+
+.bridgerton-banner-copy p {
+  font-size: clamp(.875rem, 1.24cqw, 1rem);
+  line-height: 1.75;
+  color: #fff;
+}
+
+.bridgerton-banner-cta {
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  padding: .5rem .75rem;
+  border-radius: .65rem;
+  background: linear-gradient(100deg, #5916b9, #68459b);
+  box-shadow: inset 2px 3px 7px rgb(195 140 255 / 27%);
+  color: inherit;
+  font-size: clamp(.875rem, 1.47cqw, 1.18rem);
+  text-align: center;
+  cursor: pointer;
+}
+
+.bridgerton-banner-cta:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .bridgerton-banner-cta:hover {
+    box-shadow: inset 2px 3px 9px rgb(195 140 255 / 38%);
+  }
+}
+
+.bridgerton-banner-cta:active {
+  box-shadow: inset 0 2px 8px rgb(24 9 44 / 40%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bridgerton-banner-cta {
+    transition: box-shadow 140ms ease-out;
+  }
+}
+
+@container (min-width: 56rem) {
+  .bridgerton-banner-copy {
+    position: absolute;
+    inset-block: 20.76% 0;
+    inset-inline-start: 3.75%;
+    width: 23.9%;
+    align-content: end;
+    gap: 1.25cqw;
+    padding: 0 0 3.75cqw;
+  }
+
+  .bridgerton-banner-cta {
+    min-height: 4.38cqw;
+    margin-block-start: .55cqw;
+  }
+}

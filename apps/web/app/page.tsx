@@ -1,13 +1,15 @@
 import { HomeHeader } from '../components/home-header';
 import Image from 'next/image';
 import Link from 'next/link';
-import { loadHomepage, loadRecentMovies, type Card } from '../features/homepage/api';
+import { loadHomepage, loadRecentShelf, type Card } from '../features/homepage/api';
 import { Artwork } from '../features/homepage/artwork';
 import { Hero } from '../features/homepage/hero';
-import { RecentMovies } from '../features/homepage/recent-movies';
+import { RecentShelf } from '../features/homepage/recent-movies';
 import { CollectionBanner } from '../features/homepage/collection-banner';
+import { BridgertonBanner } from '../features/homepage/bridgerton-banner';
 
 const recentMoviesTitle = 'فیلم‌های به‌روز شده';
+const recentSeriesTitle = 'سریال‌های به‌روز شده';
 
 function Shelf({ title, items }: { title: string; items: Card[] }) {
   if (items.length === 0) return null;
@@ -32,8 +34,8 @@ function Wordmark() {
 }
 
 export default async function Home() {
-  const [data, recentMovies] = await Promise.all([loadHomepage(), loadRecentMovies()]);
-  const hasContent = recentMovies?.length || (data && (data.slider.length || data.stars.length || data.recommendations.length
+  const [data, recentMovies, recentSeries] = await Promise.all([loadHomepage(), loadRecentShelf('movie'), loadRecentShelf('series')]);
+  const hasContent = recentMovies?.length || recentSeries?.length || (data && (data.slider.length || data.stars.length || data.recommendations.length
     || data.sections.some(section => section.items.length)));
   return <>
     <HomeHeader />
@@ -46,15 +48,12 @@ export default async function Home() {
       </section>}
       {data && !hasContent && <p role="status" className="mx-auto max-w-7xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
       {data && <Hero items={data.slider} />}
-      <div className="mx-auto max-w-7xl"><RecentMovies movies={recentMovies} title={recentMoviesTitle} /></div>
-      <CollectionBanner
-        heading="دنیای مارول؛ جایی که قهرمانان"
-        headingSecondLine="زاده می‌شوند"
-        description="قهرمانان محبوبتان را در بزرگ‌ترین ماجراجویی‌های سینمایی دنبال کنید."
-        ctaLabel="مشاهده کالکشن مارول"
-      />
+      <div className="mx-auto max-w-7xl"><RecentShelf items={recentMovies} title={recentMoviesTitle} kind="movie" /></div>
+      <CollectionBanner />
+      <div className="mx-auto max-w-7xl"><RecentShelf items={recentSeries} title={recentSeriesTitle} kind="series" /></div>
+      <BridgertonBanner />
       {data && <div className="mx-auto max-w-7xl space-y-12 sm:space-y-16 lg:space-y-26">
-        {data.sections.filter(section => section.title !== recentMoviesTitle)
+        {data.sections.filter(section => section.title !== recentMoviesTitle && section.title !== recentSeriesTitle)
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
         {data.stars.length > 0 && <section>
           <h2 className="mb-5 text-xl font-bold">ستارگان</h2>
