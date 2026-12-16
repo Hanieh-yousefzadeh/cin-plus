@@ -48,12 +48,7 @@ export default async function Home() {
       {data && !hasContent && <p role="status" className="mx-auto max-w-7xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
       {data && <Hero items={data.slider} />}
       <div className="mx-auto max-w-7xl"><RecentMovies movies={recentMovies} title={recentMoviesTitle} /></div>
-      <CollectionBanner
-        heading="دنیای مارول؛ جایی که قهرمانان"
-        headingSecondLine="زاده می‌شوند"
-        description="قهرمانان محبوبتان را در بزرگ‌ترین ماجراجویی‌های سینمایی دنبال کنید."
-        ctaLabel="مشاهده کالکشن مارول"
-      />
+      <CollectionBanner />
       <BridgertonBanner />
       {data && <div className="mx-auto max-w-7xl space-y-12 sm:space-y-16 lg:space-y-26">
         {data.sections.filter(section => section.title !== recentMoviesTitle)

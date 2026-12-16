@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import Link from 'next/link';
 import './collection-banner.css';
 
 const assetRoot = '/collections/marvel';
@@ -26,14 +27,12 @@ const layers = [
   { name: 'black-panther', size: [203,284], position: [497, 284], width: 249 },
 ] as const;
 
-type CollectionBannerProps = {
-  heading: string;
-  headingSecondLine: string;
-  description: string;
-  ctaLabel: string;
-};
+const heading = 'دنیای مارول؛ جایی که قهرمانان';
+const headingSecondLine = 'زاده می‌شوند';
+const description = 'قهرمانان محبوبتان را در بزرگ‌ترین ماجراجویی‌های سینمایی دنبال کنید.';
 
-export function CollectionBanner({ heading, headingSecondLine, description, ctaLabel }: CollectionBannerProps) {
+export function CollectionBanner({ standalone = false }: { standalone?: boolean }) {
+  const Heading = standalone ? 'h1' : 'h2';
   return (
     <section className="collection-banner" aria-label={`${heading} ${headingSecondLine}`} lang="fa" dir="rtl">
       <div className="collection-banner-card mx-auto max-w-7xl">
@@ -55,9 +54,9 @@ export function CollectionBanner({ heading, headingSecondLine, description, ctaL
           ))}
         </div>
         <div className="collection-banner-copy text-right">
-          <h2>{heading}{' '}<span className="xl:block">{headingSecondLine}</span></h2>
+          <Heading>{heading}{' '}<span className="xl:block">{headingSecondLine}</span></Heading>
           <p>{description}</p>
-          <button type="button" className="cursor-pointer">{ctaLabel}</button>
+          {!standalone && <Link className="collection-banner-cta" href="/collections/marvel">مشاهده کالکشن مارول</Link>}
         </div>
       </div>
     </section>

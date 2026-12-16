@@ -81,7 +81,7 @@
   padding: 1rem clamp(1rem, 3.75cqw, 3rem) 1.5rem;
 }
 
-.collection-banner-copy h2 {
+.collection-banner-copy :is(h1, h2) {
   max-inline-size: 12.8em;
   font-size: clamp(1.125rem, 1.85cqw, 1.5rem);
   line-height: 1.8;
@@ -93,8 +93,10 @@
   line-height: 1.8;
 }
 
-.collection-banner-copy button {
+.collection-banner-cta {
   position: relative;
+  display: grid;
+  place-items: center;
   width: 100%;
   min-height: clamp(2.75rem, 4.4cqw, 3.5rem);
   border-radius: .65rem;
@@ -102,9 +104,16 @@
   box-shadow: inset 2px 3px 7px rgb(191 146 255 / 22%);
   color: white;
   font-size: clamp(.9375rem, 1.55cqw, 1.125rem);
+  text-align: center;
+  cursor: pointer;
 }
 
-.collection-banner-copy button::before {
+.collection-banner-cta:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.collection-banner-cta::before {
   position: absolute;
   z-index: -1;
   top: -12px;
@@ -117,18 +126,18 @@
 }
 
 @media (hover: hover) {
-  .collection-banner-copy button:hover {
+  .collection-banner-cta:hover {
     box-shadow:
       inset .125rem .1875rem .25rem rgb(201 161 255 / 33%);
   }
 }
 
-.collection-banner-copy button:active {
+.collection-banner-cta:active {
   box-shadow: inset 0 .125rem .25rem rgb(29 9 60 / 24%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .collection-banner-copy button { transition: box-shadow 140ms ease-out; }
+  .collection-banner-cta { transition: box-shadow 140ms ease-out; }
 }
 
 @media (width < 48rem) {
@@ -168,12 +177,12 @@
     padding-block: clamp(1rem, 3.75cqw, 3rem);
   }
 
-  .collection-banner-copy h2 {
+  .collection-banner-copy :is(h1, h2) {
     max-inline-size: none;
     margin-block-end: calc(-1 * clamp(.5rem, 1.05cqw, .85rem));
   }
 
-  .collection-banner-copy button {
+  .collection-banner-cta {
     width: min(100%, 23.9cqw, 305.92px);
     justify-self: start;
   }
