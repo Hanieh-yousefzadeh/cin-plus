@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Transaction } from '../user-auth/service.ts';
 import { CatalogError } from './input.ts';
-import { lockItem, lockSeason, missing, rejectDeleted } from './service.ts';
+import { lockItem, lockSeason, missing, rejectDeleted, removeComingSoonSelection } from './service.ts';
 
 export type CatalogAction = 'publish' | 'unpublish' | 'delete' | 'restore';
 
@@ -30,8 +30,11 @@ export async function changeLifecycle(
     : action === 'unpublish' ? { published_at: null }
     : action === 'delete' ? { deleted_at: record.deleted_at ?? now } : { deleted_at: null };
 
-  if (target === 'item') await tx.catalogItem.update({ where: { id }, data });
-  else await tx.season.update({ where: { id }, data });
+  if (target === 'item') {
+    if (action !== 'restore' && 'is_coming_soon' in record && record.is_coming_soon) await removeComingSoonSelection(tx, id);
+    const clearUpcoming = action === 'publish' || action === 'unpublish' || action === 'delete';
+    await tx.catalogItem.update({ where: { id }, data: { ...data, ...(clearUpcoming && { is_coming_soon: false }) } });
+  } else await tx.season.update({ where: { id }, data });
 }
 
 export async function replaceSlug(tx: Transaction, target: 'item' | 'season', id: string, slugKey: string) {

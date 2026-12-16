@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { homepageCatalogCards, personResult, recentlyReleasedItems } from '../catalog/discovery.ts';
+import { comingSoonCards, homepageCatalogCards, personResult, recentlyReleasedItems } from '../catalog/discovery.ts';
 import { CatalogError, invalid, text } from '../catalog/input.ts';
-import { missing } from '../catalog/service.ts';
+import { comingSoonPurpose, lockItem, missing } from '../catalog/service.ts';
 import type { Transaction } from '../user-auth/service.ts';
 
 export const homepageLimit = 24;
+export const comingSoonLimit = 3;
 const recommendationPurpose = 'recommendations';
 const recentShelfTitles = { movie: 'فیلم‌های به‌روز شده', series: 'سریال‌های به‌روز شده' } as const;
 const position = { display_order: 'asc' } as const;
@@ -19,11 +20,15 @@ async function configuration(tx: Transaction) {
   const recommendations = await tx.homepageSection.findUnique({
     where: { purpose: recommendationPurpose }, include: { items: { orderBy: position, take: homepageLimit } },
   });
+  const upcoming = await tx.homepageSection.findUnique({
+    where: { purpose: comingSoonPurpose }, include: { items: { orderBy: position, take: comingSoonLimit } },
+  });
   const stars = await tx.homepageStarSelection.findMany({ orderBy: position, take: homepageLimit, include: { person: true } });
   return {
     slider: slider.map(row => row.catalog_item_id),
     sections: sections.map(row => ({ id: row.id, title: row.title, itemIds: row.items.map(item => item.catalog_item_id) })),
     recommendations: recommendations?.items.map(item => item.catalog_item_id) ?? [],
+    comingSoon: upcoming?.items.map(item => item.catalog_item_id) ?? [],
     stars: stars.map(row => row.person),
   };
 }
@@ -59,6 +64,7 @@ export async function publicHomepage(tx: Transaction) {
     recommendations: cards(config.recommendations)
       .filter(({ card }) => isMovieOrSeries(card.kind))
       .map(({ card, genres }) => ({ ...card, genres })),
+    comingSoon: await comingSoonCards(tx, config.comingSoon),
   };
 }
 
@@ -125,6 +131,23 @@ export async function replaceRecommendations(tx: Transaction, ids: string[]) {
   const section = await tx.homepageSection.upsert({
     where: { purpose: recommendationPurpose }, update: {},
     create: { id: randomUUID(), purpose: recommendationPurpose, title: '', display_order: 0 },
+  });
+  await replaceItems(tx, section.id, ids);
+}
+
+export async function replaceComingSoon(tx: Transaction, ids: string[]) {
+  if (ids.length > comingSoonLimit || new Set(ids).size !== ids.length) invalid();
+  // Hold item locks through the replacement so status changes cannot race eligibility checks.
+  for (const id of [...ids].sort()) {
+    const item = await lockItem(tx, id);
+    if (!isMovieOrSeries(item.kind) || !item.is_coming_soon || item.published_at || item.deleted_at
+      || !item.original_release_date) {
+      throw new CatalogError(400, 'Coming Soon items must be upcoming movies or series with a release date.');
+    }
+  }
+  const section = await tx.homepageSection.upsert({
+    where: { purpose: comingSoonPurpose }, update: {},
+    create: { id: randomUUID(), purpose: comingSoonPurpose, title: '', display_order: 0 },
   });
   await replaceItems(tx, section.id, ids);
 }

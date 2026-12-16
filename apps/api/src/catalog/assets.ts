@@ -5,7 +5,7 @@ import { configuredAssetStorage, sendAsset, storeAsset } from '../media/assets.t
 import { mediaUnavailable } from '../media/delivery-access.ts';
 import type { MediaStorage } from '../media/storage.ts';
 import type { Database } from '../user-auth/service.ts';
-import { publicVisible } from './discovery.ts';
+import { featuredUpcoming, publicVisible } from './discovery.ts';
 import { fields, invalid, uuid } from './input.ts';
 import { endpoint } from './routes.ts';
 import { catalogWrite, lockItem, missing, rejectDeleted } from './service.ts';
@@ -20,7 +20,9 @@ type Scope = (typeof assets)[number]['scope'];
 async function publicKey(db: Database, scope: Scope, id: string) {
   if (scope === 'people') return (await db.person.findUnique({ where: { id }, select: { image_key: true } }))?.image_key;
   const item = await db.catalogItem.findFirst({
-    where: { AND: [publicVisible, { id }, ...(scope === 'trailers' ? [{ kind: { in: ['movie', 'series'] } }] : [])] },
+    where: scope === 'items'
+      ? { id, OR: [publicVisible, featuredUpcoming] }
+      : { AND: [publicVisible, { id, kind: { in: ['movie', 'series'] } }] },
     select: { image_key: true, trailer: { select: { media_key: true } } },
   });
   return scope === 'trailers' ? item?.trailer?.media_key : item?.image_key;

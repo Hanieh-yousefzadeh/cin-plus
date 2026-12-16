@@ -22,11 +22,27 @@ export function catalogWrite<T>(db: Database, session: AdminSession, write: (tx:
   }, { isolationLevel: 'ReadCommitted', timeout });
 }
 
+export const comingSoonPurpose = 'coming-soon';
+
+export function removeComingSoonSelection(tx: Transaction, id: string) {
+  return tx.homepageSectionItem.deleteMany({ where: {
+    catalog_item_id: id, section: { purpose: comingSoonPurpose },
+  } });
+}
+
+export async function publicationUpdate(tx: Transaction, status: ReturnType<typeof draft>['status'], publishedAt?: Date | null) {
+  if (status === undefined) return {};
+  if (status !== 'published') return { is_coming_soon: status === 'coming_soon', published_at: null };
+  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  return { is_coming_soon: false, published_at: publishedAt ?? now };
+}
+
 export async function createItem(
   tx: Transaction, kind: 'movie' | 'series' | 'episode', input: ReturnType<typeof draft>, seasonId?: string,
 ) {
   const id = randomUUID();
-  const item = await tx.catalogItem.create({ data: { id, kind, ...input.data } });
+  const publication = await publicationUpdate(tx, input.status);
+  const item = await tx.catalogItem.create({ data: { id, kind, ...input.data, ...publication, synopsis: input.synopsis } });
   const playable = kind === 'series' ? null : await tx.playableItem.create({ data: {
     catalog_item_id: id, kind, access_level: access(input.access), season_id: seasonId, episode_number: input.episodeNumber,
   } });

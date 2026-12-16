@@ -8,7 +8,7 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
   const items = [], people = [], sections = [];
   let seasonId;
   const { db, admin, user, expired, call, queuedWrite } = await siteFixture(t, async db => {
-    await db.homepageSection.deleteMany({ where: { OR: [{ id: { in: sections } }, { purpose: 'recommendations' }] } });
+    await db.homepageSection.deleteMany({ where: { OR: [{ id: { in: sections } }, { purpose: { in: ['recommendations', 'coming-soon'] } }] } });
     await db.person.deleteMany({ where: { id: { in: people } } });
     await db.urlRecord.deleteMany({ where: { OR: [{ catalog_item_id: { in: items } }, ...(seasonId ? [{ season_id: seasonId }] : [])] } });
     await db.playableItem.deleteMany({ where: { catalog_item_id: { in: items } } });
@@ -56,7 +56,7 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
   }
 
   await t.test('public empty state and restricted management', async () => {
-    assert.deepEqual(await page(), { slider: [], sections: [], stars: [], recommendations: [] });
+    assert.deepEqual(await page(), { slider: [], sections: [], stars: [], recommendations: [], comingSoon: [] });
     for (const token of [undefined, user, expired]) {
       assert.equal((await call('/admin/homepage', { token })).status, 401);
       assert.equal((await call('/admin/homepage/slider', { method: 'PUT', token, body: { ids: [movie] } })).status, 401);
@@ -216,6 +216,76 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
     assert.equal(await db.catalogItem.count({ where: { id: { in: items } } }), items.length);
     assert.equal((await manage('/recommendations', { ids: [] })).status, 204);
     assert.deepEqual((await page()).recommendations, []);
+  });
+
+  await t.test('Coming Soon uses ordered eligible previews and preserves normal publication', async () => {
+    const operation = (path, method, body) => call('/admin/catalog' + path, { method, token: admin, body });
+    const baseline = await page();
+    const create = async (kind, status, date = '2027-01-15', poster = true) => {
+      const slug = randomUUID();
+      const result = await operation(kind === 'movie' ? '/movies' : '/series', 'POST', {
+        title: slug, slug, status, originalReleaseDate: date, synopsis: 'Fixture preview',
+        ...(kind === 'movie' && { access: 'free' }),
+        ...(poster && { imageKey: 'fixture/poster.jpeg' }),
+      });
+      if (result.status === 201) items.push(result.data.id);
+      return result;
+    };
+    assert.equal((await create('movie', 'coming_soon', null)).status, 400);
+    const upcomingMovie = await create('movie', 'coming_soon');
+    const upcomingSeries = await create('series', 'coming_soon');
+    const third = await create('movie', 'draft');
+    const posterless = await create('movie', 'coming_soon', '2027-01-15', false);
+    const publishedSeries = await create('series', 'published');
+    for (const result of [upcomingMovie, upcomingSeries, third, posterless, publishedSeries]) assert.equal(result.status, 201);
+    assert.equal(publishedSeries.data.is_coming_soon, false);
+    assert.ok(publishedSeries.data.published_at);
+    const first = upcomingMovie.data.id, second = upcomingSeries.data.id, last = third.data.id;
+    for (const result of [upcomingMovie, upcomingSeries]) {
+      assert.equal(result.data.is_coming_soon, true);
+      assert.equal(result.data.published_at, null);
+      const path = result.data.kind === 'movie' ? 'movies' : 'series';
+      assert.equal((await call('/catalog/' + path + '/' + result.data.urls[0].slug_key)).status, 404);
+    }
+    assert.equal((await manage('/coming-soon', { ids: [first] })).status, 204);
+    assert.deepEqual(ids((await page()).comingSoon), [first]);
+    assert.equal((await manage('/coming-soon', { ids: [second, first] })).status, 204);
+    assert.deepEqual(ids((await page()).comingSoon), [second, first]);
+    for (const bad of [[movie], [episode], [last], [first, first], [first, second, last, movie]]) {
+      assert.equal((await manage('/coming-soon', { ids: bad })).status, 400);
+    }
+    assert.deepEqual((await call('/admin/homepage', { token: admin })).data.comingSoon, [second, first]);
+    assert.equal((await manage('/coming-soon', { ids: [first, second, posterless.data.id] })).status, 204);
+    const previews = (await page()).comingSoon;
+    assert.deepEqual(ids(previews), [first, second, posterless.data.id]);
+    assert.equal(previews[2].imageKey, null);
+    assert.equal((await operation('/items/' + first, 'PATCH', { originalReleaseDate: null })).status, 400);
+    assert.equal((await operation('/items/' + last, 'PATCH', { status: 'coming_soon' })).status, 200);
+    assert.equal((await manage('/coming-soon', { ids: [last, first, second] })).status, 204);
+    const featured = await page();
+    assert.deepEqual(ids(featured.comingSoon), [last, first, second]);
+    assert.deepEqual(featured.comingSoon[1], {
+      id: first, kind: 'movie', title: upcomingMovie.data.title, year: null,
+      imageKey: 'fixture/poster.jpeg', originalReleaseDate: '2027-01-15', synopsis: 'Fixture preview', genres: [],
+    });
+    assert.deepEqual({ ...featured, comingSoon: [] }, baseline);
+    const cleared = await operation('/items/' + last, 'PATCH', { imageKey: null });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.data.image_key, null);
+    assert.equal(cleared.data.is_coming_soon, true);
+    assert.deepEqual((await call('/admin/homepage', { token: admin })).data.comingSoon, [first, second]);
+    assert.deepEqual(ids((await page()).comingSoon), [first, second]);
+    assert.equal((await manage('/coming-soon', { ids: [last, first, second] })).status, 204);
+    assert.equal((await page()).comingSoon[0].imageKey, null);
+
+    assert.equal((await operation('/items/' + first + '/publish', 'POST')).status, 204);
+    assert.equal((await call('/catalog/movies/' + upcomingMovie.data.urls[0].slug_key)).status, 200);
+    assert.deepEqual(ids((await page()).comingSoon), [last, second]);
+    assert.equal((await operation('/items/' + second, 'PATCH', { status: 'draft' })).status, 200);
+    assert.deepEqual(ids((await page()).comingSoon), [last]);
+    assert.equal((await manage('/coming-soon', { ids: [] })).status, 204);
+    assert.deepEqual((await page()).comingSoon, []);
+    assert.equal((await operation('/items/' + last, 'GET')).status, 200);
   });
 
   await t.test('a queued homepage write cannot use a session that expires while waiting', async () => {
