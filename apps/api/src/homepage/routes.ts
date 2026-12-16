@@ -5,7 +5,7 @@ import { endpoint } from '../catalog/routes.ts';
 import { siteContentWrite } from '../site-content-write.ts';
 import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
 import { adminHomepage, createSection, homepageLimit, orderSections, publicHomepage, publicRecentShelf,
-  replaceRecommendations, replaceSectionItems, replaceSlider, replaceStars } from './service.ts';
+  replaceComingSoon, replaceRecommendations, replaceSectionItems, replaceSlider, replaceStars } from './service.ts';
 
 export const homepageRouter = express.Router();
 export const adminHomepageRouter = express.Router();
@@ -49,6 +49,7 @@ adminHomepageRouter.post('/sections', json, endpoint(async (db, request, respons
 
 for (const [path, replace] of [
   ['/slider', replaceSlider], ['/stars', replaceStars], ['/recommendations', replaceRecommendations],
+  ['/coming-soon', replaceComingSoon],
   ['/section-order', orderSections],
 ] as const) {
   adminHomepageRouter.put(path, json, endpoint(async (db, request, response) => {

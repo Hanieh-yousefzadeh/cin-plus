@@ -168,6 +168,8 @@ model CatalogItem {
   title        String
   release_year Int?
   original_release_date DateTime? @db.Date
+  synopsis     String?
+  is_coming_soon Boolean @default(false)
   imdb_score   Float?
   age_rating   String?
   countries    String[]      @default([])

@@ -1,5 +1,5 @@
 import { adminSecurity, errors, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
-import { homepageLimit } from './service.ts';
+import { comingSoonLimit, homepageLimit } from './service.ts';
 
 const id = { type: 'string', format: 'uuid' };
 const list = (items: object) => ({ type: 'array', maxItems: homepageLimit, items });
@@ -7,6 +7,7 @@ const object = (properties: object) => ({
   type: 'object', additionalProperties: false, properties, required: Object.keys(properties),
 });
 const ids = { ...list(id), uniqueItems: true };
+const upcomingIds = { ...ids, maxItems: comingSoonLimit };
 const title = { type: 'string', minLength: 1, maxLength: 120 };
 const section = object({ id, title, itemIds: ids });
 const card = {
@@ -31,15 +32,22 @@ const recommendationCard = {
     genres: { type: 'array', items: { type: 'string' } },
   },
 };
+const upcomingCard = object({
+  id, kind: { type: 'string', enum: ['movie', 'series'] }, title: card.properties.title,
+  year: card.properties.year, imageKey: card.properties.imageKey,
+  originalReleaseDate: { type: 'string', format: 'date' },
+  synopsis: { type: 'string', nullable: true },
+  genres: recommendationCard.properties.genres,
+});
 const person = object({
   id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: { type: 'string' },
   homepageDisplayName: { ...title, nullable: true },
 });
 
-function replace(summary: string, parameters: object[] = []) {
+function replace(summary: string, parameters: object[] = [], items = ids) {
   return { put: {
     summary, security: adminSecurity, parameters,
-    requestBody: jsonBody({ ids }, ['ids']),
+    requestBody: jsonBody({ ids: items }, ['ids']),
     responses: { ...errors, '204': { description: 'انتخاب یا ترتیب جدید به‌صورت کامل ثبت شد.' } },
   } };
 }
@@ -56,6 +64,7 @@ function recentShelf(summary: string, description: string) {
 }
 
 export const homepagePaths = {
+  '/admin/homepage/coming-soon': replace('انتخاب و ترتیب حداکثر سه عنوان بزودی', [], upcomingIds),
   '/homepage/recent-movies': recentShelf(
     'فیلم‌های منتشرشدهٔ بخش «فیلم‌های به‌روز شده» به ترتیب تاریخ انتشار اصلی، از جدید به قدیم', 'فیلم‌های دارای تاریخ انتشار اصلی'),
   '/homepage/recent-series': recentShelf(
@@ -65,12 +74,13 @@ export const homepagePaths = {
     responses: { ...errors, '200': jsonResponse('انتخاب‌های مجاز صفحهٔ اصلی', object({
       slider: list(card), sections: list(object({ id, title, items: list(card) })),
       stars: list(person), recommendations: list(recommendationCard),
+      comingSoon: { ...list(upcomingCard), maxItems: comingSoonLimit },
     })) },
   } },
   '/admin/homepage': { get: {
     summary: 'خواندن تنظیمات صفحهٔ اصلی', security: adminSecurity,
     responses: { ...errors, '200': jsonResponse('ترتیب و شناسهٔ انتخاب‌های ذخیره‌شده', object({
-      slider: ids, sections: list(section), stars: ids, recommendations: ids,
+      slider: ids, sections: list(section), stars: ids, recommendations: ids, comingSoon: upcomingIds,
     })) },
   } },
   '/admin/homepage/sections': { post: {

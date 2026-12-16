@@ -54,6 +54,20 @@ function keys(value: unknown) {
 }
 
 export const metadataFields = ['title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'imdbScore', 'originalReleaseDate'] as const;
+export const upcomingFields = ['status', 'synopsis'] as const;
+
+export function publicationStatus(value: unknown) {
+  if (value !== undefined && value !== 'draft' && value !== 'published' && value !== 'coming_soon') invalid();
+  return value;
+}
+
+export function synopsis(value: unknown) {
+  return value === undefined || value === null ? value : text(value, 1600);
+}
+
+export function requireUpcomingReleaseDate(isComingSoon: boolean, date: Date | null | undefined) {
+  if (isComingSoon && !date) throw new CatalogError(400, 'Coming Soon requires an original release date.');
+}
 
 function originalReleaseDate(value: unknown) {
   if (value === null || value === undefined) return value;
@@ -81,9 +95,14 @@ export function metadata(body: Record<string, unknown>) {
 
 export function draft(body: unknown, kind: 'movie' | 'series' | 'episode') {
   const input = fields(body, [...metadataFields, 'slug', ...(kind === 'series' ? [] : ['access']),
-    ...(kind === 'episode' ? ['episodeNumber'] : [])]);
+    ...(kind === 'episode' ? ['episodeNumber'] : upcomingFields)]);
+  const data = metadata(input);
+  const status = publicationStatus(input.status);
+  requireUpcomingReleaseDate(status === 'coming_soon', data.original_release_date);
   return {
-    data: { ...metadata(input), title: text(input.title, 250) },
+    data: { ...data, title: text(input.title, 250) },
+    ...(status !== undefined && { status }),
+    ...(input.synopsis !== undefined && { synopsis: synopsis(input.synopsis) }),
     slug: slug(input.slug),
     access: kind === 'series' ? undefined : access(input.access),
     episodeNumber: kind === 'episode' ? number(input.episodeNumber) : undefined,

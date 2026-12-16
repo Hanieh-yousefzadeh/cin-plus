@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdminSession } from '../admin-auth/routes.ts';
 import type { Database, Transaction } from '../user-auth/service.ts';
-import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text } from './input.ts';
+import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text, publicationStatus, synopsis, requireUpcomingReleaseDate, upcomingFields } from './input.ts';
 import { changeLifecycle, replaceSlug } from './lifecycle.ts';
-import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted } from './service.ts';
+import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted, publicationUpdate, removeComingSoonSelection } from './service.ts';
 
 function genreNameKey(name: string) {
   return name.normalize('NFKC').toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c-]+/g, '');
@@ -66,20 +66,28 @@ export function createAdminCatalogRouter() {
   }
   adminCatalogRouter.patch('/items/:id', json, endpoint(async (db, request, response) => {
     const id = uuid(request.params.id);
-    const input = fields(request.body, [...metadataFields, 'access', 'episodeNumber']);
+    const input = fields(request.body, [...metadataFields, ...upcomingFields, 'access', 'episodeNumber']);
     if (Object.keys(input).length === 0) invalid();
     const data = metadata(input);
+    const status = publicationStatus(input.status);
+    const summary = synopsis(input.synopsis);
     const episodeNumber = input.episodeNumber === undefined ? undefined : number(input.episodeNumber);
     const accessLevel = input.access === undefined ? undefined : access(input.access);
     response.json(await catalogWrite(db, response.locals.adminSession, async tx => {
       const item = await lockItem(tx, id);
       rejectDeleted(item);
+      if (item.kind === 'episode' && (status !== undefined || summary !== undefined)) invalid();
+      const isComingSoon = status === undefined ? item.is_coming_soon : status === 'coming_soon';
+      requireUpcomingReleaseDate(isComingSoon, data.original_release_date === undefined
+        ? item.original_release_date : data.original_release_date);
       if (accessLevel !== undefined || episodeNumber !== undefined) {
         if (!item.playable || (episodeNumber !== undefined && item.kind !== 'episode')) invalid();
         await tx.playableItem.update({ where: { catalog_item_id: id },
           data: { access_level: accessLevel, episode_number: episodeNumber } });
       }
-      return tx.catalogItem.update({ where: { id }, data,
+      if (item.is_coming_soon && (!isComingSoon || data.image_key === null)) await removeComingSoonSelection(tx, id);
+      const publication = await publicationUpdate(tx, status, item.published_at);
+      return tx.catalogItem.update({ where: { id }, data: { ...data, ...publication, synopsis: summary },
         include: { playable: true, urls: { where: { is_current: true } } } });
     }));
   }));

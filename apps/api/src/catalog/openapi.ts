@@ -18,11 +18,18 @@ export const metadata = {
   ageRating: { type: 'string', nullable: true },
   imageKey: { type: 'string', nullable: true },
 };
+const upcomingMetadata = {
+  status: {
+    type: 'string', enum: ['draft', 'published', 'coming_soon'],
+    description: 'Coming Soon is a homepage preview only and requires originalReleaseDate.',
+  },
+  synopsis: { type: 'string', maxLength: 1600, nullable: true },
+};
 export const itemSchema = { type: 'object', required: ['id', 'kind', 'title'], properties: {
   id, kind: { type: 'string', enum: ['movie', 'series', 'episode'] }, title: metadata.title,
   countries: metadata.country, languages: metadata.language, release_year: metadata.year, age_rating: metadata.ageRating,
   image_key: metadata.imageKey, imdb_score: metadata.imdbScore, published_at: date, deleted_at: date,
-  original_release_date: date,
+  original_release_date: date, is_coming_soon: { type: 'boolean' }, synopsis: upcomingMetadata.synopsis,
   playable: { type: 'object', nullable: true, properties: { access_level: access, season_id: { ...id, nullable: true },
     episode_number: { type: 'integer', nullable: true } } },
   urls: { type: 'array', items: { type: 'object', properties: { slug_key: { type: 'string' } } } },
@@ -39,7 +46,7 @@ function drafts(kind: 'movie' | 'series') {
     get: { summary: movie ? 'فهرست مدیریتی فیلم‌ها' : 'فهرست مدیریتی سریال‌ها', security: adminSecurity,
       responses: { ...errors, '200': jsonResponse('فهرست آثار', { type: 'array', items: itemSchema }) } },
     post: { summary: movie ? 'ساخت پیش‌نویس فیلم' : 'ساخت پیش‌نویس سریال', security: adminSecurity,
-      requestBody: jsonBody({ ...metadata, slug: { type: 'string' }, ...(movie ? { access } : {}) },
+      requestBody: jsonBody({ ...metadata, ...upcomingMetadata, slug: { type: 'string' }, ...(movie ? { access } : {}) },
         movie ? ['title', 'slug', 'access'] : ['title', 'slug']),
       responses: { ...errors, '201': jsonResponse('پیش‌نویس ایجاد شد.', itemSchema) } },
   };
@@ -54,7 +61,7 @@ export const catalogPaths = {
     get: { summary: 'خواندن رکورد کاتالوگ در پنل', security: adminSecurity, parameters: [pathId()],
       responses: { ...errors, '200': jsonResponse('رکورد کاتالوگ', itemSchema) } },
     patch: { summary: 'ویرایش اطلاعات رکورد کاتالوگ', security: adminSecurity, parameters: [pathId()],
-      requestBody: jsonBody({ ...metadata, access, episodeNumber: sequence }),
+      requestBody: jsonBody({ ...metadata, ...upcomingMetadata, access, episodeNumber: sequence }),
       responses: { ...errors, '200': jsonResponse('رکورد به‌روز شد.', itemSchema) } },
   },
   '/admin/catalog/series/{seriesId}/seasons': {

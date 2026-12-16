@@ -25,6 +25,7 @@ test('catalog drafts normalize metadata and require access only for playable con
   const input = { title: ' فیلم ', slug: ' فیلم-یک ', access: 'free', country: [' IR ', 'ir'], language: [' FA '], year: 2026 };
   assert.deepEqual(draft(input, 'movie').data, {
     title: 'فیلم', countries: ['ir'], languages: ['fa'], release_year: 2026, imdb_score: undefined, age_rating: undefined, image_key: undefined,
+    original_release_date: undefined,
   });
   assert.equal(draft(input, 'movie').slug, 'فیلم-یک');
   assert.throws(() => draft(input, 'series'), { status: 400 });
@@ -50,6 +51,17 @@ test('episode drafts require their own valid access setting and number', () => {
   assert.throws(() => draft({ ...body, episodeNumber: -1 }, 'episode'), { status: 400 });
   assert.throws(() => draft({ ...body, access: undefined }, 'episode'), { status: 400 });
   assert.deepEqual(openApiDocument.paths['/admin/catalog/seasons/{id}/episodes'].post.security, [{ adminBearer: [] }]);
+});
+
+test('Coming Soon is an explicit movie or series status with a valid release date', () => {
+  const body = { title: 'Preview', slug: 'preview', status: 'coming_soon' };
+  assert.throws(() => draft(body, 'series'), { status: 400 });
+  assert.throws(() => draft({ ...body, originalReleaseDate: '2027-02-29' }, 'series'), { status: 400 });
+  const input = { ...body, originalReleaseDate: '2027-07-30', synopsis: ' Preview synopsis ' };
+  assert.equal(draft(input, 'series').status, 'coming_soon');
+  assert.equal(draft(input, 'series').synopsis, 'Preview synopsis');
+  assert.equal(draft({ ...input, access: 'free' }, 'movie').data.original_release_date.toISOString(), '2027-07-30T00:00:00.000Z');
+  assert.throws(() => draft({ ...input, access: 'free', episodeNumber: 1 }, 'episode'), { status: 400 });
 });
 
 test('OpenAPI documents guarded publication and public historical redirects', () => {

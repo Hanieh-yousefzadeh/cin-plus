@@ -1,7 +1,7 @@
 import type { Prisma } from '../generated/prisma/client.ts';
 import type { Transaction } from '../user-auth/service.ts';
 import { fields, invalid, key, number, text, uuid } from './input.ts';
-import { missing } from './service.ts';
+import { comingSoonPurpose, missing } from './service.ts';
 
 const published = { published_at: { not: null }, deleted_at: null } as const;
 const routeExists = { urls: { some: { is_current: true } } } as const;
@@ -48,6 +48,34 @@ const orderedGenreNames = {
   orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }],
   select: { genre: { select: { name: true } } },
 } satisfies Prisma.GenreAssignmentFindManyArgs;
+
+const upcomingSelection = {
+  kind: { in: ['movie', 'series'] }, is_coming_soon: true, published_at: null, deleted_at: null,
+  original_release_date: { not: null },
+  homepage_sections: { some: { section: { purpose: comingSoonPurpose } } },
+} satisfies Prisma.CatalogItemWhereInput;
+export const featuredUpcoming = { ...upcomingSelection, image_key: { not: null } };
+
+export async function comingSoonCards(tx: Transaction, ids: string[]) {
+  if (!ids.length) return [];
+  const items = await tx.catalogItem.findMany({
+    where: { ...upcomingSelection, id: { in: ids } },
+    select: {
+      id: true, kind: true, title: true, release_year: true, original_release_date: true,
+      image_key: true, synopsis: true, genres: orderedGenreNames,
+    },
+  });
+  const byId = new Map(items.map(item => [item.id, item]));
+  return ids.flatMap(id => {
+    const item = byId.get(id);
+    if (!item?.original_release_date) return [];
+    return [{
+      id, kind: item.kind, title: item.title, year: item.release_year, imageKey: item.image_key,
+      originalReleaseDate: item.original_release_date.toISOString().slice(0, 10),
+      synopsis: item.synopsis, genres: item.genres.map(({ genre }) => genre.name),
+    }];
+  });
+}
 
 export async function homepageCatalogCards(tx: Transaction, ids: string[], recommendationIds: string[]) {
   if (!ids.length) return [];
