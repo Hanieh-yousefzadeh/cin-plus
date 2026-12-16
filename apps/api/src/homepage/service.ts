@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { homepageCatalogCards, personResult, recentlyReleasedMovies } from '../catalog/discovery.ts';
+import { homepageCatalogCards, personResult, recentlyReleasedItems } from '../catalog/discovery.ts';
 import { CatalogError, invalid, text } from '../catalog/input.ts';
 import { missing } from '../catalog/service.ts';
 import type { Transaction } from '../user-auth/service.ts';
 
 export const homepageLimit = 24;
 const recommendationPurpose = 'recommendations';
-const recentMoviesTitle = 'فیلم‌های به‌روز شده';
+const recentShelfTitles = { movie: 'فیلم‌های به‌روز شده', series: 'سریال‌های به‌روز شده' } as const;
 const position = { display_order: 'asc' } as const;
 
 async function configuration(tx: Transaction) {
@@ -32,14 +32,14 @@ export async function adminHomepage(tx: Transaction) {
   return { ...config, stars: config.stars.map(person => person.id) };
 }
 
-export async function publicRecentMovies(tx: Transaction) {
+export async function publicRecentShelf(tx: Transaction, kind: keyof typeof recentShelfTitles) {
   const shelves = await tx.homepageSection.findMany({
-    where: { purpose: null, title: recentMoviesTitle },
+    where: { purpose: null, title: recentShelfTitles[kind] },
     take: 2,
     select: { items: { orderBy: position, take: homepageLimit, select: { catalog_item_id: true } } },
   });
   if (shelves.length !== 1) return [];
-  return recentlyReleasedMovies(tx, shelves[0].items.map(item => item.catalog_item_id));
+  return recentlyReleasedItems(tx, shelves[0].items.map(item => item.catalog_item_id), kind);
 }
 
 export async function publicHomepage(tx: Transaction) {

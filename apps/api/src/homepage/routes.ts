@@ -4,7 +4,7 @@ import { fields, invalid, uuid } from '../catalog/input.ts';
 import { endpoint } from '../catalog/routes.ts';
 import { siteContentWrite } from '../site-content-write.ts';
 import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
-import { adminHomepage, createSection, homepageLimit, orderSections, publicHomepage, publicRecentMovies,
+import { adminHomepage, createSection, homepageLimit, orderSections, publicHomepage, publicRecentShelf,
   replaceRecommendations, replaceSectionItems, replaceSlider, replaceStars } from './service.ts';
 
 export const homepageRouter = express.Router();
@@ -25,11 +25,13 @@ homepageRouter.get('/', noStore, endpoint(async (db, request, response) => {
   response.json(await db.$transaction(publicHomepage, { isolationLevel: 'RepeatableRead' }));
 }));
 
-homepageRouter.get('/recent-movies', noStore, endpoint(async (db, request, response) => {
-  rejectBody(request);
-  fields(request.query, []);
-  response.json(await db.$transaction(publicRecentMovies, { isolationLevel: 'RepeatableRead' }));
-}));
+for (const [path, kind] of [['/recent-movies', 'movie'], ['/recent-series', 'series']] as const) {
+  homepageRouter.get(path, noStore, endpoint(async (db, request, response) => {
+    rejectBody(request);
+    fields(request.query, []);
+    response.json(await db.$transaction(tx => publicRecentShelf(tx, kind), { isolationLevel: 'RepeatableRead' }));
+  }));
+}
 
 adminHomepageRouter.use(noStore, requireAdminSession);
 adminHomepageRouter.get('/', endpoint(async (db, request, response) => {

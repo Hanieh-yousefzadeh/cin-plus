@@ -34,15 +34,22 @@ function replace(summary: string, parameters: object[] = []) {
   } };
 }
 
-export const homepagePaths = {
-  '/homepage/recent-movies': { get: {
-    summary: 'فیلم‌های منتشرشدهٔ بخش «فیلم‌های به‌روز شده» به ترتیب تاریخ انتشار اصلی، از جدید به قدیم',
+function recentShelf(summary: string, description: string) {
+  return { get: {
+    summary,
     security: [],
-    responses: { ...errors, '200': jsonResponse('فیلم‌های دارای تاریخ انتشار اصلی', list(object({
+    responses: { ...errors, '200': jsonResponse(description, list(object({
       id, title, originalReleaseDate: { type: 'string', format: 'date' }, imageKey: card.properties.imageKey,
       imdbScore: card.properties.imdbScore, genres: { type: 'array', items: { type: 'string' } },
     }))) },
-  } },
+  } };
+}
+
+export const homepagePaths = {
+  '/homepage/recent-movies': recentShelf(
+    'فیلم‌های منتشرشدهٔ بخش «فیلم‌های به‌روز شده» به ترتیب تاریخ انتشار اصلی، از جدید به قدیم', 'فیلم‌های دارای تاریخ انتشار اصلی'),
+  '/homepage/recent-series': recentShelf(
+    'سریال‌های منتشرشدهٔ بخش «سریال‌های به‌روز شده» به ترتیب تاریخ انتشار اصلی، از جدید به قدیم', 'سریال‌های دارای تاریخ انتشار اصلی'),
   '/homepage': { get: {
     summary: 'صفحهٔ اصلی عمومی و آثار منتشرشده', security: [],
     responses: { ...errors, '200': jsonResponse('انتخاب‌های مجاز صفحهٔ اصلی', object({

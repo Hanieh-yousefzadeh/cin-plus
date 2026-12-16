@@ -50,10 +50,10 @@ export async function homepageCatalogCards(tx: Transaction, ids: string[]) {
   return items.map(item => ({ ...result(item), imdbScore: item.imdb_score }));
 }
 
-export async function recentlyReleasedMovies(tx: Transaction, ids: string[]) {
+export async function recentlyReleasedItems(tx: Transaction, ids: string[], kind: 'movie' | 'series') {
   if (!ids.length) return [];
   const items = await tx.catalogItem.findMany({
-    where: { AND: [publicVisible, { id: { in: ids }, kind: 'movie', original_release_date: { not: null } }] },
+    where: { AND: [publicVisible, { id: { in: ids }, kind, original_release_date: { not: null } }] },
     orderBy: [{ original_release_date: 'desc' }, { id: 'desc' }],
     select: {
       id: true, title: true, original_release_date: true, image_key: true, imdb_score: true,
