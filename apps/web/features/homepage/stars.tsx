@@ -60,14 +60,17 @@ export function Stars({ people }: { people: readonly Person[] }) {
         >
           {people.map(person => (
             <li key={person.id} className="min-w-0 snap-start text-center">
-              <div className="relative aspect-square overflow-hidden rounded-full">
+              <div
+                className="relative aspect-square overflow-hidden rounded-full [&_img]:object-top data-[framing=ronan]:[&_img]:origin-[25%_0%] data-[framing=ronan]:[&_img]:scale-125"
+                data-framing={person.firstName === 'Saoirse' && person.lastName === 'Ronan' ? 'ronan' : undefined}
+              >
                 <Artwork
                   src={person.imageKey ? '/assets/people/' + person.id : undefined}
                   sizes="(min-width: 1280px) 120px, (min-width: 1024px) 14vw, (min-width: 640px) 20vw, 33vw"
                 />
               </div>
               <p className="mt-4 text-sm leading-relaxed text-white wrap-anywhere">
-                <bdi>{person.firstName} {person.lastName}</bdi>
+                <bdi>{person.homepageDisplayName ?? `${person.firstName} ${person.lastName}`.trim()}</bdi>
               </p>
             </li>
           ))}
