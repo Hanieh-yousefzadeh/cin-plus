@@ -46,16 +46,19 @@ export async function publicRecentShelf(tx: Transaction, kind: keyof typeof rece
 export async function publicHomepage(tx: Transaction) {
   const config = await configuration(tx);
   const selected = new Set([...config.slider, ...config.recommendations, ...config.sections.flatMap(row => row.itemIds)]);
-  const eligible = new Map((await homepageCatalogCards(tx, [...selected])).map(item => [item.id, item]));
+  const eligible = new Map((await homepageCatalogCards(tx, [...selected], config.recommendations))
+    .map(item => [item.card.id, item]));
   const cards = (ids: string[]) => ids.flatMap(id => {
     const item = eligible.get(id);
     return item ? [item] : [];
   });
   return {
-    slider: cards(config.slider),
-    sections: config.sections.map(({ id, title, itemIds }) => ({ id, title, items: cards(itemIds) })),
+    slider: cards(config.slider).map(({ card }) => card),
+    sections: config.sections.map(({ id, title, itemIds }) => ({ id, title, items: cards(itemIds).map(({ card }) => card) })),
     stars: config.stars.map(person => ({ ...personResult(person), homepageDisplayName: person.homepage_display_name })),
-    recommendations: cards(config.recommendations).filter(item => isMovieOrSeries(item.kind)),
+    recommendations: cards(config.recommendations)
+      .filter(({ card }) => isMovieOrSeries(card.kind))
+      .map(({ card, genres }) => ({ ...card, genres })),
   };
 }
 

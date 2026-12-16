@@ -165,7 +165,15 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
       catalog_kind: 'episode', display_order: 10 } }), /HomepageSliderItem_kind_check/);
   });
 
-  await t.test('reorders sections and memberships, hides unavailable descendants, and keeps recommendations independent', async () => {
+  await t.test('reorders sections and memberships, hides unavailable descendants, and keeps recommendations independent', async t => {
+    const genreRows = ['Homepage Z', 'Homepage A'].map(name => ({ id: randomUUID(), name }));
+    t.after(() => db.genre.deleteMany({ where: { id: { in: genreRows.map(genre => genre.id) } } }));
+    await db.genre.createMany({ data: genreRows });
+    for (const id of [movie, series]) {
+      await db.genreAssignment.createMany({
+        data: genreRows.map(genre => ({ catalog_item_id: id, genre_id: genre.id })),
+      });
+    }
     const first = await section('تازه‌ها');
     const second = await section('منتخب‌ها');
     const firstItems = '/sections/' + first + '/items';
@@ -185,6 +193,10 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
     assert.deepEqual(ids(visible.sections), [second, first]);
     assert.deepEqual(ids(visible.sections[1].items), [episode, series, movie]);
     assert.deepEqual(ids(visible.recommendations), [series, movie]);
+    assert.deepEqual(visible.recommendations.map(card => card.genres), [
+      ['Homepage A', 'Homepage Z'], ['Homepage A', 'Homepage Z'],
+    ]);
+    assert.equal('genres' in visible.sections[1].items[1], false);
     assert.equal((await manage('/section-order', { ids: [first] })).status, 400);
     assert.equal((await manage(firstItems, { ids: [episode, episode] })).status, 400);
     assert.equal((await manage('/sections/' + randomUUID() + '/items', { ids: [] })).status, 404);

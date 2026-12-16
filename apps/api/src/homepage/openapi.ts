@@ -24,7 +24,12 @@ const card = {
 };
 const recommendationCard = {
   ...card,
-  properties: { ...card.properties, kind: { type: 'string', enum: ['movie', 'series'] } },
+  required: [...card.required, 'genres'],
+  properties: {
+    ...card.properties,
+    kind: { type: 'string', enum: ['movie', 'series'] },
+    genres: { type: 'array', items: { type: 'string' } },
+  },
 };
 const person = object({
   id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: { type: 'string' },

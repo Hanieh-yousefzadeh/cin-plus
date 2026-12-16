@@ -44,10 +44,24 @@ function result(item: BrowseItem) {
   return { ...publicItem(item), path, ...(item.kind !== 'episode' && { hasTrailer: item.trailer !== null }) };
 }
 
-export async function homepageCatalogCards(tx: Transaction, ids: string[]) {
+const orderedGenreNames = {
+  orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }],
+  select: { genre: { select: { name: true } } },
+} satisfies Prisma.GenreAssignmentFindManyArgs;
+
+export async function homepageCatalogCards(tx: Transaction, ids: string[], recommendationIds: string[]) {
   if (!ids.length) return [];
-  const items = await tx.catalogItem.findMany({ where: { AND: [publicVisible, { id: { in: ids } }] }, include: browseInclude });
-  return items.map(item => ({ ...result(item), imdbScore: item.imdb_score }));
+  const items = await tx.catalogItem.findMany({
+    where: { AND: [publicVisible, { id: { in: ids } }] },
+    include: {
+      ...browseInclude,
+      genres: { ...orderedGenreNames, where: { catalog_item_id: { in: recommendationIds } } },
+    },
+  });
+  return items.map(item => ({
+    card: { ...result(item), imdbScore: item.imdb_score },
+    genres: item.genres.map(({ genre }) => genre.name),
+  }));
 }
 
 export async function recentlyReleasedItems(tx: Transaction, ids: string[], kind: 'movie' | 'series') {
@@ -57,7 +71,7 @@ export async function recentlyReleasedItems(tx: Transaction, ids: string[], kind
     orderBy: [{ original_release_date: 'desc' }, { id: 'desc' }],
     select: {
       id: true, title: true, original_release_date: true, image_key: true, imdb_score: true,
-      genres: { orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }], select: { genre: { select: { name: true } } } },
+      genres: orderedGenreNames,
     },
   });
   return items.flatMap(item => item.original_release_date === null ? [] : [{

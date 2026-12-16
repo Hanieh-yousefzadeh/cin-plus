@@ -28,7 +28,7 @@ export type Homepage = {
   slider: Card[];
   sections: { id: string; title: string; items: Card[] }[];
   stars: Person[];
-  recommendations: Card[];
+  recommendations: (Card & { genres: string[] })[];
 };
 
 export function apiUrl(path: string): URL {

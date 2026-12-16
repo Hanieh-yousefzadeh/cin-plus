@@ -26,7 +26,7 @@ const shelfCopy = {
   },
   recommendations: {
     id: 'recommendations',
-    icon: 'movie',
+    icon: 'sparkles',
     error: null,
     empty: null,
     previous: 'پیشنهاد قبلی',
