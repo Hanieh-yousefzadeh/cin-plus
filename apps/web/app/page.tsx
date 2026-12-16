@@ -6,6 +6,7 @@ import { Artwork } from '../features/homepage/artwork';
 import { Hero } from '../features/homepage/hero';
 import { RecentMovies } from '../features/homepage/recent-movies';
 import { CollectionBanner } from '../features/homepage/collection-banner';
+import { BridgertonBanner } from '../features/homepage/bridgerton-banner';
 
 const recentMoviesTitle = 'فیلم‌های به‌روز شده';
 
@@ -53,6 +54,7 @@ export default async function Home() {
         description="قهرمانان محبوبتان را در بزرگ‌ترین ماجراجویی‌های سینمایی دنبال کنید."
         ctaLabel="مشاهده کالکشن مارول"
       />
+      <BridgertonBanner />
       {data && <div className="mx-auto max-w-7xl space-y-12 sm:space-y-16 lg:space-y-26">
         {data.sections.filter(section => section.title !== recentMoviesTitle)
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
