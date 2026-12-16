@@ -99,8 +99,15 @@ export function opaqueFileKey(value: unknown) {
 }
 
 export function personInput(body: unknown) {
-  const input = fields(body, ['firstName', 'lastName', 'imageKey']);
-  return { first_name: text(input.firstName, 120), last_name: text(input.lastName, 120), image_key: opaqueFileKey(input.imageKey) };
+  const input = fields(body, ['firstName', 'lastName', 'fullName', 'homepageDisplayName', 'imageKey']);
+  const { fullName, homepageDisplayName } = input;
+  return {
+    first_name: text(input.firstName, 120),
+    last_name: text(input.lastName, 120),
+    full_name: fullName == null ? fullName : text(fullName, 240),
+    homepage_display_name: homepageDisplayName == null ? homepageDisplayName : text(homepageDisplayName, 120),
+    image_key: opaqueFileKey(input.imageKey),
+  };
 }
 
 export function creditInput(body: unknown) {

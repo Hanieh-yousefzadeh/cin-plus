@@ -24,6 +24,7 @@ const card = {
 };
 const person = object({
   id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: { type: 'string' },
+  homepageDisplayName: { ...title, nullable: true },
 });
 
 function replace(summary: string, parameters: object[] = []) {

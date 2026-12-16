@@ -1,8 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { creditInput, draft, opaqueFileKey, slug } from '../src/catalog/input.ts';
+import { creditInput, draft, opaqueFileKey, personInput, slug } from '../src/catalog/input.ts';
 import { discoveryQuery } from '../src/catalog/discovery.ts';
 import { openApiDocument } from '../src/openapi.ts';
+
+test('person names support distinct full and homepage names without changing legacy requirements', () => {
+  const base = { firstName: 'Zendaya', lastName: 'Coleman', imageKey: 'people/portrait.png' };
+  const fullName = 'Zendaya Maree Stoermer Coleman';
+  assert.deepEqual(personInput({ ...base, fullName, homepageDisplayName: ' Zendaya ' }), {
+    first_name: 'Zendaya', last_name: 'Coleman', image_key: base.imageKey,
+    full_name: fullName, homepage_display_name: 'Zendaya',
+  });
+  assert.equal(personInput(base).homepage_display_name, undefined);
+  assert.equal(personInput({ ...base, homepageDisplayName: null }).homepage_display_name, null);
+  assert.throws(() => personInput({ ...base, homepageDisplayName: ' ' }), { status: 400 });
+  const paths = openApiDocument.paths;
+  const schema = paths['/admin/catalog/people'].post.requestBody.content['application/json'].schema;
+  assert.deepEqual(schema.required, ['firstName', 'lastName', 'imageKey']);
+  assert.equal(schema.properties.fullName.nullable, true);
+  assert.equal(schema.properties.homepageDisplayName.nullable, true);
+});
 
 test('catalog drafts normalize metadata and require access only for playable content', () => {
   const input = { title: ' فیلم ', slug: ' فیلم-یک ', access: 'free', country: [' IR ', 'ir'], language: [' FA '], year: 2026 };
