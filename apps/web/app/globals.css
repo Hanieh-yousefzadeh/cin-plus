@@ -13,11 +13,15 @@
 }
 
 body {
-  /* Map Figma home frame 1:6187's gradient axis to the page height. */
-  background: linear-gradient(180deg, #121117 0%, #15131c 79.7927%, #4d26a7 179.6773%);
+  background: linear-gradient(180deg, #121116 0%, #121018 67%, #15111e 84%, #1d1033 100%) fixed;
   color: #fff;
   font-family: var(--font-sans);
   min-block-size: 100dvh;
+}
+
+.site-header {
+  background-color: rgb(18 17 22 / 40%);
+  backdrop-filter: blur(12px);
 }
 
 :focus-visible {
