@@ -1,4 +1,5 @@
 import { HomeHeader } from '../components/home-header';
+import { HomeIcon } from '../components/home-icon';
 import Image from 'next/image';
 import Link from 'next/link';
 import { loadHomepage, loadRecentShelf, type Card } from '../features/homepage/api';
@@ -65,9 +66,12 @@ export default async function Home() {
 
     <footer className="mx-auto flex max-w-344 flex-wrap items-center gap-x-8 gap-y-3 border-t border-white/10 px-4 py-6 sm:px-8">
       <Wordmark />
-      <span aria-disabled="true" className="text-sm text-neutral-400">تماس با ما</span>
-      <span aria-disabled="true" className="text-sm text-neutral-400">دربارهٔ ما</span>
+      <span aria-disabled="true" className="text-sm text-white">تماس با ما</span>
+      <span aria-disabled="true" className="text-sm text-white">دربارهٔ ما</span>
+      <div aria-hidden="true" className="ms-auto flex shrink-0 flex-row-reverse items-center gap-7 text-white">
+        <HomeIcon name="telegram" />
+        <HomeIcon name="instagram" />
+      </div>
     </footer>
-    <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-20 h-[24svh] bg-[linear-gradient(to_top,rgb(77_38_167/16%),transparent)]" />
   </>;
 }

@@ -4,6 +4,16 @@ import { Icon } from '@iconify/react';
 
 // Use local icon data to preserve the Figma artwork and avoid runtime network requests.
 const icons = {
+  telegram: {
+    width: 24,
+    height: 24,
+    body: '<path fill="currentColor" d="M22.44 2.7 1.31 10.85c-1.44.58-1.43 1.38-.26 1.74l5.42 1.69L19.03 6.36c.59-.36 1.13-.17.69.22l-10.18 9.2-.37 5.56c.54 0 .77-.24 1.07-.53l2.61-2.54 5.44 4.02c1 .55 1.72.27 1.97-.93l3.57-16.82c.37-1.47-.56-2.1-1.39-1.84Z"/>',
+  },
+  instagram: {
+    width: 24,
+    height: 24,
+    body: '<rect x="2" y="2" width="20" height="20" rx="5" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17.8" cy="6.2" r="1.3" fill="currentColor"/>',
+  },
   "home": {
     "width": 24,
     "height": 24,
