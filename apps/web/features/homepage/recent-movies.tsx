@@ -85,7 +85,7 @@ export function RecentShelf({ items, title, kind }: {
             {items.map(item => {
               const genres = 'genres' in item ? item.genres : [];
               const year = 'originalReleaseDate' in item ? item.originalReleaseDate.slice(0, 4) : item.year;
-              return <li key={item.id} className="group min-w-0" tabIndex={genres.length || item.imdbScore != null ? 0 : undefined}>
+              return <li key={item.id} className="group min-w-0 cursor-pointer" tabIndex={genres.length || item.imdbScore != null ? 0 : undefined}>
                 <div className="recent-movies-poster relative overflow-hidden rounded-2xl">
                   <Artwork src={item.imageKey ? '/assets/items/' + item.id : undefined} sizes="(min-width: 1280px) 194px, 45vw" />
                   {(genres.length > 0 || item.imdbScore != null) && <div

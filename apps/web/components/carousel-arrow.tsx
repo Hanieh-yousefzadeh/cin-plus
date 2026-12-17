@@ -9,7 +9,7 @@ type CarouselArrowProps = Omit<ComponentPropsWithoutRef<'button'>, 'children' | 
 
 export function CarouselArrow({ direction, label, className = '', ...props }: CarouselArrowProps) {
   return <button {...props} type="button" aria-label={label}
-    className={`carousel-arrow ${className}`} data-direction={direction}>
+    className={`carousel-arrow enabled:cursor-pointer ${className}`} data-direction={direction}>
     <HomeIcon name={direction === 'previous' ? 'chevronLeft' : 'chevronRight'} />
   </button>;
 }

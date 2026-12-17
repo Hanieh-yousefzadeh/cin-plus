@@ -140,7 +140,7 @@ export function PosterSlider({ slides, label, showYear = true }: {
       {slides.map((slide, index) => <button type="button" key={slide.id} aria-label={slide.title}
         aria-current={index === active ? 'true' : undefined}
         onClick={() => loop ? slider?.slideToLoop(index) : slider?.slideTo(index)}
-        className="hero-dot grid size-6 place-items-center rounded-full">
+        className="hero-dot grid size-6 cursor-pointer place-items-center rounded-full">
         <span aria-hidden="true" className="size-2 rounded-full" />
       </button>)}
     </div>}

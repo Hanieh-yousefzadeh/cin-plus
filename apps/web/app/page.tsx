@@ -31,7 +31,7 @@ function Shelf({ title, items }: { title: string; items: Card[] }) {
 }
 
 function Wordmark() {
-  return <Link href="/" aria-label="CIN+، صفحهٔ اصلی" className="shrink-0">
+  return <Link href="/" aria-label="CIN+، صفحهٔ اصلی" className="shrink-0 cursor-pointer">
     <Image src="/cin-plus.svg" alt="" width={120} height={48} unoptimized className="h-auto w-24 sm:w-30" />
   </Link>;
 }
@@ -47,7 +47,7 @@ export default async function Home() {
       {!data && <section role="alert" className="mx-auto max-w-7xl rounded-xl bg-[#2f2f31] p-6">
         <h1 className="text-xl font-bold">دریافت محتوای صفحهٔ اصلی ممکن نشد</h1>
         <p className="my-4">لطفاً دوباره تلاش کنید.</p>
-        <form action="/" method="get"><button className="inline-block rounded-lg bg-[#5b34e7] px-4 py-2">تلاش دوباره</button></form>
+        <form action="/" method="get"><button className="inline-block cursor-pointer rounded-lg bg-[#5b34e7] px-4 py-2">تلاش دوباره</button></form>
       </section>}
       {data && !hasContent && <p role="status" className="mx-auto max-w-7xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
       {data && <Hero items={data.slider} />}
@@ -66,9 +66,9 @@ export default async function Home() {
 
     <footer className="mx-auto flex max-w-344 flex-wrap items-center gap-x-8 gap-y-3 border-t border-white/10 px-4 py-6 sm:px-8">
       <Wordmark />
-      <span aria-disabled="true" className="text-sm text-white">تماس با ما</span>
-      <span aria-disabled="true" className="text-sm text-white">دربارهٔ ما</span>
-      <div aria-hidden="true" className="ms-auto flex shrink-0 flex-row-reverse items-center gap-7 text-white">
+      <span aria-disabled="true" className="cursor-pointer text-sm text-white">تماس با ما</span>
+      <span aria-disabled="true" className="cursor-pointer text-sm text-white">دربارهٔ ما</span>
+      <div aria-hidden="true" className="ms-auto flex shrink-0 flex-row-reverse items-center gap-7 text-white [&>svg]:cursor-pointer">
         <HomeIcon name="telegram" />
         <HomeIcon name="instagram" />
       </div>
