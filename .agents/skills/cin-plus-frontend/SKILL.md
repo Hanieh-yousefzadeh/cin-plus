@@ -25,6 +25,14 @@ CIN+ serves a Persian-language streaming and download catalog, subscriber accoun
 - Treat proposed libraries, including Axios, TanStack Query, React Hook Form, Zod, and TanStack Table, as candidates until you confirm both installation in the target frontend package and user approval for their use. Never assume, import, or install an unapproved dependency. Evaluate fit, browser and RTL support where relevant, maintenance, and bundle impact before recommending a library. Obtain explicit approval before adding, removing, or replacing dependencies.
 - Set Persian surfaces to `lang="fa"` and `dir="rtl"`. Use logical layout properties and isolate mixed-direction identifiers, URLs, and codes. Use Jalali dates for display and input while preserving API date formats and time-zone semantics. Leave subscription-period and financial calculations to the backend. Check narrow and wide layouts, keyboard access, focus visibility, accessible names, contrast, and announcements for dynamic feedback.
 
+### Cursor behavior for interactive elements
+
+- Every enabled element that supports clicking or user interaction must display `cursor-pointer` when hovered.
+- This includes links, buttons, clickable cards, navigation triggers, carousel controls, and other enabled interactive targets.
+- Do not apply `cursor-pointer` to decorative elements, display-only containers, plain text, or disabled controls.
+- Preserve existing keyboard accessibility, focus behavior, and disabled states.
+- Include cursor behavior in the UI review and verification checklist.
+
 ## Match CIN+ domain behavior
 
 - Keep user and admin sessions separate. Follow the actual auth routes for expiry, verification, resend limits, and errors. Read `docs/authentication-requirements-amendment.fa.md` for requirements and `docs/backend-local-database.fa.md` for provider limitations. Represent unavailable OTP or recovery flows accurately.
