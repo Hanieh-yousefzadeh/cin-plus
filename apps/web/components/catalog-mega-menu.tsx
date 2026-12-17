@@ -1,0 +1,96 @@
+'use client';
+
+import { useEffect, useId, useRef, useState } from 'react';
+import { HomeIcon } from './home-icon';
+
+const genres = ['درام', 'کمدی', 'عاشقانه', 'اکشن', 'جنایی', 'ترسناک', 'هیجان‌انگیز', 'علمی‌تخیلی', 'انیمیشن'];
+const menus = [
+  { kind: 'movie', label: 'فیلم', width: 'lg:w-16.75', featured: ['۲۵۰ فیلم برتر', 'پرطرفدارترین فیلم‌ها'] },
+  { kind: 'series', label: 'سریال', width: '', featured: ['۲۵۰ سریال برتر', 'پرطرفدارترین سریال‌ها'] },
+] as const;
+type Kind = (typeof menus)[number]['kind'];
+const tileHover = 'cursor-pointer hover:bg-[#26262c] hover:border-[#9747ff]/55 hover:shadow-[0_0_8px_#9747ff20] motion-safe:transition-[background-color,border-color,box-shadow] motion-safe:duration-150';
+
+export function CatalogMegaMenu() {
+  const id = useId();
+  const [open, setOpen] = useState<Kind | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const triggers = useRef<Partial<Record<Kind, HTMLButtonElement>>>({});
+  const openedByHover = useRef(false);
+
+  function cancelClose() {
+    if (closeTimer.current !== null) clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  }
+
+  useEffect(() => cancelClose, []);
+  useEffect(() => {
+    if (!open) return;
+    const trigger = triggers.current[open];
+    function onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !trigger?.parentElement?.contains(event.target)) {
+        cancelClose();
+        setOpen(null);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      cancelClose();
+      setOpen(null);
+      if (trigger?.parentElement?.contains(document.activeElement)) trigger.focus();
+    }
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return menus.map(({ kind, label, width, featured }) => {
+    const expanded = open === kind;
+    const triggerId = `${id}-${kind}`;
+    return <div key={kind} className="lg:relative"
+      onPointerEnter={event => {
+        if (event.pointerType !== 'mouse') return;
+        cancelClose();
+        if (open !== kind) openedByHover.current = true;
+        setOpen(kind);
+      }}
+      onPointerLeave={event => {
+        if (event.pointerType !== 'mouse') return;
+        cancelClose();
+        closeTimer.current = setTimeout(() => {
+          setOpen(current => current === kind ? null : current);
+        }, 150);
+      }}
+      onBlur={event => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        cancelClose();
+        setOpen(current => current === kind ? null : current);
+      }}>
+      <button type="button" id={triggerId} aria-expanded={expanded} aria-controls={`${triggerId}-panel`}
+        ref={button => { if (button) triggers.current[kind] = button; }}
+        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm text-[#939393] hover:text-white aria-expanded:text-white [&_svg_path]:stroke-current ${width}`}
+        onClick={event => {
+          cancelClose();
+          const keepHoverOpen = event.detail > 0 && openedByHover.current && expanded;
+          openedByHover.current = false;
+          setOpen(expanded && !keepHoverOpen ? null : kind);
+        }}>
+        <HomeIcon name={kind} />{label}
+      </button>
+      <div id={`${triggerId}-panel`} aria-labelledby={triggerId} aria-hidden={!expanded}
+        className={`absolute inset-x-4 top-full z-10 pt-2 sm:inset-x-8 lg:inset-x-auto lg:start-0 lg:w-96 motion-safe:transition-opacity motion-safe:duration-150 ${expanded ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+        <div className="max-h-[50svh] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-[linear-gradient(145deg,#1d1d23,#121116_65%)] p-3 text-sm leading-snug text-white shadow-[0_12px_32px_#09060dcc]">
+          <ul className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+            {genres.map(genre => <li key={genre} className={`grid min-h-11 place-items-center rounded-lg border border-white/10 bg-[#1d1d23] px-2 py-2 text-center ${tileHover}`}>{genre}</li>)}
+          </ul>
+          <ul className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
+            {featured.map(category => <li key={category} className={`grid min-h-11 place-items-center rounded-lg border border-[#9747ff]/30 bg-[#1d1d23] px-2 py-2 text-center ${tileHover}`}>{category}</li>)}
+          </ul>
+        </div>
+      </div>
+    </div>;
+  });
+}

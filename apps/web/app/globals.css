@@ -20,6 +20,11 @@ body {
   min-block-size: 100dvh;
 }
 
+.site-header {
+  background-color: rgb(18 17 22 / 40%);
+  backdrop-filter: blur(12px);
+}
+
 :focus-visible {
   outline: 2px solid #c29bff;
   outline-offset: 4px;
