@@ -24,7 +24,8 @@ select.western-digits option {
 }
 
 body {
-  background: linear-gradient(180deg, #121116 0%, #121018 67%, #15111e 84%, #1d1033 100%) fixed;
+  background: linear-gradient(360deg, #4D26A7 -79.68%, #15131C 20.21%, #111114 100%);
+  background-attachment: fixed;
   color: #fff;
   font-family: var(--font-sans);
   min-block-size: 100dvh;
