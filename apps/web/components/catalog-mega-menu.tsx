@@ -49,14 +49,14 @@ export function CatalogMegaMenu({ pathname }: { pathname: string }) {
     };
   }, [open]);
 
-  return menus.map(({ kind, label, width, featured }) => {
+  return menus.map(({ kind, label, featured }) => {
     const expanded = open === kind;
     const route = kind === 'movie' ? '/movies' : '/series';
     const current = pathname === route || pathname.startsWith(route + '/');
     const active = expanded || current;
     const triggerId = `${id}-${kind}`;
     const navColor = active ? 'text-white [&_svg_path]:stroke-[#5915ba]' : 'text-[#939393] [&_svg_path]:stroke-current';
-    return <div key={kind} className="flex items-center lg:relative"
+    return <div key={kind} className={`flex items-center ${kind === 'series' ? 'sm:relative' : 'lg:relative'}`}
       onPointerEnter={event => {
         if (event.pointerType !== 'mouse') return;
         cancelClose();
@@ -75,25 +75,23 @@ export function CatalogMegaMenu({ pathname }: { pathname: string }) {
         cancelClose();
         setOpen(current => current === kind ? null : current);
       }}>
-      {kind === 'movie' && <Link href={route} aria-current={current ? 'page' : undefined}
+      <Link href={route} aria-current={current ? 'page' : undefined}
         onClick={() => { cancelClose(); setOpen(null); }}
-        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors [&_svg]:h-[21px] [&_svg]:w-5.5 ${navColor}`}>
-        <HomeIcon name="movie" /><span>{label}</span>
-      </Link>}
+        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors ${kind === 'movie' ? '[&_svg]:h-[21px] [&_svg]:w-5.5' : 'relative -start-2 sm:-start-6'} ${navColor}`}>
+        <HomeIcon name={kind} /><span>{label}</span>
+      </Link>
       <button type="button" id={triggerId} aria-expanded={expanded} aria-controls={`${triggerId}-panel`}
-        aria-label={kind === 'movie' ? 'منوی فیلم‌ها' : undefined}
+        aria-label={kind === 'movie' ? 'منوی فیلم‌ها' : 'منوی سریال‌ها'}
         ref={button => { if (button) triggers.current[kind] = button; }}
-        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors ${navColor} ${kind === 'movie' ? 'w-6 shrink-0 justify-center' : `${width} relative -start-2 sm:-start-6`}`}
+        className={`inline-flex min-h-11 w-6 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors ${kind === 'series' ? 'relative -inset-s-2 sm:-inset-s-6' : ''} ${navColor}`}
         onClick={event => {
           cancelClose();
           const keepHoverOpen = event.detail > 0 && openedByHover.current && expanded;
           openedByHover.current = false;
           setOpen(expanded && !keepHoverOpen ? null : kind);
-        }}>
-        {kind === 'series' && <><HomeIcon name={kind} /><span>{label}</span></>}
-      </button>
+        }} />
       <div id={`${triggerId}-panel`} aria-labelledby={triggerId} aria-hidden={!expanded}
-        className={`absolute inset-x-4 top-full z-10 pt-2 sm:inset-x-8 lg:inset-x-auto lg:start-0 lg:w-96 motion-safe:transition-opacity motion-safe:duration-150 ${expanded ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+        className={`absolute inset-x-4 top-full z-10 pt-2 ${kind === 'series' ? 'sm:w-96 sm:inset-x-[calc(12px-1.5rem-7px)_auto]' : 'sm:inset-x-8 lg:inset-x-auto lg:start-0 lg:w-96'} motion-safe:transition-opacity motion-safe:duration-150 ${expanded ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         <div className="max-h-[50svh] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-[linear-gradient(145deg,#1d1d23,#121116_65%)] p-3 text-sm leading-snug text-white shadow-[0_12px_32px_#09060dcc]">
           <ul className="grid grid-cols-2 gap-2 lg:grid-cols-3">
             {genres.map(genre => <li key={genre} className={`grid min-h-11 place-items-center rounded-lg border border-white/10 bg-[#1d1d23] px-2 py-2 text-center ${tileHover}`}>{genre}</li>)}
