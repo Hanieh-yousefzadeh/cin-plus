@@ -77,7 +77,7 @@ export function CatalogMegaMenu({ pathname }: { pathname: string }) {
       }}>
       <Link href={route} aria-current={current ? 'page' : undefined}
         onClick={() => { cancelClose(); setOpen(null); }}
-        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors ${kind === 'movie' ? '[&_svg]:h-[21px] [&_svg]:w-5.5' : 'relative -start-2 sm:-start-6'} ${navColor}`}>
+        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors ${kind === 'movie' ? '[&_svg]:h-5.25 [&_svg]:w-5.5' : 'relative -inset-s-2 sm:-inset-s-6'} ${navColor}`}>
         <HomeIcon name={kind} /><span>{label}</span>
       </Link>
       <button type="button" id={triggerId} aria-expanded={expanded} aria-controls={`${triggerId}-panel`}
@@ -91,7 +91,7 @@ export function CatalogMegaMenu({ pathname }: { pathname: string }) {
           setOpen(expanded && !keepHoverOpen ? null : kind);
         }} />
       <div id={`${triggerId}-panel`} aria-labelledby={triggerId} aria-hidden={!expanded}
-        className={`absolute inset-x-4 top-full z-10 pt-2 ${kind === 'series' ? 'sm:w-96 sm:inset-x-[calc(12px-1.5rem-7px)_auto]' : 'sm:inset-x-8 lg:inset-x-auto lg:start-0 lg:w-96'} motion-safe:transition-opacity motion-safe:duration-150 ${expanded ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
+        className={`absolute inset-x-4 top-full z-10 pt-2 ${kind === 'series' ? 'sm:w-96 sm:inset-x-[calc(12px-1.5rem-7px)_auto]' : 'sm:inset-x-8 lg:inset-x-auto lg:inset-s-0 lg:w-96'} motion-safe:transition-opacity motion-safe:duration-150 ${expanded ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
         <div className="max-h-[50svh] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-[linear-gradient(145deg,#1d1d23,#121116_65%)] p-3 text-sm leading-snug text-white shadow-[0_12px_32px_#09060dcc]">
           <ul className="grid grid-cols-2 gap-2 lg:grid-cols-3">
             {genres.map(genre => <li key={genre} className={`grid min-h-11 place-items-center rounded-lg border border-white/10 bg-[#1d1d23] px-2 py-2 text-center ${tileHover}`}>{genre}</li>)}
