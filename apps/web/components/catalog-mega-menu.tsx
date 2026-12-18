@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import Link from 'next/link';
 import { HomeIcon } from './home-icon';
 
 const genres = ['درام', 'کمدی', 'عاشقانه', 'اکشن', 'جنایی', 'ترسناک', 'هیجان‌انگیز', 'علمی‌تخیلی', 'انیمیشن'];
@@ -11,7 +12,8 @@ const menus = [
 type Kind = (typeof menus)[number]['kind'];
 const tileHover = 'cursor-pointer hover:bg-[#26262c] hover:border-[#9747ff]/55 hover:shadow-[0_0_8px_#9747ff20] motion-safe:transition-[background-color,border-color,box-shadow] motion-safe:duration-150';
 
-export function CatalogMegaMenu() {
+export function CatalogMegaMenu({ pathname }: { pathname: string }) {
+  const useWesternDigits = pathname === '/movies';
   const id = useId();
   const [open, setOpen] = useState<Kind | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -49,8 +51,12 @@ export function CatalogMegaMenu() {
 
   return menus.map(({ kind, label, width, featured }) => {
     const expanded = open === kind;
+    const route = kind === 'movie' ? '/movies' : '/series';
+    const current = pathname === route || pathname.startsWith(route + '/');
+    const active = expanded || current;
     const triggerId = `${id}-${kind}`;
-    return <div key={kind} className="lg:relative"
+    const navColor = active ? 'text-white [&_svg_path]:stroke-[#5915ba]' : 'text-[#939393] [&_svg_path]:stroke-current';
+    return <div key={kind} className="flex items-center lg:relative"
       onPointerEnter={event => {
         if (event.pointerType !== 'mouse') return;
         cancelClose();
@@ -69,16 +75,22 @@ export function CatalogMegaMenu() {
         cancelClose();
         setOpen(current => current === kind ? null : current);
       }}>
+      {kind === 'movie' && <Link href={route} aria-current={current ? 'page' : undefined}
+        onClick={() => { cancelClose(); setOpen(null); }}
+        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors [&_svg]:h-[21px] [&_svg]:w-5.5 ${navColor}`}>
+        <HomeIcon name="movie" /><span>{label}</span>
+      </Link>}
       <button type="button" id={triggerId} aria-expanded={expanded} aria-controls={`${triggerId}-panel`}
+        aria-label={kind === 'movie' ? 'منوی فیلم‌ها' : undefined}
         ref={button => { if (button) triggers.current[kind] = button; }}
-        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm text-[#939393] hover:text-white aria-expanded:text-white [&_svg_path]:stroke-current ${width}`}
+        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm motion-safe:transition-colors motion-safe:[&_svg_path]:transition-colors ${navColor} ${kind === 'movie' ? 'w-6 shrink-0 justify-center' : `${width} relative -start-2 sm:-start-6`}`}
         onClick={event => {
           cancelClose();
           const keepHoverOpen = event.detail > 0 && openedByHover.current && expanded;
           openedByHover.current = false;
           setOpen(expanded && !keepHoverOpen ? null : kind);
         }}>
-        <HomeIcon name={kind} />{label}
+        {kind === 'series' && <><HomeIcon name={kind} /><span>{label}</span></>}
       </button>
       <div id={`${triggerId}-panel`} aria-labelledby={triggerId} aria-hidden={!expanded}
         className={`absolute inset-x-4 top-full z-10 pt-2 sm:inset-x-8 lg:inset-x-auto lg:start-0 lg:w-96 motion-safe:transition-opacity motion-safe:duration-150 ${expanded ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
@@ -87,7 +99,7 @@ export function CatalogMegaMenu() {
             {genres.map(genre => <li key={genre} className={`grid min-h-11 place-items-center rounded-lg border border-white/10 bg-[#1d1d23] px-2 py-2 text-center ${tileHover}`}>{genre}</li>)}
           </ul>
           <ul className="mt-3 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
-            {featured.map(category => <li key={category} className={`grid min-h-11 place-items-center rounded-lg border border-[#9747ff]/30 bg-[#1d1d23] px-2 py-2 text-center ${tileHover}`}>{category}</li>)}
+            {featured.map(category => <li key={category} className={`grid min-h-11 place-items-center rounded-lg border border-[#9747ff]/30 bg-[#1d1d23] px-2 py-2 text-center ${tileHover}${useWesternDigits ? ' western-digits' : ''}`}>{useWesternDigits ? category.replace('۲۵۰', '250') : category}</li>)}
           </ul>
         </div>
       </div>
