@@ -121,8 +121,9 @@ function displayName(names: Intl.DisplayNames, value: string) {
   try { return names.of(value) ?? value; } catch { return value; }
 }
 
-export async function Movies({ query }: { query: MovieQuery }) {
-  const type = query.type === 'movie' || query.type === 'series' ? query.type : '';
+export async function Movies({ query, pathname = '/movies' }: { query: MovieQuery; pathname?: '/movies' | '/series' }) {
+  const seriesPage = pathname === '/series';
+  const type = seriesPage ? 'series' : query.type === 'movie' || query.type === 'series' ? query.type : '';
   const editionOption = editions.find(([value]) => value === query.edition);
   const edition = editionOption?.[0];
   let orderedSlots: (MovieWithGenres | null)[];
@@ -130,7 +131,7 @@ export async function Movies({ query }: { query: MovieQuery }) {
     const items = await loadCatalog(type === 'series' ? 'series' : 'movie');
     orderedSlots = type === 'series' ? items : accessibleMovieSlots(items);
   } catch {
-    return <p role="alert" className="rounded-xl bg-[#2f2f31] p-5">دریافت فیلم‌ها ممکن نشد. <Link href="/movies" className="cursor-pointer underline">تلاش دوباره</Link></p>;
+    return <p role="alert" className="rounded-xl bg-[#2f2f31] p-5">{seriesPage ? 'دریافت سریال‌ها ممکن نشد.' : 'دریافت فیلم‌ها ممکن نشد.'} <Link href={pathname} className="cursor-pointer underline">تلاش دوباره</Link></p>;
   }
 
   const movies = orderedSlots.filter(movie => movie !== null);
@@ -155,7 +156,7 @@ export async function Movies({ query }: { query: MovieQuery }) {
     selected.set('yearMin', String(minimum));
     selected.set('yearMax', String(maximum));
   }
-  if (type) selected.set('type', type);
+  if (type && !seriesPage) selected.set('type', type);
   if (edition) selected.set('edition', edition);
   for (const { key } of filters) {
     const value = query[key];
@@ -199,11 +200,11 @@ export async function Movies({ query }: { query: MovieQuery }) {
   function href(number: number) {
     const params = new URLSearchParams(selected);
     if (number > 1) params.set('page', String(number));
-    return params.size ? `/movies?${params}` : '/movies';
+    return params.size ? `${pathname}?${params}` : pathname;
   }
 
   const chips = [
-    ...(type ? [{ keys: ['type'], category: 'نوع محتوا', label: type === 'series' ? 'سریال' : 'فیلم' }] : []),
+    ...(type && !seriesPage ? [{ keys: ['type'], category: 'نوع محتوا', label: type === 'series' ? 'سریال' : 'فیلم' }] : []),
     ...filters.flatMap(({ key, label, options }) => {
       const value = selected.get(key);
       return value ? [{ keys: [key], category: label, label: options.find(([id]) => id === value)?.[1] ?? 'نامشخص' }] : [];
@@ -222,7 +223,7 @@ export async function Movies({ query }: { query: MovieQuery }) {
         const params = new URLSearchParams(selected);
         for (const key of keys) params.delete(key);
         return <li key={keys[0]} className="min-w-0">
-          <Link href={params.size ? `/movies?${params}` : '/movies'} aria-label={`حذف فیلتر ${category}: ${label}`}
+          <Link href={params.size ? `${pathname}?${params}` : pathname} aria-label={`حذف فیلتر ${category}: ${label}`}
             className="inline-flex min-h-10 max-w-full cursor-pointer items-center gap-2 rounded-lg border border-[#a879ee] bg-[#272728] px-3 text-sm text-white hover:border-[#7754AC] motion-safe:transition-colors">
             <bdi className="western-digits wrap-anywhere">{westernDigits(label)}</bdi>
             <span aria-hidden="true" className="text-lg leading-none text-[#a879ee]">×</span>
@@ -232,13 +233,13 @@ export async function Movies({ query }: { query: MovieQuery }) {
     </ul>;
 
   return <>
-    <MovieFiltersForm key={`${selected}:${page}`} applied={selected.size > 0} appliedChips={appliedChips}
+    <MovieFiltersForm key={`${pathname}:${selected}:${page}`} pathname={pathname} applied={selected.size > 0} appliedChips={appliedChips}
       appliedSelectValues={Object.fromEntries([...selected].filter(([key]) => key === 'type' || key === 'edition' || filters.some(filter => filter.key === key)))}
       className="grid grid-cols-2 gap-3 rounded-2xl border border-[#2a2a2d] bg-[linear-gradient(#1a1a1a,#131316_65%,#1b162f)] p-3 shadow-[inset_0_1px_5px_#ffffff18] sm:grid-cols-3 lg:grid-cols-[repeat(6,minmax(0,1fr))_minmax(8rem,1.45fr)] lg:gap-5 lg:px-8 lg:py-4">
       {selected.has('language') && <input type="hidden" name="language" value={selected.get('language') ?? ''} />}
       <div className="relative min-w-0">
         <select name="type" aria-label="فیلم/سریال" className={`${filterClass} movies-filter-refined peer`} defaultValue="">
-          <option value="">فیلم/سریال</option>
+          <option value="">{seriesPage ? 'فیلم / سریال' : 'فیلم/سریال'}</option>
           <option value="movie">فیلم</option>
           <option value="series">سریال</option>
         </select>
@@ -284,7 +285,7 @@ export async function Movies({ query }: { query: MovieQuery }) {
           </p>
         </li>)}
       </ul>}
-    {matching.length > 0 && <nav dir="rtl" aria-label="صفحه‌بندی فیلم‌ها" className="mt-9 flex items-center justify-center-safe gap-2.5 overflow-x-auto p-1 lg:mt-11">
+    {matching.length > 0 && <nav dir="rtl" aria-label={seriesPage ? 'صفحه‌بندی سریال‌ها' : 'صفحه‌بندی فیلم‌ها'} className="mt-9 flex items-center justify-center-safe gap-2.5 overflow-x-auto p-1 lg:mt-11">
       {paginationItems(pages).map(item => <Link key={item} href={href(item)} aria-current={item === page ? 'page' : undefined}
           className={`${pageTile} ${pageLink} ${currentPageTile} western-digits w-12`}>{item}</Link>)}
       <span aria-current={page > 2 ? 'page' : undefined} aria-hidden={page <= 2 ? true : undefined} className={`${pageTile} ${currentPageTile} w-12.5`}>
