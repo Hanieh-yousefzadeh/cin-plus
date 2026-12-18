@@ -12,11 +12,158 @@
   --font-sans: "IRANYekanFN", Tahoma, Arial, sans-serif;
 }
 
+@font-face {
+  font-family: "Western Digits";
+  src: local("Arial"), local("Liberation Sans");
+  unicode-range: U+0030-0039;
+}
+
+.western-digits,
+select.western-digits option {
+  font-family: "Western Digits", var(--font-sans);
+}
+
 body {
   background: linear-gradient(180deg, #121116 0%, #121018 67%, #15111e 84%, #1d1033 100%) fixed;
   color: #fff;
   font-family: var(--font-sans);
   min-block-size: 100dvh;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .movies-filter,
+  .movies-filter::picker(select) {
+    appearance: base-select;
+  }
+
+  .movies-filter::picker-icon {
+    display: none;
+  }
+
+  .movies-filter-refined {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .movies-filter::picker(select) {
+    margin-block-start: 4px;
+    max-block-size: 15rem;
+    overflow-y: auto;
+    color: #fff;
+    background: #2f2f31;
+    border: 1px solid #424244;
+    border-radius: 10px;
+    scrollbar-width: thin;
+    scrollbar-color: #7754ac #2f2f31;
+  }
+
+  .movies-filter-refined::picker(select) {
+    min-inline-size: anchor-size(inline);
+    max-inline-size: anchor-size(inline);
+    inset-inline-start: anchor(start);
+    inset-inline-end: auto;
+    scrollbar-color: #55515d #2f2f31;
+  }
+
+  .movies-filter option {
+    min-block-size: 40px;
+    padding-inline: 16px;
+  }
+
+  .movies-filter option + option {
+    border-block-start: 1px solid #424244;
+  }
+
+  .movies-filter option:checked,
+  .movies-filter option:enabled:hover,
+  .movies-filter option:focus-visible {
+    background: #40384f;
+  }
+
+  .movies-filter option:disabled {
+    color: #bbb;
+  }
+
+  .movies-filter-refined option {
+    align-items: center;
+    padding-block: 0;
+    padding-inline-start: 12px;
+    transition: background-color 150ms, color 150ms;
+  }
+
+  .movies-filter-refined option:hover {
+    background: #40384f;
+    color: #fff;
+  }
+}
+
+.year-range-filter summary::-webkit-details-marker {
+  display: none;
+}
+
+.year-range-panel {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  inline-size: max(100%, 15rem);
+  padding: 16px;
+  border: 1px solid #424244;
+  border-radius: 10px;
+  background: #2f2f31;
+}
+
+.year-range-slider {
+  position: relative;
+  block-size: 32px;
+}
+
+.year-range-track {
+  position: absolute;
+  inset: 13px 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #55515d;
+}
+
+.year-range-fill {
+  position: absolute;
+  inset-block: 0;
+  background: #a879ee;
+}
+
+.year-range-slider input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  appearance: none;
+  pointer-events: none;
+  background: transparent;
+}
+
+.year-range-slider input:focus {
+  z-index: 1;
+}
+
+.year-range-slider input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  appearance: none;
+  border: 1px solid #c29bff;
+  border-radius: 50%;
+  background: #7754ac;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.year-range-slider input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #c29bff;
+  border-radius: 50%;
+  background: #7754ac;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .site-header {
