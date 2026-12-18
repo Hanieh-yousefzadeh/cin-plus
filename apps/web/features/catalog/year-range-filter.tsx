@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-export function MovieFiltersForm({ applied, appliedSelectValues, appliedChips, className, children }: {
+export function MovieFiltersForm({ pathname, applied, appliedSelectValues, appliedChips, className, children }: {
+  pathname: '/movies' | '/series';
   applied: boolean;
   appliedSelectValues: Record<string, string>;
   appliedChips: ReactNode;
@@ -19,13 +20,19 @@ export function MovieFiltersForm({ applied, appliedSelectValues, appliedChips, c
       <h2 className="text-[17.5px] text-[#FFFEFE]">جستجوی سریعتر</h2>
       {applied && <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
         {appliedChips}
-        <Link href="/movies" className="inline-flex min-h-10 cursor-pointer items-center whitespace-nowrap rounded-lg border bg-[#272728] px-4  text-sm text-[#b38eea] border-[#7754AC] motion-safe:transition-colors"
+        <Link href={pathname} className="inline-flex min-h-10 cursor-pointer items-center whitespace-nowrap rounded-lg border bg-[#272728] px-4  text-sm text-[#b38eea] border-[#7754AC] motion-safe:transition-colors"
           onClick={() => setResetKey(key => key + 1)}>
           حذف همه فیلتر ها
         </Link>
       </div>}
     </div>
-    <form key={resetKey} action="/movies" method="get" className={className}
+    <form key={resetKey} action={pathname} method="get" className={className}
+      onChange={event => {
+        const control = event.target;
+        if (pathname === '/series' && control instanceof HTMLSelectElement && control.name === 'type' && control.value === 'movie') {
+          router.push('/movies');
+        }
+      }}
       onSubmit={event => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -37,8 +44,12 @@ export function MovieFiltersForm({ applied, appliedSelectValues, appliedChips, c
           if (!params.get(key)) params.set(key, value);
         }
         params.delete('page');
-        for (const select of form.querySelectorAll('select')) select.value = '';
-        router.push(params.size ? '/movies?' + params.toString() : '/movies');
+        const destination = pathname === '/series' && params.get('type') === 'movie' ? '/movies' : pathname;
+        if (destination === '/series') params.delete('type');
+        for (const select of form.querySelectorAll('select')) {
+          select.value = '';
+        }
+        router.push(params.size ? destination + '?' + params.toString() : destination);
       }}>
       {children}
     </form>
