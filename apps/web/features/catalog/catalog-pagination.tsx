@@ -15,7 +15,7 @@ export function CatalogPagination({ page, pages, href, label }: {
   href: (page: number) => string;
   label: string;
 }) {
-  return <nav dir="rtl" aria-label={label} className="mt-9 flex items-center justify-center-safe gap-2.5 overflow-x-auto p-1 lg:mt-11">
+  return <nav dir="rtl" aria-label={label} className="mt-9 flex items-center justify-center lg:pl-60 gap-2.5 overflow-x-auto p-1 lg:mt-11">
       {paginationItems(pages).map(item => <Link key={item} href={href(item)} aria-current={item === page ? 'page' : undefined}
           className={`${pageTile} ${pageLink} ${currentPageTile} western-digits w-12`}>{item}</Link>)}
       <span aria-current={page > 2 ? 'page' : undefined} aria-hidden={page <= 2 ? true : undefined} className={`${pageTile} ${currentPageTile} w-12.5`}>
