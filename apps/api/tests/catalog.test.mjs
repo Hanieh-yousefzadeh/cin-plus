@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { creditInput, draft, opaqueFileKey, personInput, slug } from '../src/catalog/input.ts';
+
+test('person input accepts an empty surname only for a matching mononym', () => {
+  const mononym = { firstName: 'Aimyon', lastName: '', fullName: 'Aimyon', imageKey: 'assets/pending/aimyon.jpeg' };
+  const result = personInput(mononym);
+  assert.equal(result.first_name, 'Aimyon');
+  assert.equal(result.last_name, '');
+  assert.equal(result.full_name, 'Aimyon');
+  for (const overrides of [
+    { fullName: undefined }, { fullName: 'Other' }, { lastName: ' ' }, { lastName: null },
+    { firstName: 'Two Names', fullName: 'Two Names' },
+  ]) {
+    assert.throws(() => personInput({ ...mononym, ...overrides }), { status: 400 });
+  }
+});
 import { discoveryQuery, peopleDirectory, peopleQuery, publicVisible } from '../src/catalog/discovery.ts';
 import { openApiDocument } from '../src/openapi.ts';
 

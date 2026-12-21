@@ -142,7 +142,9 @@ const relationList = { type: 'array', maxItems: 100, items: id };
 const fullPersonName = { ...nameInput, maxLength: 240, nullable: true };
 const homepagePersonName = { ...nameInput, nullable: true };
 const personFields = {
-  firstName: nameInput, lastName: nameInput, imageKey: storageKey,
+  firstName: nameInput,
+  lastName: { ...nameInput, description: 'For a verified mononym only, pass an empty string and set firstName and fullName to the same single name.' },
+  imageKey: storageKey,
   fullName: fullPersonName, homepageDisplayName: homepagePersonName,
 };
 const person = { type: 'object', properties: {
