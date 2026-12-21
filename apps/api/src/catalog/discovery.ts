@@ -161,6 +161,37 @@ export function personResult(person: { id: string; first_name: string; last_name
     path: '/catalog/people/' + person.id };
 }
 
+export function peopleQuery(input: unknown) {
+  const body = fields(input, ['q', 'role', 'limit', 'offset']);
+  const role = body.role === '' ? undefined : body.role;
+  if (role !== undefined && role !== 'actor' && role !== 'director') invalid();
+  return {
+    q: body.q === undefined || body.q === '' ? '' : text(body.q, 160),
+    role,
+    limit: body.limit === undefined ? 24 : queryInteger(body.limit, 1, 100),
+    offset: body.offset === undefined ? 0 : queryInteger(body.offset, 0, 100_000),
+  };
+}
+
+export async function peopleDirectory(tx: Transaction, { q, role, limit, offset }: ReturnType<typeof peopleQuery>) {
+  const visibleCredit = { role: { in: ['actor', 'director'] }, item: publicVisible };
+  const where: Prisma.PersonWhereInput = {
+    credits: { some: { ...visibleCredit, ...(role ? { role } : {}) } },
+    AND: q ? q.split(/\s+/u).map(part => ({ OR: [
+      { first_name: contains(part) }, { last_name: contains(part) },
+      { full_name: contains(part) }, { homepage_display_name: contains(part) },
+    ] })) : undefined,
+  };
+  const rows = await tx.person.findMany({ where, orderBy: [{ last_name: 'asc' }, { first_name: 'asc' }, { id: 'asc' }],
+    take: limit, skip: offset, include: { credits: { where: visibleCredit, select: { role: true } } } });
+  const total = await tx.person.count({ where });
+  return { people: rows.map(person => ({
+    ...personResult(person), fullName: person.full_name,
+    displayName: person.full_name ?? `${person.first_name} ${person.last_name}`,
+    roles: (['actor', 'director'] as const).filter(role => person.credits.some(credit => credit.role === role)),
+  })), total };
+}
+
 export async function personProfile(tx: Transaction, id: string) {
   const person = await tx.person.findUnique({ where: { id } });
   if (!person) missing();

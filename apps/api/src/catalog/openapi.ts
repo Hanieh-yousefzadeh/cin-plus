@@ -226,6 +226,23 @@ export const discoveryPaths = {
     parameters: [query('q', { type: 'string', minLength: 1, maxLength: 160 }, true),
       query('type', { type: 'string', enum: ['movie', 'series'] }), ...filters],
     responses: { ...errors, '200': discoveryResponse } } },
+  '/catalog/people': { get: {
+    summary: 'فهرست بازیگران و کارگردانان آثار منتشرشده',
+    parameters: [query('q', { type: 'string', maxLength: 160 }),
+      query('role', { type: 'string', enum: ['actor', 'director'] }),
+      query('limit', { type: 'integer', minimum: 1, maximum: 100, default: 24 }),
+      query('offset', { type: 'integer', minimum: 0, maximum: 100000, default: 0 })],
+    responses: { ...errors, '200': jsonResponse('فهرست اشخاص', {
+      type: 'object', required: ['people', 'total'], properties: {
+        total: { type: 'integer', minimum: 0 }, people: { type: 'array', items: {
+          type: 'object', required: ['id', 'firstName', 'lastName', 'imageKey', 'path', 'fullName', 'displayName', 'roles'], properties: {
+            ...personSummary.properties, fullName: fullPersonName, displayName: { type: 'string' },
+            roles: { type: 'array', items: publicCredit.properties.role },
+          },
+        } },
+      },
+    }) },
+  } },
   '/catalog/people/{id}': { get: { summary: 'پروفایل شخص و آثار قابل نمایش', parameters: [pathId()],
     responses: { ...errors, '200': jsonResponse('پروفایل', { type: 'object', properties: {
       ...personSummary.properties, fullName: fullPersonName, works: { type: 'array', items: publicItemSchema },

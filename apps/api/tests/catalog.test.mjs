@@ -1,8 +1,47 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { creditInput, draft, opaqueFileKey, personInput, slug } from '../src/catalog/input.ts';
-import { discoveryQuery } from '../src/catalog/discovery.ts';
+import { discoveryQuery, peopleDirectory, peopleQuery, publicVisible } from '../src/catalog/discovery.ts';
 import { openApiDocument } from '../src/openapi.ts';
+
+test('public people directory validates search, role, and pagination independently', () => {
+  assert.deepEqual(peopleQuery({ q: '', role: '' }), { q: '', role: undefined, limit: 24, offset: 0 });
+  assert.deepEqual(peopleQuery({ q: ' Casey ', role: 'director', limit: '1', offset: '2' }),
+    { q: 'Casey', role: 'director', limit: 1, offset: 2 });
+  for (const input of [{ role: 'writer' }, { limit: '101' }, { offset: '-1' }, { q: ['Casey'] }, { type: 'movie' }]) {
+    assert.throws(() => peopleQuery(input), { status: 400 });
+  }
+  const operation = openApiDocument.paths['/catalog/people'].get;
+  assert.deepEqual(operation.responses['200'].content['application/json'].schema.required, ['people', 'total']);
+});
+
+test('people directory pages and counts people with the same visible-credit predicate', async () => {
+  const person = {
+    id: 'person', first_name: 'Casey', last_name: 'Test', full_name: 'Casey Morgan Test',
+    homepage_display_name: 'Stage Name', image_key: 'portrait',
+    credits: [{ role: 'director' }, { role: 'actor' }, { role: 'actor' }],
+  };
+  let where;
+  const tx = { person: {
+    findMany: async (query) => {
+      where = query.where;
+      assert.deepEqual(where.credits.some, { role: 'actor', item: publicVisible });
+      assert.match(JSON.stringify(where.AND), /full_name.*Morgan.*homepage_display_name/);
+      assert.deepEqual(query.include.credits.where.item, publicVisible);
+      assert.deepEqual(query.orderBy, [{ last_name: 'asc' }, { first_name: 'asc' }, { id: 'asc' }]);
+      assert.equal(query.skip, 24);
+      assert.equal(query.take, 24);
+      return [person];
+    },
+    count: async (query) => {
+      assert.deepEqual(query.where, where);
+      return 25;
+    },
+  } };
+  const result = await peopleDirectory(tx, peopleQuery({ q: 'Morgan', role: 'actor', offset: '24' }));
+  assert.equal(result.total, 25);
+  assert.deepEqual(result.people.map(row => [row.id, row.displayName, row.roles]), [['person', 'Casey Morgan Test', ['actor', 'director']]]);
+});
 
 test('person names support distinct full and homepage names without changing legacy requirements', () => {
   const base = { firstName: 'Zendaya', lastName: 'Coleman', imageKey: 'people/portrait.png' };
