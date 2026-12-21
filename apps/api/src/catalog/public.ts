@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Transaction } from '../user-auth/service.ts';
 import { slug, uuid } from './input.ts';
-import { currentUrl, discover, discoveryQuery, personProfile, publicChildren, publicItem, publicRelations, urlSegment } from './discovery.ts';
+import { currentUrl, discover, discoveryQuery, peopleDirectory, peopleQuery, personProfile, publicChildren, publicItem, publicRelations, urlSegment } from './discovery.ts';
 import { endpoint } from './routes.ts';
 import { missing } from './service.ts';
 
@@ -23,6 +23,10 @@ for (const [path, search] of [['/items', false], ['/search', true]] as const) {
     response.json(await db.$transaction(tx => discover(tx, query), { isolationLevel: 'RepeatableRead' }));
   }));
 }
+publicCatalogRouter.get('/people', endpoint(async (db, request, response) => {
+  const query = peopleQuery(request.query);
+  response.json(await db.$transaction(tx => peopleDirectory(tx, query), { isolationLevel: 'RepeatableRead' }));
+}));
 publicCatalogRouter.get('/people/:id', endpoint(async (db, request, response) => {
   const id = uuid(request.params.id);
   response.json(await db.$transaction(tx => personProfile(tx, id), { isolationLevel: 'RepeatableRead' }));

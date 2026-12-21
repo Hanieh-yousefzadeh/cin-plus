@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { CarouselArrow } from '../../components/carousel-arrow';
 import type { Person } from './api';
@@ -59,7 +60,9 @@ export function Stars({ people }: { people: readonly Person[] }) {
           className="grid snap-x snap-mandatory auto-cols-[var(--portrait)] grid-flow-col gap-x-(--gap) overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {people.map(person => (
-            <li key={person.id} className="min-w-0 cursor-pointer snap-start text-center">
+            <li key={person.id} className="min-w-0 snap-start text-center">
+              <Link href={`/stars/${person.id}`} prefetch={false}
+                className="block rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#a879ee]">
               <div
                 className="relative aspect-square overflow-hidden rounded-full [&_img]:object-top data-[framing=ronan]:[&_img]:origin-[25%_0%] data-[framing=ronan]:[&_img]:scale-125"
                 data-framing={person.firstName === 'Saoirse' && person.lastName === 'Ronan' ? 'ronan' : undefined}
@@ -72,6 +75,7 @@ export function Stars({ people }: { people: readonly Person[] }) {
               <p className="mt-4 text-sm leading-relaxed text-white wrap-anywhere">
                 <bdi>{person.homepageDisplayName ?? `${person.firstName} ${person.lastName}`.trim()}</bdi>
               </p>
+              </Link>
             </li>
           ))}
         </ul>

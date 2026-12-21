@@ -231,7 +231,8 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     };
     genre = await create('genres', { name: 'Drama' }, genreIds);
     const category = await create('categories', { name: 'Drama' }, categoryIds);
-    person = await create('people', { firstName: 'Casey', lastName: 'Catalog Test', imageKey: 'images/casey' }, personIds);
+    person = await create('people', { firstName: 'Casey', lastName: 'Catalog Test', fullName: 'Casey Morgan Catalog Test',
+      homepageDisplayName: 'Catalog Stage Name', imageKey: 'images/casey' }, personIds);
     const other = await create('people', { firstName: 'Casey', lastName: 'Catalog Test', imageKey: 'images/other' }, personIds);
     const itemUrl = admin + '/items/' + series.id;
     assert.equal((await call(itemUrl + '/genres', 'PUT', { ids: [genre.id] })).status, 204);
@@ -250,6 +251,30 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     assert.equal(relations.categories[0].category.id, category.id);
     assert.deepEqual(relations.credits.map(row => [row.person_id, row.role]), credits.map(row => [row.personId, row.role]));
     assert.equal(relations.trailer.media_key, 'trailers/test');
+
+    const hidden = await create('people', { firstName: 'Casey', lastName: 'Catalog Test', imageKey: 'images/hidden' }, personIds);
+    assert.equal((await call(admin + '/items/' + movie.id + '/credits', 'PUT', {
+      credits: [{ personId: hidden.id, role: 'actor' }],
+    })).status, 204);
+    const directory = async (filters) => {
+      const response = await call('/catalog/people?' + new URLSearchParams(filters), 'GET', undefined, null);
+      assert.equal(response.status, 200);
+      return response.data;
+    };
+    const orderedIds = [person.id, other.id].sort();
+    for (const offset of [0, 1, 2]) {
+      const page = await directory({ q: 'casey catalog test', limit: '1', offset: String(offset) });
+      assert.equal(page.total, 2);
+      assert.deepEqual(page.people.map(row => row.id), orderedIds.slice(offset, offset + 1));
+    }
+    assert.equal((await directory({ q: 'casey catalog test', role: 'actor' })).total, 2);
+    assert.deepEqual((await directory({ q: 'casey catalog test', role: 'director' })).people.map(row => row.id), [person.id]);
+    for (const q of ['morgan', 'stage name']) {
+      const result = await directory({ q });
+      assert.equal(result.total, 1);
+      assert.equal(result.people[0].id, person.id);
+      assert.deepEqual(result.people[0].roles, ['actor', 'director']);
+    }
     assert.equal((await call(admin + '/people/' + other.id, 'DELETE')).status, 400);
     assert.equal((await call(admin + '/people/' + other.id + '?confirm=true', 'DELETE')).status, 204);
     assert.equal(await db.credit.count({ where: { person_id: other.id } }), 0);
@@ -302,6 +327,7 @@ test('Catalog API on isolated PostgreSQL', { timeout: 35_000 }, async t => {
     const personUrl = '/catalog/people/' + person.id;
     assert.deepEqual((await call(personUrl)).data.works.map(row => row.id), [series.id]);
     assert.equal((await call(seriesAdmin + '/delete', 'POST')).status, 204);
+    assert.deepEqual((await call('/catalog/people?q=Catalog%20Stage%20Name')).data, { people: [], total: 0 });
     assert.deepEqual((await call(common + 'type=episode')).data.items, []);
     assert.deepEqual((await call('/catalog/search?q=Test%20Series')).data.items, []);
     assert.deepEqual((await call(personUrl)).data.works, []);
