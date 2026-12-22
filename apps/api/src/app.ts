@@ -12,6 +12,7 @@ import { adminSubscriptionPeriodRouter } from './subscription-periods/admin-rout
 import type { PaymentGateway } from './subscription-payments/gateway.ts';
 import { createSubscriptionPaymentRouter } from './subscription-payments/routes.ts';
 import { createCatalogAssetRouters } from './catalog/assets.ts';
+import { adminCollectionsRouter, publicCollectionsRouter } from './catalog/collections.ts';
 import { publicCatalogRouter } from './catalog/public.ts';
 import { createAdminCatalogRouter } from './catalog/routes.ts';
 import { adminContentRequestRouter, userContentRequestRouter } from './content-requests/routes.ts';
@@ -74,10 +75,12 @@ export function createApp(
   app.use('/admin/finance', financeRouter);
   app.use('/admin/comments', adminCommentRouter);
   app.use('/admin/content-requests', adminContentRequestRouter);
+  app.use('/admin/catalog/collections', adminCollectionsRouter);
   app.use('/admin/catalog', catalogAssets.admin);
   app.use('/admin/catalog', createAdminCatalogRouter());
   app.use('/catalog', catalogInteractionRouter);
   app.use('/catalog', catalogCommentRouter);
+  app.use('/catalog/collections', publicCollectionsRouter);
   app.use('/catalog', publicCatalogRouter);
   app.use('/catalog', catalogAssets.publicAssets);
   app.use('/admin/media', createMediaRouter(mediaStorage));

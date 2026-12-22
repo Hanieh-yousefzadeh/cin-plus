@@ -191,6 +191,7 @@ model CatalogItem {
 
   homepage_slider   HomepageSliderItem?
   homepage_sections HomepageSectionItem[]
+  collection_items  CollectionItem[]
 
   @@unique([id, kind])
   @@index([release_year])
@@ -198,6 +199,31 @@ model CatalogItem {
   @@index([age_rating])
   @@index([countries], type: Gin)
   @@index([languages], type: Gin)
+}
+
+model Collection {
+  id           String           @id @db.Uuid
+  slug         String           @unique
+  title        String
+  description  String?
+  banner_key   String?
+  published_at DateTime?        @db.Timestamptz(6)
+  deleted_at   DateTime?        @db.Timestamptz(6)
+  revision     Int              @default(0)
+  items        CollectionItem[]
+}
+
+model CollectionItem {
+  collection_id   String      @db.Uuid
+  catalog_item_id String      @db.Uuid
+  catalog_kind    String
+  position        Int
+  collection      Collection  @relation(fields: [collection_id], references: [id], onDelete: Cascade)
+  item            CatalogItem @relation(fields: [catalog_item_id, catalog_kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([collection_id, catalog_item_id])
+  @@unique([collection_id, position])
+  @@index([catalog_item_id])
 }
 
 model SeriesDetail {
@@ -213,6 +239,7 @@ model Season {
   id            String         @id @db.Uuid
   series_id     String         @db.Uuid
   season_number Int
+  image_key     String?
   published_at  DateTime?      @db.Timestamptz(6)
   deleted_at    DateTime?      @db.Timestamptz(6)
   series        SeriesDetail   @relation(fields: [series_id], references: [catalog_item_id], onDelete: Restrict, onUpdate: NoAction)

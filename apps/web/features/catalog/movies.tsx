@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { MovieFiltersForm, YearRangeFilter } from './year-range-filter';
 import { HomeIcon } from '../../components/home-icon';
 import { apiUrl } from '../homepage/api';
-import { Artwork } from '../homepage/artwork';
+import { MovieCard, westernDigits } from './movie-card';
 import { accessibleMovieSlots, moviePageSize as pageSize, movieSlots } from './movie-order';
 
 type Genre = { id: string; name: string };
@@ -23,14 +23,7 @@ export type MovieQuery = Record<string, string | string[] | undefined>;
 const batchSize = 100;
 const configuredMovieIds = new Set(movieSlots);
 
-function westernDigits(text: string) {
-  return text.replace(/[\u0660-\u0669\u06f0-\u06f9]/gu, digit => {
-    const code = digit.charCodeAt(0);
-    return String(code - (code >= 0x06f0 ? 0x06f0 : 0x0660));
-  });
-}
-
-async function readCatalog<T>(path: string): Promise<T> {
+export async function readCatalog<T>(path: string): Promise<T> {
   const response = await fetch(apiUrl(path), { cache: 'no-store', signal: AbortSignal.timeout(5000), redirect: 'error' });
   if (!response.ok) throw new Error('Catalog request failed.');
   return response.json();
@@ -266,17 +259,7 @@ export async function Movies({ query, pathname = '/movies' }: { query: MovieQuer
       <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-6 lg:gap-x-6 lg:gap-y-10">
         {visible.map((movie, index) => movie === null
           ? <li key={`unavailable-${index}`} aria-hidden="true" className="aspect-194/250 min-w-0" />
-          : <li key={movie.id} className="group min-w-0" tabIndex={movie.genres.length ? 0 : undefined}>
-          <div className="relative aspect-194/250 overflow-hidden rounded-2xl">
-            <Artwork src={movie.imageKey ? `/assets/items/${movie.id}` : undefined} sizes="(min-width: 1024px) 194px, (min-width: 640px) 30vw, 45vw" />
-            {movie.genres.length > 0 && <ul className="absolute inset-0 flex flex-wrap content-center justify-center gap-2 overflow-auto bg-black/75 p-3 text-center text-xs opacity-0 group-hover:opacity-100 group-focus:opacity-100 motion-safe:transition-opacity sm:text-sm">
-              {movie.genres.map(genre => <li key={genre.id} className="western-digits rounded border border-white/80 px-2 py-1.5">{westernDigits(genre.name)}</li>)}
-            </ul>}
-          </div>
-          <p dir="auto" className="mt-4 wrap-anywhere text-center text-sm leading-loose font-medium">
-            <bdi className="western-digits">{westernDigits(movie.title)}</bdi>{movie.year !== null && <> <bdi className="font-[Arial,sans-serif] text-neutral-400">{movie.year}</bdi></>}
-          </p>
-        </li>)}
+          : <MovieCard key={movie.id} movie={movie} />)}
       </ul>}
     {matching.length > 0 && <CatalogPagination page={page} pages={pages} href={href}
       label={seriesPage ? 'صفحه‌بندی سریال‌ها' : 'صفحه‌بندی فیلم‌ها'} />}

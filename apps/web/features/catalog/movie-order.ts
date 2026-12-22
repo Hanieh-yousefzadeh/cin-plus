@@ -81,6 +81,45 @@ export const movieSlots: readonly (string | null)[] = [
   'a46611ad-3588-4ca0-86d5-d5e28f16f613', // palm-springs
   '2ad5e2c9-6501-421a-b005-8e38f9bfe63b', // all-we-imagine-as-light
   '05619e00-263f-4dbf-928b-12d2c8835eec', // challengers
+  // MCU additions, newest theatrical release first.
+  '090f5cc8-7cf9-4463-912e-658586ebf106', // avengers-doomsday
+  'edb2c4b4-766c-4ee5-85ee-7f8d7aefb4d7', // the-fantastic-four-first-steps
+  'c1eead6f-2df0-4801-a93d-e7f2b8de467e', // thunderbolts
+  '5cace865-f116-46ed-8076-835190be5f4c', // captain-america-brave-new-world
+  'f8cafe7a-ea02-4c8b-b47b-beaaa9d19700', // deadpool-wolverine
+  '9135c677-b42d-4302-b736-fd201c4f47d3', // the-marvels
+  '193ac5b5-343e-4bc3-9236-debb028447fc', // guardians-of-the-galaxy-vol-3
+  '6cbcb671-ef3b-4c32-ba7b-1511353f3fc1', // ant-man-and-the-wasp-quantumania
+  '9e7cc3eb-763f-4b96-93f8-6956ae3e9c2f', // black-panther-wakanda-forever
+  'bc9a5511-eb66-4843-b0bc-e6fa37a615e4', // thor-love-and-thunder
+  'edbc0e96-419b-46e3-9117-48d55325fd1b', // doctor-strange-in-the-multiverse-of-madness
+  '7928ba79-ff60-4fd9-9123-a5874d973205', // spider-man-no-way-home
+  '4efb7b10-f928-4137-97a1-e1c2be683f9b', // eternals
+  '531966e8-423f-484c-90e3-4c8b3792bb43', // shang-chi-and-the-legend-of-the-ten-rings
+  '3e7a2541-907d-4350-be82-cadb6d3e2225', // black-widow
+  'f6d600e9-c12c-4091-9eb3-cbae63598d19', // spider-man-far-from-home
+  '89a36ccf-3ff7-4f70-bed4-212778b5ee84', // avengers-endgame
+  '44d3ca1b-8c29-4f2d-a8ff-c1c9ac1e990c', // captain-marvel
+  '922438ba-6eb5-479c-b51c-7ea6f9019c3f', // ant-man-and-the-wasp
+  '0bf23e3a-b7df-4bfd-a6f3-afda40363e8e', // avengers-infinity-war
+  '6a5f1756-7274-40fb-9433-5880ef669491', // black-panther
+  '9a3a9f53-10a9-4119-ac1b-3dde6c30a476', // thor-ragnarok
+  '2192a6b7-34b9-41e5-b285-3a0512b4e1b5', // spider-man-homecoming
+  'd4a82339-1206-440f-b317-a2c6fd2f058e', // guardians-of-the-galaxy-vol-2
+  'ce9b1e0d-6d90-4c63-8654-99c3b02c3bb8', // doctor-strange
+  '1f857816-ecfc-4510-809b-78a21af49a11', // captain-america-civil-war
+  '7da840c1-b35b-4e84-ad34-40979617ab97', // ant-man
+  'd5f8b1c4-d476-4a4b-b4b9-1ea02ff8c3ae', // avengers-age-of-ultron
+  '7e4b7e18-822b-448b-9611-2317692afa1b', // guardians-of-the-galaxy
+  'f765a879-fa52-4a6f-85af-f4a47e118456', // captain-america-the-winter-soldier
+  '3c1d782c-99af-4bdd-a91c-fcf327d0beec', // thor-the-dark-world
+  '9cd5ddfd-bf5a-4749-9a3c-4be521ec29e9', // iron-man-3
+  '9acd4bb9-4812-4ae7-b552-0a88007a35a2', // the-avengers
+  '97549971-caa3-4f31-b3c0-a7cb2ed58e30', // captain-america-the-first-avenger
+  '1180572f-fc34-4094-a1a6-5d57caa65937', // thor
+  'f914bf96-9ab6-4817-8729-e808eb66b51a', // iron-man-2
+  'cd6eece9-ac1a-43f0-80d0-856d291f18e9', // the-incredible-hulk
+  'b873e340-a714-454e-b347-d1a803251159', // iron-man
 ];
 
 export function accessibleMovieSlots<T extends { id: string }>(
