@@ -15,6 +15,7 @@ export function Hero({ items }: { items: Card[] }) {
     title: item.title,
     year: item.year,
     imdbScore: item.imdbScore,
+    path: item.path,
     artworkOnLeft: item.path === swanPath,
     image: item.imageKey ? '/assets/items/' + item.id : undefined,
   }))} />;

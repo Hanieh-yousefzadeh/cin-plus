@@ -6,7 +6,14 @@ import { CarouselArrow } from '../../components/carousel-arrow';
 import type { Person } from './api';
 import { Artwork } from './artwork';
 
-export function Stars({ people }: { people: readonly Person[] }) {
+type StarsProps = {
+  people: readonly Person[];
+  headingClassName?: string;
+};
+
+export function Stars({ people,
+  headingClassName = 'text-lg lg:text-xl',
+}: StarsProps) {
   const headingId = useId();
   const trackId = useId();
   const track = useRef<HTMLUListElement>(null);
@@ -50,7 +57,7 @@ export function Stars({ people }: { people: readonly Person[] }) {
 
   return (
     <section aria-labelledby={headingId} lang="fa" dir="rtl" className="@container">
-      <h2 id={headingId} className="mb-8 text-lg font-normal lg:mb-11 lg:text-xl">ستارگان</h2>
+      <h2 id={headingId} className={`mb-8 ${headingClassName} font-normal lg:mb-11`}>ستارگان</h2>
       <div className="relative [--visible:3] [--gap:0.75rem] [--portrait:calc((100cqw-(var(--visible)-1)*var(--gap))/var(--visible))] sm:[--visible:5] sm:[--gap:1rem] lg:[--visible:7] xl:[--visible:9] xl:[--gap:1.5rem]">
         <ul
           id={trackId}
