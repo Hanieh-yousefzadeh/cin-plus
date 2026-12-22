@@ -15,6 +15,7 @@ export const metadata = {
   year: { type: 'integer', minimum: 1, maximum: 9999, nullable: true },
   originalReleaseDate: { type: 'string', format: 'date', nullable: true },
   imdbScore: { type: 'number', minimum: 1, maximum: 10, nullable: true },
+  runtimeMinutes: { type: 'integer', minimum: 1, maximum: 2147483647, nullable: true },
   ageRating: { type: 'string', nullable: true },
   imageKey: { type: 'string', nullable: true },
 };
@@ -28,7 +29,8 @@ const upcomingMetadata = {
 export const itemSchema = { type: 'object', required: ['id', 'kind', 'title'], properties: {
   id, kind: { type: 'string', enum: ['movie', 'series', 'episode'] }, title: metadata.title,
   countries: metadata.country, languages: metadata.language, release_year: metadata.year, age_rating: metadata.ageRating,
-  image_key: metadata.imageKey, imdb_score: metadata.imdbScore, published_at: date, deleted_at: date,
+  image_key: metadata.imageKey, backdrop_key: metadata.imageKey, imdb_score: metadata.imdbScore,
+  runtime_minutes: metadata.runtimeMinutes, published_at: date, deleted_at: date,
   original_release_date: date, is_coming_soon: { type: 'boolean' }, synopsis: upcomingMetadata.synopsis,
   playable: { type: 'object', nullable: true, properties: { access_level: access, season_id: { ...id, nullable: true },
     episode_number: { type: 'integer', nullable: true } } },
@@ -122,6 +124,20 @@ const publicWorkDetail = { type: 'object', properties: {
   credits: { type: 'array', items: publicCredit }, guestCredits: { type: 'array', items: publicCredit },
   seasons: { type: 'array', items: seasonSummary },
 } };
+const publicRootDetail = { type: 'object', properties: {
+  ...publicWorkDetail.properties,
+  synopsis: upcomingMetadata.synopsis,
+  originalReleaseDate: metadata.originalReleaseDate,
+  imdbScore: metadata.imdbScore,
+  runtimeMinutes: metadata.runtimeMinutes,
+  backdropKey: metadata.imageKey,
+  related: { type: 'array', items: { type: 'object', properties: {
+    ...publicItemSchema.properties, genres: publicClassification, imdbScore: metadata.imdbScore,
+  } } },
+  collections: { type: 'array', items: { type: 'object', required: ['slug', 'title'], properties: {
+    slug: slugInput, title: metadata.title,
+  } } },
+} };
 export const publicDetailPaths = Object.fromEntries([
   ['/catalog/movies/{item}', ['item']],
   ['/catalog/series/{item}', ['item']],
@@ -131,7 +147,8 @@ export const publicDetailPaths = Object.fromEntries([
   summary: 'خواندن کاتالوگ منتشرشده از مسیر جاری یا تاریخی',
   parameters: (parameters as string[]).map(name => ({ name, in: 'path', required: true, schema: slugInput })),
   responses: { ...errors, '200': jsonResponse('جزئیات کاتالوگ', (parameters as string[]).length === 2
-    ? { type: 'object', properties: { ...seasonSummary.properties, episodes: { type: 'array', items: publicItemSchema } } } : publicWorkDetail),
+    ? { type: 'object', properties: { ...seasonSummary.properties, episodes: { type: 'array', items: publicItemSchema } } }
+    : (parameters as string[]).length === 1 ? publicRootDetail : publicWorkDetail),
   '301': { description: 'هدایت به مسیر جاری', headers: {
     Location: { schema: { type: 'string' } }, 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } },
   } } },

@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Transaction } from '../user-auth/service.ts';
 import { slug, uuid } from './input.ts';
-import { currentUrl, discover, discoveryQuery, peopleDirectory, peopleQuery, personProfile, publicChildren, publicItem, publicRelations, urlSegment } from './discovery.ts';
+import { currentUrl, discover, discoveryQuery, peopleDirectory, peopleQuery, personProfile, publicChildren, publicItem, publicRelations, publicVisible, urlSegment } from './discovery.ts';
 import { endpoint } from './routes.ts';
 import { missing } from './service.ts';
 
@@ -39,6 +39,26 @@ async function itemForRoute(tx: Transaction, id: string | null) {
   return item;
 }
 
+async function relatedTitles(tx: Transaction, id: string, genreIds: string[]) {
+  if (!genreIds.length) return [];
+  const rows = await tx.catalogItem.findMany({
+    where: { AND: [publicVisible, { id: { not: id }, kind: { in: ['movie', 'series'] },
+      genres: { some: { genre_id: { in: genreIds } } } }] },
+    include: { playable: true, urls: currentUrl, genres: {
+      orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }],
+      select: { genre: { select: { id: true, name: true } } },
+    } },
+    orderBy: [{ title: 'asc' }, { id: 'asc' }],
+    take: 12,
+  });
+  return rows.map(row => ({
+    ...publicItem(row),
+    path: `/catalog/${row.kind === 'movie' ? 'movies' : 'series'}/${urlSegment(row.urls[0].slug_key)}`,
+    genres: row.genres.map(({ genre }) => genre),
+    imdbScore: row.imdb_score,
+  }));
+}
+
 publicCatalogRouter.get(['/movies/:item', '/series/:item', '/series/:item/seasons/:season',
   '/series/:item/seasons/:season/episodes/:episode'], endpoint(async (db, request, response) => {
   const movie = request.path.startsWith('/movies/');
@@ -47,10 +67,26 @@ publicCatalogRouter.get(['/movies/:item', '/series/:item', '/series/:item/season
     const root = await itemForRoute(tx, rootRoute.catalog_item_id);
     if (root.kind !== (movie ? 'movie' : 'series')) missing();
     const rootPath = `/catalog/${movie ? 'movies' : 'series'}/${urlSegment(root.urls[0].slug_key)}`;
-    if (!request.params.season) return { path: rootPath, data: {
-      ...publicItem(root), ...await publicRelations(tx, root.id),
-      ...(!movie && { seasons: await publicChildren(tx, 'series', root.id, rootPath) }),
-    } };
+    if (!request.params.season) {
+      const relations = await publicRelations(tx, root.id);
+      const related = await relatedTitles(tx, root.id, relations.genres.map(genre => genre.id));
+      const memberships = await tx.collectionItem.findMany({
+        where: { catalog_item_id: root.id, collection: { published_at: { not: null }, deleted_at: null } },
+        orderBy: { collection: { slug: 'asc' } },
+        select: { collection: { select: { slug: true, title: true } } },
+      });
+      return { path: rootPath, data: {
+        ...publicItem(root), ...relations,
+        synopsis: root.synopsis,
+        originalReleaseDate: root.original_release_date?.toISOString().slice(0, 10) ?? null,
+        imdbScore: root.imdb_score,
+        runtimeMinutes: root.runtime_minutes,
+        backdropKey: root.backdrop_key,
+        related,
+        collections: memberships.map(({ collection }) => collection),
+        ...(!movie && { seasons: await publicChildren(tx, 'series', root.id, rootPath) }),
+      } };
+    }
 
     const seasonRoute = await lookup(tx, `series:${root.id}`, request.params.season);
     if (!seasonRoute.season_id) missing();

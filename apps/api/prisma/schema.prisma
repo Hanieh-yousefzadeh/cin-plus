@@ -167,6 +167,7 @@ model CatalogItem {
   kind         String
   title        String
   release_year Int?
+  runtime_minutes Int?
   original_release_date DateTime? @db.Date
   synopsis     String?
   is_coming_soon Boolean @default(false)
@@ -175,6 +176,7 @@ model CatalogItem {
   countries    String[]      @default([])
   languages    String[]      @default([])
   image_key    String?
+  backdrop_key String?
   published_at DateTime?     @db.Timestamptz(6)
   deleted_at   DateTime?     @db.Timestamptz(6)
   series       SeriesDetail?
