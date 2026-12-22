@@ -57,7 +57,7 @@ publicCatalogRouter.get(['/movies/:item', '/series/:item', '/series/:item/season
     const season = await tx.season.findUnique({ where: { id: seasonRoute.season_id, series_id: root.id }, include: { urls: currentUrl } });
     if (!season || !visible(season) || !season.urls.length) missing();
     const seasonPath = `${rootPath}/seasons/${urlSegment(season.urls[0].slug_key)}`;
-    if (!request.params.episode) return { path: seasonPath, data: { id: season.id, seasonNumber: season.season_number,
+    if (!request.params.episode) return { path: seasonPath, data: { id: season.id, seasonNumber: season.season_number, imageKey: season.image_key,
       episodes: await publicChildren(tx, 'season', season.id, seasonPath) } };
 
     const episodeRoute = await lookup(tx, `season:${season.id}`, request.params.episode);

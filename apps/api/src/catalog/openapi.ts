@@ -52,7 +52,8 @@ function drafts(kind: 'movie' | 'series') {
   };
 }
 export const seasonSchema = { type: 'object', required: ['id', 'series_id', 'season_number'], properties: {
-  id, series_id: id, season_number: sequence, published_at: date, deleted_at: date, urls: itemSchema.properties.urls,
+  id, series_id: id, season_number: sequence, image_key: metadata.imageKey,
+  published_at: date, deleted_at: date, urls: itemSchema.properties.urls,
 } };
 export const catalogPaths = {
   '/admin/catalog/movies': drafts('movie'),
@@ -115,7 +116,7 @@ const publicCredit = { type: 'object', properties: { ...personSummary.properties
   role: { type: 'string', enum: ['actor', 'director'] },
 } };
 const publicClassification = { type: 'array', items: { type: 'object', properties: { id, name: { type: 'string' } } } };
-const seasonSummary = { type: 'object', properties: { id, seasonNumber: sequence, path: publicPath } };
+const seasonSummary = { type: 'object', properties: { id, seasonNumber: sequence, imageKey: metadata.imageKey, path: publicPath } };
 const publicWorkDetail = { type: 'object', properties: {
   ...publicItemSchema.properties, genres: publicClassification, categories: publicClassification,
   credits: { type: 'array', items: publicCredit }, guestCredits: { type: 'array', items: publicCredit },

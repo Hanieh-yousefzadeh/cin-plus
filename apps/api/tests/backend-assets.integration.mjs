@@ -13,14 +13,16 @@ test('managed catalog assets and private profile images on isolated PostgreSQL',
   const root = await mkdtemp(join(tmpdir(), 'cin-asset-http-'));
   const storage = new LocalMediaStorage(root);
   const items = [];
+  const seasons = [];
   let userId;
   let personId;
   const fixture = await siteFixture(t, async db => {
     try {
       await db.userProfile.deleteMany({ where: { account_id: userId } });
       await db.trailer.deleteMany({ where: { catalog_item_id: { in: items } } });
-      await db.urlRecord.deleteMany({ where: { catalog_item_id: { in: items } } });
+      await db.urlRecord.deleteMany({ where: { OR: [{ catalog_item_id: { in: items } }, { season_id: { in: seasons } }] } });
       await db.playableItem.deleteMany({ where: { catalog_item_id: { in: items } } });
+      if (seasons.length) await db.season.deleteMany({ where: { id: { in: seasons } } });
       await db.seriesDetail.deleteMany({ where: { catalog_item_id: { in: items } } });
       await db.catalogItem.deleteMany({ where: { id: { in: items } } });
       if (personId) await db.person.delete({ where: { id: personId } });
@@ -80,6 +82,44 @@ test('managed catalog assets and private profile images on isolated PostgreSQL',
   const series = await item('series');
   const movieRoute = '/catalog/items/' + movie;
   const seriesRoute = '/catalog/items/' + series;
+
+  await t.test('season artwork requires admin upload and a visible season and series', async t => {
+    const [{ ready }] = await db.$queryRaw`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'Season' AND column_name = 'image_key'
+      ) AS ready
+    `;
+    if (!ready) return t.skip('Requires the season artwork migration on the isolated test database');
+    const seriesId = await item('series');
+    const parent = await db.catalogItem.findUniqueOrThrow({ where: { id: seriesId }, include: { urls: true } });
+    const created = await fixture.call('/admin/catalog/series/' + seriesId + '/seasons', {
+      method: 'POST', token: admin, body: { seasonNumber: 1, slug: 'season-1' },
+    });
+    assert.equal(created.status, 201);
+    const seasonId = created.data.id;
+    seasons.push(seasonId);
+    const path = '/catalog/seasons/' + seasonId + '/image';
+    assert.equal((await upload('/admin' + path, user, png)).status, 401);
+    assert.equal((await upload('/admin' + path, admin, Buffer.from('invalid png'))).status, 400);
+    assert.equal((await upload('/admin' + path, admin, png)).status, 204);
+    assert.equal((await request(path)).status, 404);
+    await db.season.update({ where: { id: seasonId }, data: { published_at: new Date() } });
+    assert.equal((await request(path)).status, 404);
+    await db.catalogItem.update({ where: { id: seriesId }, data: { published_at: new Date() } });
+    const image = await request(path);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/png');
+    assert.deepEqual(image.bytes, png);
+    const seriesPath = '/catalog/series/' + parent.urls[0].slug_key;
+    const list = await fixture.call(seriesPath);
+    const key = list.data.seasons[0].imageKey;
+    assert.ok(key.startsWith('assets/seasons/' + seasonId + '/'));
+    assert.equal((await fixture.call(seriesPath + '/seasons/season-1')).data.imageKey, key);
+    await db.season.update({ where: { id: seasonId }, data: { deleted_at: new Date() } });
+    assert.equal((await request(path)).status, 404);
+    assert.equal((await upload('/admin' + path, admin, png)).status, 409);
+  });
 
   await t.test('catalog enforces admin upload, ownership and visibility; guests can view a subscription title trailer', async () => {
     for (const token of [undefined, user, expired]) {

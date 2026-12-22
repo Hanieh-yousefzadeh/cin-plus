@@ -49,8 +49,10 @@ export const assetPaths = {
   },
   '/admin/catalog/items/{id}/image': { put: upload('بارگذاری تصویر کاتالوگ') },
   '/admin/catalog/people/{id}/image': { put: upload('بارگذاری تصویر بازیگر یا کارگردان') },
+  '/admin/catalog/seasons/{id}/image': { put: upload('بارگذاری تصویر فصل') },
   '/admin/catalog/items/{id}/trailer-file': { put: upload('بارگذاری تریلر فیلم یا سریال', false, true) },
   '/catalog/items/{id}/image': { get: read('دریافت تصویر محتوای قابل نمایش') },
   '/catalog/people/{id}/image': { get: read('دریافت تصویر بازیگر یا کارگردان') },
+  '/catalog/seasons/{id}/image': { get: read('دریافت تصویر فصل منتشرشده') },
   '/catalog/items/{id}/trailer': { get: read('دریافت تریلر فیلم یا سریال منتشرشده', false, true) },
 } as const;

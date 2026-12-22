@@ -10,6 +10,7 @@ import { subscriptionPaymentPaths } from './subscription-payments/openapi.ts';
 import { subscriptionPeriodPaths } from './subscription-periods/openapi.ts';
 import { adminSubscriptionPeriodPaths } from './subscription-periods/admin-openapi.ts';
 import { catalogPaths, discoveryPaths, lifecyclePaths, metadataPaths, publicDetailPaths } from './catalog/openapi.ts';
+import { collectionPaths } from './catalog/collections-openapi.ts';
 import { contentRequestPaths } from './content-requests/openapi.ts';
 import { mediaPaths } from './media/openapi.ts';
 import { staticPagePaths } from './static-pages/openapi.ts';
@@ -52,6 +53,7 @@ export const openApiDocument = {
     ...subscriptionPeriodPaths,
     ...adminSubscriptionPeriodPaths,
     ...catalogPaths,
+    ...collectionPaths,
     ...lifecyclePaths,
     ...metadataPaths,
     ...publicDetailPaths,

@@ -5,20 +5,25 @@ import { configuredAssetStorage, sendAsset, storeAsset } from '../media/assets.t
 import { mediaUnavailable } from '../media/delivery-access.ts';
 import type { MediaStorage } from '../media/storage.ts';
 import type { Database } from '../user-auth/service.ts';
-import { featuredUpcoming, publicVisible } from './discovery.ts';
+import { featuredUpcoming, publicVisible, rootVisible } from './discovery.ts';
 import { fields, invalid, uuid } from './input.ts';
 import { endpoint } from './routes.ts';
-import { catalogWrite, lockItem, missing, rejectDeleted } from './service.ts';
+import { catalogWrite, lockItem, lockSeason, missing, rejectDeleted } from './service.ts';
 
 const assets = [
   { scope: 'items', writePath: '/items/:id/image', readPath: '/items/:id/image' },
   { scope: 'people', writePath: '/people/:id/image', readPath: '/people/:id/image' },
+  { scope: 'seasons', writePath: '/seasons/:id/image', readPath: '/seasons/:id/image' },
   { scope: 'trailers', writePath: '/items/:id/trailer-file', readPath: '/items/:id/trailer' },
 ] as const;
 type Scope = (typeof assets)[number]['scope'];
 
 async function publicKey(db: Database, scope: Scope, id: string) {
   if (scope === 'people') return (await db.person.findUnique({ where: { id }, select: { image_key: true } }))?.image_key;
+  if (scope === 'seasons') return (await db.season.findFirst({
+    where: { id, ...rootVisible, series: { item: { ...rootVisible, kind: 'series' } } },
+    select: { image_key: true },
+  }))?.image_key;
   const item = await db.catalogItem.findFirst({
     where: scope === 'items'
       ? { id, OR: [publicVisible, featuredUpcoming] }
@@ -40,6 +45,11 @@ export function createCatalogAssetRouters(storage?: MediaStorage) {
           if (scope === 'people') {
             const updated = await tx.person.updateMany({ where: { id }, data: { image_key: key } });
             if (!updated.count) missing();
+          } else if (scope === 'seasons') {
+            const { season, series } = await lockSeason(tx, id);
+            rejectDeleted(series);
+            rejectDeleted(season);
+            await tx.season.update({ where: { id }, data: { image_key: key } });
           } else {
             const item = await lockItem(tx, id);
             rejectDeleted(item);

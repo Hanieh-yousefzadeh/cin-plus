@@ -150,7 +150,7 @@ export async function StarProfile({ params, searchParams }: {
       <div aria-hidden="true" className="mt-5 h-px bg-linear-to-l from-white/10 via-[#7754ac]/70 to-white/10" />
       {works.length ? <>
         <WorksGrid works={works} />
-        <CatalogPagination page={page} pages={pages} href={href} label="صفحه‌بندی آثار" />
+        <CatalogPagination page={page} pages={pages} href={href} label="صفحه‌بندی آثار"  className="lg:pl-61" />
       </> : <p role="status" className="mt-8">هنوز اثری برای نمایش وجود ندارد</p>}
     </div>
   </div>;

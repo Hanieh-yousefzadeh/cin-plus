@@ -4,7 +4,7 @@ type Context = { params: Promise<{ kind: string; id: string }> };
 
 export async function GET(_request: Request, { params }: Context) {
   const { kind, id } = await params;
-  if ((kind !== 'items' && kind !== 'people')
+  if ((kind !== 'items' && kind !== 'people' && kind !== 'seasons')
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
     return new Response(null, { status: 404 });
   }

@@ -228,7 +228,7 @@ export async function publicChildren(tx: Transaction, parent: 'series' | 'season
       where: { ...published, ...routeExists, series_id: id }, include: { urls: currentUrl },
       orderBy: { season_number: 'asc' },
     });
-    return seasons.map(row => ({ id: row.id, seasonNumber: row.season_number,
+    return seasons.map(row => ({ id: row.id, seasonNumber: row.season_number, imageKey: row.image_key,
       path: path + '/seasons/' + urlSegment(row.urls[0].slug_key) }));
   }
   const episodes = await tx.catalogItem.findMany({
