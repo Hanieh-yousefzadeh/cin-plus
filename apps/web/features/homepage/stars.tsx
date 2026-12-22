@@ -51,13 +51,13 @@ export function Stars({ people }: { people: readonly Person[] }) {
   return (
     <section aria-labelledby={headingId} lang="fa" dir="rtl" className="@container">
       <h2 id={headingId} className="mb-8 text-lg font-normal lg:mb-11 lg:text-xl">ستارگان</h2>
-      <div className="relative [--visible:3] [--gap:0.75rem] [--portrait:calc((100cqw_-_(var(--visible)_-_1)*var(--gap))/var(--visible))] sm:[--visible:5] sm:[--gap:1rem] lg:[--visible:7] xl:[--visible:9] xl:[--gap:1.5rem]">
+      <div className="relative [--visible:3] [--gap:0.75rem] [--portrait:calc((100cqw-(var(--visible)-1)*var(--gap))/var(--visible))] sm:[--visible:5] sm:[--gap:1rem] lg:[--visible:7] xl:[--visible:9] xl:[--gap:1.5rem]">
         <ul
           id={trackId}
           ref={track}
           aria-labelledby={headingId}
           tabIndex={0}
-          className="grid snap-x snap-mandatory auto-cols-[var(--portrait)] grid-flow-col gap-x-(--gap) overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="grid snap-x snap-mandatory auto-cols-(--portrait) grid-flow-col gap-x-(--gap) overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden"
         >
           {people.map(person => (
             <li key={person.id} className="min-w-0 snap-start text-center">
