@@ -10,18 +10,18 @@ const prompts = {
 
 export type AuthReason = keyof typeof prompts;
 
-const button = 'min-h-10 rounded-lg px-5 py-2 text-sm font-medium focus-visible:outline-[#a879ee]';
-const primary = button + ' bg-linear-to-l from-[#62408e] to-[#611cb2]';
+const button = 'min-h-10 rounded-lg px-5 py-2 text-base font-medium focus-visible:outline-[#a879ee]';
+const primary = button + ' bg-linear-to-l px-15 from-[#62408e] to-[#611cb2]';
 const field = 'mt-1 w-full rounded-lg border border-white/15 bg-[#292929] px-3 py-2 outline-[#a879ee]';
 
 export function MovieAuthPrompt({ reason, login, error, busy }: {
   reason: AuthReason; login: (event: FormEvent<HTMLFormElement>) => void; error: string; busy: boolean;
 }) {
   const [showLogin, setShowLogin] = useState(false);
-  return <div className="space-y-5">
-    <p className="text-center text-sm leading-loose">{prompts[reason]}</p>
-    {!showLogin ? <div className="grid gap-3 sm:flex sm:flex-wrap sm:justify-center sm:gap-5">
-      <button type="button" onClick={() => setShowLogin(true)} className={button + ' cursor-pointer border border-[#43296a] bg-[#1d172b] text-[#c5a6fa]'}>ورود به حساب</button>
+  return <div className="space-y-7">
+    <p className="text-center text-base leading-loose">{prompts[reason]}</p>
+    {!showLogin ? <div className="grid gap-3 mb-3 sm:flex sm:flex-wrap sm:justify-center sm:gap-5">
+      <button type="button" onClick={() => setShowLogin(true)} className={button + ' cursor-pointer border border-[#43296a] bg-[#1d172b] text-[#c5a6fa] px-9'}>ورود به حساب</button>
       <button type="button" disabled className={primary} title="عضویت در دسترس نیست">عضویت</button>
     </div> : <form onSubmit={login} className="mx-auto grid max-w-sm gap-3">
       {error && <p role="alert">{error}</p>}

@@ -6,7 +6,7 @@ import { MovieDownloads, type MediaGate } from './movie-downloads';
 import { MovieAuthPrompt, type AuthReason } from './movie-auth-dialog';
 
 const api = '/api/viewer/movie-details';
-const control = 'cursor-pointer rounded-lg border border-white/15 px-3 py-2 hover:border-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45';
+const control = 'cursor-pointer rounded-lg border border-white/15 px-1 py-1 hover:border-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45';
 const reactionButton = 'inline-flex min-w-0 cursor-pointer items-center justify-center gap-2 px-1 py-1 hover:text-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45 aria-pressed:text-[#a879ee]';
 const panel = 'rounded-xl border border-white/10 bg-[#20201f] shadow-[0_5px_14px_#4a276852]';
 const detailIcons: Record<string, string> = {
@@ -69,7 +69,7 @@ function ModalDialog({ heading, close, children, auth = false }: { heading: stri
       const rect = event.currentTarget.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
     } }}>
-    <div className="mb-4 flex items-center justify-between gap-3">
+    <div className=" flex items-center justify-between gap-3">
       <h2 className={auth ? 'sr-only' : 'font-bold'}>{heading}</h2>
       <button type="button" className={control} aria-label="بستن" onClick={close}>{symbol('lucide:x')}</button>
     </div>
@@ -164,7 +164,7 @@ export function MovieDetailView({
           <h1 dir="rtl" className="flex flex-wrap items-baseline gap-x-2 text-2xl font-bold sm:text-3xl">
             {year != null && <bdi dir="ltr" className="western-digits">{year}</bdi>}<span className="min-w-0 wrap-anywhere">{title}</span>
           </h1>
-          <div className="flex flex-wrap items-center gap-4 text-sm">
+          <div className="flex flex-wrap items-center  gap-3 text-sm">
             {imdbScore != null && <span className="flex items-center gap-2"><bdi className="rounded bg-[#e7c322] px-2 py-1 font-bold text-black">IMDb</bdi><bdi className="western-digits">{imdbScore}/10</bdi></span>}
             <div className="grid min-w-0 max-w-full grid-cols-2 gap-3">
               <button type="button" className={reactionButton} aria-pressed={likedHere}
@@ -184,8 +184,8 @@ export function MovieDetailView({
             <div className="relative aspect-194/250 overflow-hidden rounded-xl"><Artwork src={poster} sizes="(min-width: 768px) 34vw, 75vw" /></div>
             <button type="button" aria-label={favorite ? 'حذف از علاقه‌مندی‌ها' : 'افزودن به علاقه‌مندی‌ها'}
               aria-pressed={favorite ?? false} disabled={busy} onClick={toggleFavorite}
-              className="absolute inset-e-2 top-2 grid size-10 cursor-pointer place-items-center rounded-lg border border-[#46394e] bg-[#191921]/90 shadow-[0_0_12px_#41334a55] hover:border-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45 md:inset-e-full md:me-2">
-              {symbol('lucide:bookmark', favorite ? 'size-5 fill-[#a879ee] text-[#c8aaff]' : 'size-5 text-white')}
+              className="absolute inset-e-2 top-0 grid size-10 cursor-pointer place-items-center rounded-lg border border-[#46394e] bg-[#191921]/90 shadow-[0_0_12px_#41334a55] hover:border-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45 md:inset-e-full md:me-2">
+              {symbol('lucide:bookmark', favorite ? 'size-6 fill-[#a879ee] text-[#c8aaff]' : 'size-6 text-white')}
             </button>
           </div>
           {hasTrailer && <button type="button" onClick={openTrailer}
