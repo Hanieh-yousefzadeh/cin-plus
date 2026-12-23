@@ -7,6 +7,7 @@ import { MovieAuthPrompt, type AuthReason } from './movie-auth-dialog';
 
 const api = '/api/viewer/movie-details';
 const control = 'cursor-pointer rounded-lg border border-white/15 px-3 py-2 hover:border-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45';
+const reactionButton = 'inline-flex min-w-0 cursor-pointer items-center justify-center gap-2 px-1 py-1 hover:text-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45 aria-pressed:text-[#a879ee]';
 const panel = 'rounded-xl border border-white/10 bg-[#20201f] shadow-[0_5px_14px_#4a276852]';
 const detailIcons: Record<string, string> = {
   'lucide:bookmark': 'M6 20V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15l-6-4-6 4Z',
@@ -106,7 +107,10 @@ type MovieDetailViewProps = MovieInteractionsProps & {
   item: string;
   favorite: boolean | null;
   likes: number | null;
+  dislikes: number | null;
   likedHere: boolean;
+  dislikedHere: boolean;
+  reactionDisabled: boolean;
   signedIn: boolean;
   busy: boolean;
   media: Edition[] | null;
@@ -140,7 +144,7 @@ type MovieDetailViewProps = MovieInteractionsProps & {
 
 export function MovieDetailView({
   title, year, poster, backdrop, hasTrailer, imdbScore, access, metadata, more, cast, collection, related,
-  item, favorite, likes, likedHere, signedIn, busy, media, mediaError, mediaGate, comments, commentError,
+  item, favorite, likes, dislikes, likedHere, dislikedHere, reactionDisabled, signedIn, busy, media, mediaError, mediaGate, comments, commentError,
   commentLoading, modal, notice, authReason, formError, videoError, playback, variant, qualities,
   toggleFavorite, like, dislike, openDownloadSignIn, openTrailer, openPlayer, closeModal, selectVariant, onVideoError,
   sendComment, login, logout, loadMore,
@@ -162,10 +166,16 @@ export function MovieDetailView({
           </h1>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             {imdbScore != null && <span className="flex items-center gap-2"><bdi className="rounded bg-[#e7c322] px-2 py-1 font-bold text-black">IMDb</bdi><bdi className="western-digits">{imdbScore}/10</bdi></span>}
-            <button type="button" className={control + ' flex items-center gap-2'} aria-pressed={likedHere}
-              aria-label="پسندیدن فیلم" disabled={busy} onClick={like}>{symbol('lucide:thumbs-up')}<bdi className="western-digits">{likes ?? '—'}</bdi></button>
-            <button type="button" className={control} disabled={signedIn || busy} onClick={dislike}
-              aria-label={signedIn ? 'نپسندیدن در دسترس نیست' : 'نپسندیدن فیلم'}>{symbol('lucide:thumbs-down')}</button>
+            <div className="grid min-w-0 max-w-full grid-cols-2 gap-3">
+              <button type="button" className={reactionButton} aria-pressed={likedHere}
+                aria-label="پسندیدن فیلم" disabled={reactionDisabled} onClick={like}>
+                {symbol('lucide:thumbs-up', 'size-6 shrink-0')}<bdi className="western-digits break-all tabular-nums">({likes ?? '—'})</bdi>
+              </button>
+              <button type="button" className={reactionButton} aria-pressed={dislikedHere}
+                aria-label="نپسندیدن فیلم" disabled={reactionDisabled} onClick={dislike}>
+                {symbol('lucide:thumbs-down', 'size-6 shrink-0')}<bdi className="western-digits break-all tabular-nums">({dislikes ?? '—'})</bdi>
+              </button>
+            </div>
           </div>
           {metadata}
         </div>

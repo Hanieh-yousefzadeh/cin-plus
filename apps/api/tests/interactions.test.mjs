@@ -12,9 +12,9 @@ test('favorite pagination validates a bounded limit and canonical UUID cursor', 
   }
 });
 
-test('OpenAPI documents private reactions and public content-like counts', () => {
+test('OpenAPI documents private reactions and public reaction counts', () => {
   const paths = openApiDocument.paths;
-  for (const name of ['/me/favorites/{itemId}', '/catalog/items/{itemId}/like']) {
+  for (const name of ['/me/favorites/{itemId}', '/catalog/items/{itemId}/like', '/catalog/items/{itemId}/dislike']) {
     for (const method of ['put', 'delete']) {
       assert.deepEqual(paths[name][method].security, [{ userBearer: [] }]);
       assert.ok(paths[name][method].responses[204]);
@@ -26,6 +26,13 @@ test('OpenAPI documents private reactions and public content-like counts', () =>
   assert.equal(paths['/catalog/items/{itemId}/interactions'].get.security, undefined);
   const schema = paths['/catalog/items/{itemId}/interactions'].get.responses[200].content['application/json'].schema;
   assert.deepEqual(schema.properties.contentLikeCount, { type: 'integer', minimum: 0 });
+  assert.deepEqual(schema.properties.contentDislikeCount, { type: 'integer', minimum: 0 });
+  assert.equal(schema.properties.viewerReaction, undefined);
+  const viewer = paths['/catalog/items/{itemId}/interactions/me'].get;
+  assert.deepEqual(viewer.security, [{ userBearer: [] }]);
+  assert.ok(viewer.responses[401]);
+  assert.deepEqual(viewer.responses[200].content['application/json'].schema.properties.viewerReaction,
+    { type: 'string', nullable: true, enum: ['like', 'dislike', null] });
 });
 
 test('ratings validate integer inputs and document nullable public aggregates', () => {

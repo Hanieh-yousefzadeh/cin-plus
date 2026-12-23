@@ -5,6 +5,9 @@ import { MovieDetailView, type Comments, type Edition, type Modal, type MovieInt
 import type { AuthReason } from './movie-auth-dialog';
 import type { MediaGate } from './movie-downloads';
 
+type Reaction = 'like' | 'dislike';
+type ReactionCounts = { contentLikeCount: number; contentDislikeCount: number };
+type ViewerReactions = ReactionCounts & { viewerReaction: Reaction | null };
 const api = '/api/viewer/movie-details';
 const errorText = 'درخواست انجام نشد. دوباره تلاش کنید.';
 class RequestError extends Error {
@@ -52,9 +55,10 @@ export function MovieInteractions(props: MovieInteractionsProps) {
   const [authReason, setAuthReason] = useState<AuthReason>('comment');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [favorite, setFavorite] = useState<boolean | null>(null);
-  const [likes, setLikes] = useState<number | null>(null);
-  const [likedHere, setLikedHere] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
+  const [counts, setCounts] = useState<ReactionCounts | null>(null);
+  const [viewerReaction, setViewerReaction] = useState<Reaction | null>(null);
+  const [reactionReady, setReactionReady] = useState(false);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [media, setMedia] = useState<Edition[] | null>(null);
   const [mediaError, setMediaError] = useState(false);
@@ -69,23 +73,46 @@ export function MovieInteractions(props: MovieInteractionsProps) {
   const [videoError, setVideoError] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const initial = useRef<AbortController | null>(null);
-
+  const initialViewer = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     initial.current = controller;
     const { signal } = controller;
-    void favoriteStatus(id, signal).then(value => {
-      if (!signal.aborted) { setFavorite(value); setSignedIn(true); }
-    }).catch(() => {});
+    const viewer = new AbortController();
+    initialViewer.current = viewer;
+    const viewerSignal = viewer.signal;
+    void (async () => {
+      const favorite = await favoriteStatus(id, viewerSignal).catch(() => null);
+      if (viewerSignal.aborted) return;
+      if (favorite !== null) {
+        try {
+          const result = await request<ViewerReactions>(item + '/interactions/me', 'GET', undefined, viewerSignal);
+          if (viewerSignal.aborted) return;
+          setCounts({ contentLikeCount: result.contentLikeCount, contentDislikeCount: result.contentDislikeCount });
+          setViewerReaction(result.viewerReaction);
+          setReactionReady(true);
+          setFavorite(favorite);
+          setSignedIn(true);
+          return;
+        } catch (error) {
+          if (viewerSignal.aborted) return;
+          if (!(error instanceof RequestError && error.status === 401)) {
+            setFavorite(favorite);
+            setSignedIn(true);
+            setNotice({ text: errorText, kind: 'error' });
+          }
+        }
+      }
+      setSignedIn(current => current ?? false);
+      const result = await request<ReactionCounts>(item + '/interactions', 'GET', undefined, viewerSignal).catch(() => null);
+      if (!viewerSignal.aborted) setCounts(current => current ?? result);
+    })();
     void loadMedia(id, signal).then(value => { if (!signal.aborted) { setMedia(value.editions); setMediaGate(value.gate); } })
       .catch(() => { if (!signal.aborted) setMediaError(true); });
-    void request<{ contentLikeCount: number }>(item + '/interactions', 'GET', undefined, signal)
-      .then(value => { if (!signal.aborted) setLikes(value.contentLikeCount); }).catch(() => {});
     void request<Comments>(item + '/comments', 'GET', undefined, signal)
       .then(value => { if (!signal.aborted) setComments(value); }).catch(() => { if (!signal.aborted) setCommentError(true); });
-    return () => { controller.abort(); pending.current?.abort(); };
+    return () => { controller.abort(); viewer.abort(); pending.current?.abort(); };
   }, [id, item]);
-
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 5000);
@@ -118,7 +145,8 @@ export function MovieInteractions(props: MovieInteractionsProps) {
   function clearSession() {
     setSignedIn(false);
     setFavorite(null);
-    setLikedHere(false);
+    setViewerReaction(null);
+    setReactionReady(false);
     setPlayback(null);
     setMedia(null);
     setMediaGate(null);
@@ -155,24 +183,35 @@ export function MovieInteractions(props: MovieInteractionsProps) {
     }, 'favorite');
   }
 
-  function like() {
-    if (!signedIn) { open('login', 'like'); return; }
-    void run(async signal => {
-      const add = !likedHere;
-      await request(item + '/like', add ? 'PUT' : 'DELETE', undefined, signal);
-      const totals = await request<{ contentLikeCount: number }>(item + '/interactions', 'GET', undefined, signal);
-      if (signal.aborted) return;
-      setLikes(totals.contentLikeCount);
-      setLikedHere(add);
-    }, 'like');
+  async function refreshReactions(signal: AbortSignal) {
+    const result = await request<ViewerReactions>(item + '/interactions/me', 'GET', undefined, signal);
+    if (signal.aborted) return;
+    const { contentLikeCount, contentDislikeCount, viewerReaction } = result;
+    setCounts({ contentLikeCount, contentDislikeCount });
+    setViewerReaction(viewerReaction);
+    setReactionReady(true);
   }
 
+  function react(reaction: Reaction) {
+    if (signedIn === null || pending.current) return;
+    if (!signedIn) { open('login', reaction); return; }
+    void run(async signal => {
+      initialViewer.current?.abort();
+      if (reactionReady) {
+        setReactionReady(false);
+        await request(item + '/' + reaction, viewerReaction === reaction ? 'DELETE' : 'PUT', undefined, signal);
+      }
+      await refreshReactions(signal);
+    }, reaction);
+  }
   function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
     form.reset();
     void run(async signal => {
+      initialViewer.current?.abort();
+      setSignedIn(current => current ?? false);
       await request('/auth/login', 'POST', { username: values.get('username'), email: values.get('email'), password: values.get('password') }, signal);
       const value = await favoriteStatus(id, signal);
       if (signal.aborted) return;
@@ -180,6 +219,17 @@ export function MovieInteractions(props: MovieInteractionsProps) {
       setFavorite(value);
       setModal(null);
       setMediaError(false);
+      try {
+        await refreshReactions(signal);
+      } catch (error) {
+        if (signal.aborted) return;
+        if (error instanceof RequestError && error.status === 401) {
+          clearSession();
+          open('login', authReason);
+          return;
+        }
+        setNotice({ text: errorText, kind: 'error' });
+      }
       const editions = await loadMedia(id, signal).catch(() => null);
       if (!signal.aborted) {
         setMedia(editions?.editions ?? null);
@@ -193,6 +243,7 @@ export function MovieInteractions(props: MovieInteractionsProps) {
     pending.current?.abort();
     pending.current = null;
     initial.current?.abort();
+    initialViewer.current?.abort();
     clearSession();
     setNotice(null);
     setModal(null);
@@ -229,12 +280,14 @@ export function MovieInteractions(props: MovieInteractionsProps) {
       .catch(() => setCommentError(true)).finally(() => setCommentLoading(false));
   }
 
-  return <MovieDetailView {...props} item={item} favorite={favorite} likes={likes} likedHere={likedHere}
-    signedIn={signedIn} busy={busy} media={media} mediaError={mediaError} mediaGate={mediaGate} comments={comments}
+  return <MovieDetailView {...props} item={item} favorite={favorite} likes={counts?.contentLikeCount ?? null}
+    dislikes={counts?.contentDislikeCount ?? null} likedHere={signedIn === true && viewerReaction === 'like'}
+    dislikedHere={signedIn === true && viewerReaction === 'dislike'} reactionDisabled={signedIn === null || busy}
+    signedIn={signedIn === true} busy={busy} media={media} mediaError={mediaError} mediaGate={mediaGate} comments={comments}
     commentError={commentError} commentLoading={commentLoading} modal={modal} notice={notice}
     authReason={authReason} formError={formError} videoError={videoError} playback={playback}
-    variant={variant} qualities={qualities} toggleFavorite={toggleFavorite} like={like}
-    dislike={() => { if (!signedIn) open('login', 'dislike'); }} openDownloadSignIn={() => open('login', 'download')}
+    variant={variant} qualities={qualities} toggleFavorite={toggleFavorite} like={() => react('like')}
+    dislike={() => react('dislike')} openDownloadSignIn={() => open('login', 'download')}
     openTrailer={() => open('trailer')} openPlayer={url => {
       setQualities([]);
       setVariant(null);

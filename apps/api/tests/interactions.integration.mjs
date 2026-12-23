@@ -103,6 +103,7 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
 
   const favorite = id => '/me/favorites/' + id;
   const like = id => '/catalog/items/' + id + '/like';
+  const dislike = id => '/catalog/items/' + id + '/dislike';
   const stats = id => '/catalog/items/' + id + '/interactions';
 
   await t.test('requires a user session and uses only its owner', async () => {
@@ -137,12 +138,57 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
     assert.equal((await call(stats(movie))).body.contentLikeCount, 0);
   });
 
+  await t.test('switches reactions, ignores stale deletes and keeps viewer selection private', async () => {
+    const mine = stats(movie) + '/me';
+    const key = { account_id: users[0], catalog_item_id: movie };
+    async function check(contentLikeCount, contentDislikeCount, viewerReaction) {
+      const counts = { contentLikeCount, contentDislikeCount };
+      assert.deepEqual((await call(stats(movie))).body, { ...counts, ratingAverage: null, ratingCount: 0 });
+      assert.deepEqual((await call(stats(movie), 'GET', user)).body, { ...counts, ratingAverage: null, ratingCount: 0 });
+      const viewer = await call(mine, 'GET', user);
+      assert.equal(viewer.cache, 'no-store');
+      assert.deepEqual(viewer.body, { ...counts, viewerReaction });
+      assert.deepEqual((await call(mine, 'GET', other)).body, { ...counts, viewerReaction: null });
+    }
+
+    await check(0, 0, null);
+    for (const token of [undefined, admin]) {
+      assert.equal((await call(mine, 'GET', token)).status, 401);
+      for (const method of ['PUT', 'DELETE']) assert.equal((await call(dislike(movie), method, token)).status, 401);
+    }
+    // A row inserted without a reaction models a legacy Like and exercises the database default.
+    await db.$executeRaw`INSERT INTO "ContentLike" (account_id, catalog_item_id, catalog_kind)
+      VALUES (${users[0]}::uuid, ${movie}::uuid, 'movie')`;
+    await check(1, 0, 'like');
+    for (const [path, stale, counts] of [[dislike(movie), like(movie), [0, 1, 'dislike']],
+      [like(movie), dislike(movie), [1, 0, 'like']]]) {
+      const duplicate = await Promise.all([call(path, 'PUT', user), call(path, 'PUT', user)]);
+      assert.deepEqual(duplicate.map(response => response.status), [204, 204]);
+      assert.equal((await call(stale, 'DELETE', user)).status, 204);
+      await check(...counts);
+    }
+    assert.equal((await call(like(movie), 'DELETE', user)).status, 204);
+    await check(0, 0, null);
+    assert.equal((await call(dislike(movie), 'PUT', user)).status, 204);
+    assert.equal((await call(dislike(movie), 'DELETE', user)).status, 204);
+    await check(0, 0, null);
+
+    const concurrent = await Promise.all([call(like(movie), 'PUT', user), call(dislike(movie), 'PUT', user)]);
+    assert.deepEqual(concurrent.map(response => response.status), [204, 204]);
+    const rows = await db.contentLike.findMany({ where: key });
+    assert.equal(rows.length, 1);
+    await check(rows[0].reaction === 'like' ? 1 : 0, rows[0].reaction === 'dislike' ? 1 : 0, rows[0].reaction);
+    for (const path of [like(movie), dislike(movie)]) assert.equal((await call(path, 'DELETE', user)).status, 204);
+    await check(0, 0, null);
+  });
+
   await t.test('rejects other kinds and hidden works and preserves soft-deleted records', async () => {
     for (const id of [season, episode, trailerKey, draft]) {
-      for (const path of [favorite(id), like(id)]) {
+      for (const path of [favorite(id), like(id), dislike(id)]) {
         for (const method of ['PUT', 'DELETE']) assert.equal((await call(path, method, user)).status, 404);
       }
       assert.equal((await call(stats(id))).status, 404);
+      assert.equal((await call(stats(id) + '/me', 'GET', user)).status, 404);
     }
     assert.equal((await call(favorite(series), 'PUT', user)).status, 204);
     for (const [hide, show] of [['unpublish', 'publish'], ['delete', 'restore']]) {
@@ -189,7 +235,7 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
   const rating = id => '/catalog/items/' + id + '/rating';
 
   await t.test('validates rating input, authenticates writes and exposes empty public statistics', async () => {
-    assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, ratingAverage: null, ratingCount: 0 });
+    assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, contentDislikeCount: 0, ratingAverage: null, ratingCount: 0 });
     for (const token of [undefined, admin]) assert.equal((await call(rating(movie), 'PUT', token, { score: 3 })).status, 401);
     for (const body of [undefined, null, {}, { score: 0 }, { score: 5 }, { score: -1 }, { score: 2.5 }, { score: '2' },
       { score: 3, accountId: users[1] }]) assert.equal((await call(rating(movie), 'PUT', user, body)).status, 400);
@@ -210,13 +256,13 @@ test('Content interactions on isolated PostgreSQL', { timeout: 45000 }, async t 
       original ??= row.created_at;
       assert.deepEqual(row.created_at, original);
       assert.equal(row.score, score);
-      assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, ratingAverage: score, ratingCount: 1 });
+      assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, contentDislikeCount: 0, ratingAverage: score, ratingCount: 1 });
     }
     const before = await db.rating.findUniqueOrThrow({ where: key });
     assert.equal((await call(rating(movie), 'PUT', user, { score: 4 })).status, 204);
     assert.deepEqual(await db.rating.findUniqueOrThrow({ where: key }), before);
     assert.equal((await call(rating(movie), 'PUT', other, { score: 3 })).status, 204);
-    assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, ratingAverage: 3.5, ratingCount: 2 });
+    assert.deepEqual((await call(stats(movie))).body, { contentLikeCount: 1, contentDislikeCount: 0, ratingAverage: 3.5, ratingCount: 2 });
   });
 
   await t.test('concurrent writes keep one rating per user on a supported series', async () => {

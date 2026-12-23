@@ -46,11 +46,26 @@ export const interactionPaths = {
     requestBody: jsonBody({ score: { type: 'integer', minimum: 1, maximum: 4 } }, ['score']),
     responses: { ...mutation('ثبت یا ویرایش امتیاز').responses, '413': error, '415': error },
   } },
+  '/catalog/items/{itemId}/dislike': {
+    put: mutation('نپسندیدن فیلم یا سریال'),
+    delete: mutation('برداشتن نپسندیدن فیلم یا سریال'),
+  },
+  '/catalog/items/{itemId}/interactions/me': { get: {
+    summary: 'آمار واکنش‌ها و واکنش کاربر به اثر', security: userSecurity, parameters: [itemId],
+    responses: { ...userErrors, '200': jsonResponse('آمار واکنش‌ها و واکنش کاربر', {
+      type: 'object', required: ['contentLikeCount', 'contentDislikeCount', 'viewerReaction'], properties: {
+        contentLikeCount: count,
+        contentDislikeCount: count,
+        viewerReaction: { type: 'string', nullable: true, enum: ['like', 'dislike', null] },
+      },
+    }) },
+  } },
   '/catalog/items/{itemId}/interactions': { get: {
     summary: 'آمار عمومی تعامل‌های اثر قابل مشاهده', parameters: [itemId],
     responses: { ...publicErrors, '200': jsonResponse('آمار اثر', {
-      type: 'object', required: ['contentLikeCount', 'ratingAverage', 'ratingCount'], properties: {
+      type: 'object', required: ['contentLikeCount', 'contentDislikeCount', 'ratingAverage', 'ratingCount'], properties: {
         contentLikeCount: count,
+        contentDislikeCount: count,
         ratingAverage: { type: 'number', minimum: 1, maximum: 4, nullable: true, description: 'در نبود امتیاز، null برمی‌گردد.' },
         ratingCount: count,
       },

@@ -4,7 +4,7 @@ import { apiUrl } from '../../../../../features/homepage/api';
 const mount = '/api/viewer/movie-details';
 const sessionName = 'cin_movie_viewer';
 const id = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
-const item = new RegExp(`^catalog/items/${id}/(comments|interactions|like|trailer)$`);
+const item = new RegExp(`^catalog/items/${id}/(comments|interactions(?:/me)?|like|dislike|trailer)$`);
 const favorite = new RegExp(`^me/favorites/${id}$`);
 const delivery = new RegExp(`^media/${id}(?:/editions/${id}/releases/${id}/(?:hls/(?:master\\.m3u8|(?:480|720|1080)/[a-zA-Z0-9_-]+/(?:stream\\.m3u8|segments/[a-zA-Z0-9_.-]+))|downloads/(?:480|720|1080)/[a-zA-Z0-9_-]+/video\\.mp4))?$`);
 const noStore = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -15,8 +15,8 @@ function permitted(path: string, method: string) {
   if (favorite.test(path)) return method === 'PUT' || method === 'DELETE';
   const action = item.exec(path)?.[1];
   if (action === 'comments') return method === 'GET' || method === 'POST';
-  if (action === 'trailer' || action === 'interactions') return method === 'GET';
-  return action === 'like' && (method === 'PUT' || method === 'DELETE');
+  if (action === 'trailer' || action === 'interactions' || action === 'interactions/me') return method === 'GET';
+  return (action === 'like' || action === 'dislike') && (method === 'PUT' || method === 'DELETE');
 }
 
 const reply = (status: number) => NextResponse.json({}, { status, headers: noStore });

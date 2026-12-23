@@ -523,10 +523,16 @@ model Favorite {
   @@index([catalog_item_id])
 }
 
+enum ContentReaction {
+  like
+  dislike
+}
+
 model ContentLike {
   account_id      String      @db.Uuid
   catalog_item_id String      @db.Uuid
   catalog_kind    String
+  reaction        ContentReaction @default(like)
   created_at      DateTime    @default(now()) @db.Timestamptz(6)
   account         UserAccount @relation(fields: [account_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   item            CatalogItem @relation(fields: [catalog_item_id, catalog_kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)

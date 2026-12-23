@@ -3,7 +3,7 @@ import { requireUserSession } from '../user-auth/routes.ts';
 import { fields, invalid, uuid } from '../catalog/input.ts';
 import { endpoint } from '../catalog/routes.ts';
 import { favoritePage, ratingScore } from './input.ts';
-import { asUser, changeReaction, listFavorites, readInteractions, setRating } from './service.ts';
+import { asUser, changeReaction, listFavorites, readInteractions, readViewerInteractions, setRating } from './service.ts';
 
 export const noStore: RequestHandler = (_request, response, next) => {
   response.set('Cache-Control', 'no-store');
@@ -24,7 +24,7 @@ favoriteRouter.get('/', endpoint(async (db, request, response) => {
   response.json(await asUser(db, response.locals.userSession, (tx, account) => listFavorites(tx, account, page)));
 }));
 
-function reactionHandler(reaction: 'favorite' | 'like', add: boolean) {
+function reactionHandler(reaction: Parameters<typeof changeReaction>[3], add: boolean) {
   return endpoint(async (db, request, response) => {
     rejectBody(request);
     fields(request.query, []);
@@ -38,6 +38,15 @@ favoriteRouter.put('/:itemId', reactionHandler('favorite', true));
 favoriteRouter.delete('/:itemId', reactionHandler('favorite', false));
 catalogInteractionRouter.put('/items/:itemId/like', noStore, requireUserSession, reactionHandler('like', true));
 catalogInteractionRouter.delete('/items/:itemId/like', noStore, requireUserSession, reactionHandler('like', false));
+catalogInteractionRouter.put('/items/:itemId/dislike', noStore, requireUserSession, reactionHandler('dislike', true));
+catalogInteractionRouter.delete('/items/:itemId/dislike', noStore, requireUserSession, reactionHandler('dislike', false));
+catalogInteractionRouter.get('/items/:itemId/interactions/me', noStore, requireUserSession, endpoint(async (db, request, response) => {
+  rejectBody(request);
+  fields(request.query, []);
+  const item = uuid(request.params.itemId);
+  response.json(await asUser(db, response.locals.userSession,
+    (tx, account) => readViewerInteractions(tx, account, item), 'RepeatableRead'));
+}));
 catalogInteractionRouter.get('/items/:itemId/interactions', noStore, endpoint(async (db, request, response) => {
   rejectBody(request);
   fields(request.query, []);
