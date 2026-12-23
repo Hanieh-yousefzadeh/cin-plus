@@ -12,7 +12,7 @@ import { positiveEnv } from './uploads.ts';
 export const imageTypes = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' } as const;
 export const imageLimit = 5_000_000;
 export const trailerLimit = 128_000_000;
-export type AssetScope = 'avatars' | 'items' | 'people' | 'seasons' | 'trailers';
+export type AssetScope = 'avatars' | 'items' | 'people' | 'seasons' | 'trailers' | 'backdrops';
 
 const format = { png: 'PNG', jpeg: 'JPEG', webp: 'WEBP' } as const;
 

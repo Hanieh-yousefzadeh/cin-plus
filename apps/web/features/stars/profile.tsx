@@ -2,6 +2,7 @@ import { CatalogPagination } from '../catalog/catalog-pagination';
 import { moviePageSize } from '../catalog/movie-order';
 import { apiUrl, loadHomepage, loadRecentShelf } from '../homepage/api';
 import { Artwork } from '../homepage/artwork';
+import { MovieLink, movieDetailsHref } from '../catalog/movie-link';
 
 type Work = {
   id: string;
@@ -91,14 +92,15 @@ async function enrichWorks(works: Work[]): Promise<WorkCard[]> {
 
 function WorksGrid({ works }: { works: WorkCard[] }) {
   return <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
-    {works.map(work => <li key={work.id} className="min-w-0 text-center">
-      <div className="group relative aspect-194/250 overflow-hidden rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a879ee]"
-        tabIndex={work.genres.length || work.imdbScore != null ? 0 : undefined}
+    {works.map(work => <li key={work.id} className="group min-w-0 text-center">
+      <MovieLink path={work.kind === 'movie' ? work.path : undefined}>
+      <div className="relative aspect-194/250 overflow-hidden rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a879ee]"
+        tabIndex={!movieDetailsHref(work.path) && (work.genres.length || work.imdbScore != null) ? 0 : undefined}
         aria-label={work.genres.length || work.imdbScore != null ? work.title : undefined}>
         <Artwork src={work.imageKey ? `/assets/items/${work.id}` : undefined}
           sizes="(min-width: 1024px) 194px, (min-width: 768px) 27vw, 45vw" />
         {(work.genres.length > 0 || work.imdbScore != null) && <div
-          className="absolute inset-0 grid content-center gap-5 overflow-auto bg-black/75 p-3 opacity-0 group-hover:opacity-100 group-focus:opacity-100 motion-safe:transition-opacity">
+          className="absolute inset-0 grid content-center gap-5 overflow-auto bg-black/75 p-3 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 motion-safe:transition-opacity">
           {work.genres.length > 0 && <ul className="flex flex-wrap justify-center gap-2 text-center text-xs sm:text-sm">
             {work.genres.map(genre => <li key={genre} className="wrap-anywhere rounded border border-white/80 px-2 py-1.5">{genre}</li>)}
           </ul>}
@@ -112,6 +114,7 @@ function WorksGrid({ works }: { works: WorkCard[] }) {
         <bdi>{work.title}</bdi>
         {work.year != null && <> <span className="western-digits text-neutral-400">{work.year}</span></>}
       </p>
+      </MovieLink>
     </li>)}
   </ul>;
 }

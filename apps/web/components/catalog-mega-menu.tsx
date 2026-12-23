@@ -52,7 +52,7 @@ export function CatalogMegaMenu({ pathname }: { pathname: string }) {
   return menus.map(({ kind, label, featured }) => {
     const expanded = open === kind;
     const route = kind === 'movie' ? '/movies' : '/series';
-    const current = pathname === route || pathname.startsWith(route + '/');
+    const current = pathname === route;
     const active = expanded || current;
     const triggerId = `${id}-${kind}`;
     const navColor = active ? 'text-white [&_svg_path]:stroke-[#5915ba]' : 'text-[#939393] [&_svg_path]:stroke-current';

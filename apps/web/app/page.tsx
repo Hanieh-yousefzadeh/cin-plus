@@ -8,6 +8,7 @@ import { CollectionBanner } from '../features/homepage/collection-banner';
 import { BridgertonBanner } from '../features/homepage/bridgerton-banner';
 import { Stars } from '../features/homepage/stars';
 import { ComingSoon } from '../features/homepage/coming-soon';
+import { MovieLink } from '../features/catalog/movie-link';
 
 const recentMoviesTitle = 'فیلم‌های به‌روز شده';
 const recentSeriesTitle = 'سریال‌های به‌روز شده';
@@ -18,11 +19,13 @@ function Shelf({ title, items }: { title: string; items: Card[] }) {
     <h2 className="mb-5 wrap-anywhere text-lg font-medium lg:mb-10 lg:text-xl">{title}</h2>
     <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 xl:gap-x-6">
       {items.map(item => <li key={item.id} className="min-w-0">
+        <MovieLink path={item.path}>
         <div className="relative aspect-3/4 overflow-hidden rounded-xl">
           <Artwork src={item.imageKey ? '/assets/items/' + item.id : undefined}
             sizes="(min-width: 1280px) 200px, (min-width: 768px) 25vw, 50vw" />
         </div>
         <p className="mt-3 wrap-anywhere text-center text-sm"><bdi>{item.title}</bdi>{item.year && <span className="ms-2 text-neutral-400">{item.year}</span>}</p>
+        </MovieLink>
       </li>)}
     </ul>
   </section>;

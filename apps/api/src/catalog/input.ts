@@ -53,7 +53,7 @@ function keys(value: unknown) {
   return [...new Set(value.map(key))];
 }
 
-export const metadataFields = ['title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'imdbScore', 'originalReleaseDate'] as const;
+export const metadataFields = ['title', 'country', 'language', 'year', 'ageRating', 'imageKey', 'imdbScore', 'originalReleaseDate', 'runtimeMinutes'] as const;
 export const upcomingFields = ['status', 'synopsis'] as const;
 
 export function publicationStatus(value: unknown) {
@@ -86,6 +86,9 @@ export function metadata(body: Record<string, unknown>) {
     countries: body.country === undefined ? undefined : keys(body.country),
     languages: body.language === undefined ? undefined : keys(body.language),
     release_year: body.year === undefined ? undefined : body.year === null ? null : number(body.year, 1, 9999),
+    ...(body.runtimeMinutes !== undefined && {
+      runtime_minutes: body.runtimeMinutes === null ? null : number(body.runtimeMinutes, 1),
+    }),
     original_release_date: originalReleaseDate(body.originalReleaseDate),
     imdb_score: score,
     age_rating: body.ageRating === undefined ? undefined : body.ageRating === null ? null : key(body.ageRating),

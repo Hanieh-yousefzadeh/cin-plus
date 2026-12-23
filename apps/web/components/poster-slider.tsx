@@ -9,6 +9,7 @@ import 'swiper/css/effect-creative';
 import { CarouselArrow } from './carousel-arrow';
 import { HomeIcon } from './home-icon';
 import { Artwork } from '../features/homepage/artwork';
+import { MovieLink } from '../features/catalog/movie-link';
 import './poster-slider.css';
 
 export type PosterSlide = {
@@ -18,6 +19,7 @@ export type PosterSlide = {
   imdbScore?: number | null;
   image?: string;
   artworkOnLeft?: boolean;
+  path?: string;
 };
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
@@ -125,6 +127,8 @@ export function PosterSlider({ slides, label, showYear = true }: {
                   </p>}
                 </div>
               </div>
+              <MovieLink path={slide.path} label={slide.title} tabIndex={isActive ? undefined : -1}
+                className="absolute inset-0 z-10 rounded-xl" />
             </div>
           </div>}
         </SwiperSlide>)}

@@ -22,6 +22,7 @@ export type RecentShelfItem = {
   imageKey: string | null;
   imdbScore: number | null;
   genres: string[];
+  path?: string;
 };
 
 export type ComingSoonItem = {
@@ -71,6 +72,24 @@ export async function loadHomepage(): Promise<Homepage | null> {
   }
 }
 
+async function recentMoviePaths(items: RecentShelfItem[]) {
+  const missing = new Set(items.filter(item => !item.path).map(item => item.id));
+  const paths = new Map<string, string>();
+  const limit = 100;
+  for (let offset = 0; missing.size && offset <= 100_000; offset += limit) {
+    const response = await fetch(apiUrl(`/catalog/items?type=movie&limit=${limit}&offset=${offset}`), {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) break;
+    const { items: published } = await response.json() as { items: { id: string; path: string }[] };
+    for (const item of published) {
+      if (missing.delete(item.id)) paths.set(item.id, item.path);
+    }
+    if (published.length < limit) break;
+  }
+  return items.map(item => ({ ...item, path: item.path ?? paths.get(item.id) }));
+}
+
 export async function loadRecentShelf(kind: 'movie' | 'series'): Promise<RecentShelfItem[] | null> {
   try {
     const response = await fetch(apiUrl(kind === 'movie' ? '/homepage/recent-movies' : '/homepage/recent-series'), {
@@ -78,7 +97,8 @@ export async function loadRecentShelf(kind: 'movie' | 'series'): Promise<RecentS
     });
     if (!response.ok) return null;
     const items: unknown = await response.json();
-    return Array.isArray(items) ? items as RecentShelfItem[] : null;
+    if (!Array.isArray(items)) return null;
+    return kind === 'movie' ? await recentMoviePaths(items).catch(() => items) : items;
   } catch {
     return null;
   }

@@ -6,7 +6,14 @@ import { CarouselArrow } from '../../components/carousel-arrow';
 import type { Person } from './api';
 import { Artwork } from './artwork';
 
-export function Stars({ people }: { people: readonly Person[] }) {
+type StarsProps = {
+  people: readonly Person[];
+  headingClassName?: string;
+};
+
+export function Stars({ people,
+  headingClassName = 'text-lg lg:text-xl',
+}: StarsProps) {
   const headingId = useId();
   const trackId = useId();
   const track = useRef<HTMLUListElement>(null);
@@ -50,7 +57,7 @@ export function Stars({ people }: { people: readonly Person[] }) {
 
   return (
     <section aria-labelledby={headingId} lang="fa" dir="rtl" className="@container">
-      <h2 id={headingId} className="mb-8 text-lg font-normal lg:mb-11 lg:text-xl">ستارگان</h2>
+      <h2 id={headingId} className={`mb-8 ${headingClassName} font-normal lg:mb-11`}>ستارگان</h2>
       <div className="relative [--visible:3] [--gap:0.75rem] [--portrait:calc((100cqw-(var(--visible)-1)*var(--gap))/var(--visible))] sm:[--visible:5] sm:[--gap:1rem] lg:[--visible:7] xl:[--visible:9] xl:[--gap:1.5rem]">
         <ul
           id={trackId}
@@ -63,18 +70,18 @@ export function Stars({ people }: { people: readonly Person[] }) {
             <li key={person.id} className="min-w-0 snap-start text-center">
               <Link href={`/stars/${person.id}`} prefetch={false}
                 className="block rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#a879ee]">
-              <div
-                className="relative aspect-square overflow-hidden rounded-full [&_img]:object-top data-[framing=ronan]:[&_img]:origin-[25%_0%] data-[framing=ronan]:[&_img]:scale-125"
-                data-framing={person.firstName === 'Saoirse' && person.lastName === 'Ronan' ? 'ronan' : undefined}
-              >
-                <Artwork
-                  src={person.imageKey ? '/assets/people/' + person.id : undefined}
-                  sizes="(min-width: 1280px) 120px, (min-width: 1024px) 14vw, (min-width: 640px) 20vw, 33vw"
-                />
-              </div>
-              <p className="mt-4 text-sm leading-relaxed text-white wrap-anywhere">
-                <bdi>{person.homepageDisplayName ?? `${person.firstName} ${person.lastName}`.trim()}</bdi>
-              </p>
+                <div
+                  className="relative aspect-square overflow-hidden rounded-full [&_img]:object-top data-[framing=ronan]:[&_img]:origin-[25%_0%] data-[framing=ronan]:[&_img]:scale-125"
+                  data-framing={person.firstName === 'Saoirse' && person.lastName === 'Ronan' ? 'ronan' : undefined}
+                >
+                  <Artwork
+                    src={person.imageKey ? '/assets/people/' + person.id : undefined}
+                    sizes="(min-width: 1280px) 120px, (min-width: 1024px) 14vw, (min-width: 640px) 20vw, 33vw"
+                  />
+                </div>
+                <p className="mt-4 text-sm leading-relaxed text-white wrap-anywhere">
+                  <bdi>{person.homepageDisplayName ?? `${person.firstName} ${person.lastName}`.trim()}</bdi>
+                </p>
               </Link>
             </li>
           ))}

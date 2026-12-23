@@ -12,6 +12,7 @@ import { catalogWrite, lockItem, lockSeason, missing, rejectDeleted } from './se
 
 const assets = [
   { scope: 'items', writePath: '/items/:id/image', readPath: '/items/:id/image' },
+  { scope: 'backdrops', writePath: '/items/:id/backdrop', readPath: '/items/:id/backdrop' },
   { scope: 'people', writePath: '/people/:id/image', readPath: '/people/:id/image' },
   { scope: 'seasons', writePath: '/seasons/:id/image', readPath: '/seasons/:id/image' },
   { scope: 'trailers', writePath: '/items/:id/trailer-file', readPath: '/items/:id/trailer' },
@@ -28,8 +29,9 @@ async function publicKey(db: Database, scope: Scope, id: string) {
     where: scope === 'items'
       ? { id, OR: [publicVisible, featuredUpcoming] }
       : { AND: [publicVisible, { id, kind: { in: ['movie', 'series'] } }] },
-    select: { image_key: true, trailer: { select: { media_key: true } } },
+    select: { image_key: true, backdrop_key: true, trailer: { select: { media_key: true } } },
   });
+  if (scope === 'backdrops') return item?.backdrop_key;
   return scope === 'trailers' ? item?.trailer?.media_key : item?.image_key;
 }
 
@@ -56,7 +58,8 @@ export function createCatalogAssetRouters(storage?: MediaStorage) {
             if (scope === 'items') await tx.catalogItem.update({ where: { id }, data: { image_key: key } });
             else {
               if (item.kind !== 'movie' && item.kind !== 'series') invalid();
-              await tx.trailer.upsert({ where: { catalog_item_id: id },
+              if (scope === 'backdrops') await tx.catalogItem.update({ where: { id }, data: { backdrop_key: key } });
+              else await tx.trailer.upsert({ where: { catalog_item_id: id },
                 create: { catalog_item_id: id, owner_kind: item.kind, media_key: key }, update: { media_key: key } });
             }
           }

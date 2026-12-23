@@ -4,13 +4,14 @@ type Context = { params: Promise<{ kind: string; id: string }> };
 
 export async function GET(_request: Request, { params }: Context) {
   const { kind, id } = await params;
-  if ((kind !== 'items' && kind !== 'people' && kind !== 'seasons')
+  if ((kind !== 'items' && kind !== 'people' && kind !== 'seasons' && kind !== 'backdrops')
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) {
     return new Response(null, { status: 404 });
   }
 
   try {
-    const upstream = await fetch(apiUrl('/catalog/' + kind + '/' + id + '/image'), {
+    const path = kind === 'backdrops' ? '/catalog/items/' + id + '/backdrop' : '/catalog/' + kind + '/' + id + '/image';
+    const upstream = await fetch(apiUrl(path), {
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.timeout(8000),
