@@ -2,7 +2,7 @@ import { CatalogPagination } from '../catalog/catalog-pagination';
 import { moviePageSize } from '../catalog/movie-order';
 import { apiUrl, loadHomepage, loadRecentShelf } from '../homepage/api';
 import { Artwork } from '../homepage/artwork';
-import { MovieLink, movieDetailsHref } from '../catalog/movie-link';
+import { MovieLink, titleDetailsHref } from '../catalog/movie-link';
 
 type Work = {
   id: string;
@@ -93,9 +93,9 @@ async function enrichWorks(works: Work[]): Promise<WorkCard[]> {
 function WorksGrid({ works }: { works: WorkCard[] }) {
   return <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
     {works.map(work => <li key={work.id} className="group min-w-0 text-center">
-      <MovieLink path={work.kind === 'movie' ? work.path : undefined}>
+      <MovieLink path={work.path}>
       <div className="relative aspect-194/250 overflow-hidden rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a879ee]"
-        tabIndex={!movieDetailsHref(work.path) && (work.genres.length || work.imdbScore != null) ? 0 : undefined}
+        tabIndex={!titleDetailsHref(work.path) && (work.genres.length || work.imdbScore != null) ? 0 : undefined}
         aria-label={work.genres.length || work.imdbScore != null ? work.title : undefined}>
         <Artwork src={work.imageKey ? `/assets/items/${work.id}` : undefined}
           sizes="(min-width: 1024px) 194px, (min-width: 768px) 27vw, 45vw" />

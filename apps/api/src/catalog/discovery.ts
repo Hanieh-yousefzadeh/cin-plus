@@ -235,5 +235,9 @@ export async function publicChildren(tx: Transaction, parent: 'series' | 'season
     where: { AND: [publicVisible, { playable: { season_id: id } }] }, include: browseInclude,
     orderBy: { playable: { episode_number: 'asc' } },
   });
-  return episodes.map(result);
+  return episodes.map(row => ({
+    ...result(row),
+    episodeNumber: row.playable?.episode_number ?? null,
+    runtimeMinutes: row.runtime_minutes,
+  }));
 }

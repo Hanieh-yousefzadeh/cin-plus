@@ -1,5 +1,5 @@
 import { Artwork } from '../homepage/artwork';
-import { MovieLink, movieDetailsHref } from './movie-link';
+import { MovieLink, titleDetailsHref } from './movie-link';
 
 export function westernDigits(text: string) {
   return text.replace(/[\u0660-\u0669\u06f0-\u06f9]/gu, digit => {
@@ -18,7 +18,7 @@ export type MovieCardData = {
 };
 
 export function MovieCard({ movie }: { movie: MovieCardData }) {
-  return <li className="group min-w-0" tabIndex={!movieDetailsHref(movie.path) && movie.genres.length ? 0 : undefined}>
+  return <li className="group min-w-0" tabIndex={!titleDetailsHref(movie.path) && movie.genres.length ? 0 : undefined}>
           <MovieLink path={movie.path}>
           <div className="relative aspect-194/250 overflow-hidden rounded-2xl">
             <Artwork src={movie.imageKey ? `/assets/items/${movie.id}` : undefined} sizes="(min-width: 1024px) 194px, (min-width: 640px) 30vw, 45vw" />

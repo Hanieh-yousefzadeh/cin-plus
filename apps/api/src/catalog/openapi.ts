@@ -147,7 +147,10 @@ export const publicDetailPaths = Object.fromEntries([
   summary: 'خواندن کاتالوگ منتشرشده از مسیر جاری یا تاریخی',
   parameters: (parameters as string[]).map(name => ({ name, in: 'path', required: true, schema: slugInput })),
   responses: { ...errors, '200': jsonResponse('جزئیات کاتالوگ', (parameters as string[]).length === 2
-    ? { type: 'object', properties: { ...seasonSummary.properties, episodes: { type: 'array', items: publicItemSchema } } }
+    ? { type: 'object', properties: { ...seasonSummary.properties, episodes: { type: 'array', items: {
+      ...publicItemSchema, properties: { ...publicItemSchema.properties,
+        episodeNumber: { ...sequence, nullable: true }, runtimeMinutes: metadata.runtimeMinutes },
+    } } } }
     : (parameters as string[]).length === 1 ? publicRootDetail : publicWorkDetail),
   '301': { description: 'هدایت به مسیر جاری', headers: {
     Location: { schema: { type: 'string' } }, 'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } },

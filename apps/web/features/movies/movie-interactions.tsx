@@ -50,6 +50,7 @@ async function loadMedia(id: string, signal?: AbortSignal): Promise<{ editions: 
 
 export function MovieInteractions(props: MovieInteractionsProps) {
   const { id } = props;
+  const isSeries = props.series !== undefined;
   const item = '/catalog/items/' + id;
   const [modal, setModal] = useState<Modal | null>(null);
   const [authReason, setAuthReason] = useState<AuthReason>('comment');
@@ -63,14 +64,10 @@ export function MovieInteractions(props: MovieInteractionsProps) {
   const [media, setMedia] = useState<Edition[] | null>(null);
   const [mediaError, setMediaError] = useState(false);
   const [mediaGate, setMediaGate] = useState<MediaGate>(null);
-  const [playback, setPlayback] = useState<string | null>(null);
-  const [variant, setVariant] = useState<string | null>(null);
-  const [qualities, setQualities] = useState<{ quality: number; url: string }[]>([]);
   const [comments, setComments] = useState<Comments | null>(null);
   const [commentError, setCommentError] = useState(false);
   const [commentLoading, setCommentLoading] = useState(false);
   const [formError, setFormError] = useState('');
-  const [videoError, setVideoError] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const initial = useRef<AbortController | null>(null);
   const initialViewer = useRef<AbortController | null>(null);
@@ -107,37 +104,20 @@ export function MovieInteractions(props: MovieInteractionsProps) {
       const result = await request<ReactionCounts>(item + '/interactions', 'GET', undefined, viewerSignal).catch(() => null);
       if (!viewerSignal.aborted) setCounts(current => current ?? result);
     })();
-    void loadMedia(id, signal).then(value => { if (!signal.aborted) { setMedia(value.editions); setMediaGate(value.gate); } })
+    if (!isSeries) void loadMedia(id, signal).then(value => { if (!signal.aborted) { setMedia(value.editions); setMediaGate(value.gate); } })
       .catch(() => { if (!signal.aborted) setMediaError(true); });
     void request<Comments>(item + '/comments', 'GET', undefined, signal)
       .then(value => { if (!signal.aborted) setComments(value); }).catch(() => { if (!signal.aborted) setCommentError(true); });
     return () => { controller.abort(); viewer.abort(); pending.current?.abort(); };
-  }, [id, item]);
+  }, [id, isSeries, item]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => {
-    if (!playback) return;
-    const controller = new AbortController();
-    void fetch(playback, { cache: 'no-store', signal: controller.signal }).then(async response => {
-      if (!response.ok) return;
-      const variants = (await response.text()).split(/\r?\n/).flatMap(line => {
-        const url = line.trim();
-        if (!url.startsWith(api + '/media/')) return [];
-        const match = url.match(/\/hls\/(480|720|1080)\/[^/]+\/stream\.m3u8$/);
-        return match ? [{ quality: Number(match[1]), url }] : [];
-      });
-      if (!controller.signal.aborted) setQualities(variants);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [playback]);
-
   function open(next: Modal, reason?: AuthReason) {
     setFormError('');
-    setVideoError(false);
     if (reason) setAuthReason(reason);
     setModal(next);
   }
@@ -147,7 +127,6 @@ export function MovieInteractions(props: MovieInteractionsProps) {
     setFavorite(null);
     setViewerReaction(null);
     setReactionReady(false);
-    setPlayback(null);
     setMedia(null);
     setMediaGate(null);
   }
@@ -230,6 +209,7 @@ export function MovieInteractions(props: MovieInteractionsProps) {
         }
         setNotice({ text: errorText, kind: 'error' });
       }
+      if (isSeries) return;
       const editions = await loadMedia(id, signal).catch(() => null);
       if (!signal.aborted) {
         setMedia(editions?.editions ?? null);
@@ -249,6 +229,7 @@ export function MovieInteractions(props: MovieInteractionsProps) {
     setModal(null);
     void run(async signal => {
       await request('/auth/logout', 'POST', undefined, signal);
+      if (isSeries) return;
       setMediaError(false);
       const available = await loadMedia(id, signal);
       if (!signal.aborted) { setMedia(available.editions); setMediaGate(available.gate); }
@@ -280,20 +261,18 @@ export function MovieInteractions(props: MovieInteractionsProps) {
       .catch(() => setCommentError(true)).finally(() => setCommentLoading(false));
   }
 
-  return <MovieDetailView {...props} item={item} favorite={favorite} likes={counts?.contentLikeCount ?? null}
+  return <MovieDetailView {...props} loadEpisodeMedia={loadMedia} mediaSession={signedIn}
+    favorite={favorite} likes={counts?.contentLikeCount ?? null}
     dislikes={counts?.contentDislikeCount ?? null} likedHere={signedIn === true && viewerReaction === 'like'}
     dislikedHere={signedIn === true && viewerReaction === 'dislike'} reactionDisabled={signedIn === null || busy}
     signedIn={signedIn === true} busy={busy} media={media} mediaError={mediaError} mediaGate={mediaGate} comments={comments}
     commentError={commentError} commentLoading={commentLoading} modal={modal} notice={notice}
-    authReason={authReason} formError={formError} videoError={videoError} playback={playback}
-    variant={variant} qualities={qualities} toggleFavorite={toggleFavorite} like={() => react('like')}
+    authReason={authReason} formError={formError} toggleFavorite={toggleFavorite} like={() => react('like')}
     dislike={() => react('dislike')} openDownloadSignIn={() => open('login', 'download')}
-    openTrailer={() => open('trailer')} openPlayer={url => {
-      setQualities([]);
-      setVariant(null);
-      setPlayback(api + url);
-      open('player');
-    }} closeModal={() => { setModal(null); setPlayback(null); }}
-    selectVariant={url => { setVariant(url); setVideoError(false); }} onVideoError={() => setVideoError(true)}
+    openTrailer={() => { if (props.workHref) location.assign(props.workHref + '/trailer'); }}
+    openPlayer={url => {
+      const edition = media?.find(value => value.masterUrl === url)?.edition;
+      if (props.workHref && edition) location.assign(props.workHref + '/watch?edition=' + encodeURIComponent(edition));
+    }} closeModal={() => setModal(null)}
     sendComment={sendComment} login={login} logout={logout} loadMore={loadMore} />;
 }

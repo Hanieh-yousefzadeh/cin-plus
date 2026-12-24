@@ -4,8 +4,8 @@ import { westernDigits } from '../catalog/movie-card';
 import { Artwork } from '../homepage/artwork';
 import { MovieDownloads, type MediaGate } from './movie-downloads';
 import { MovieAuthPrompt, type AuthReason } from './movie-auth-dialog';
+import { SeriesEpisodes, type EpisodeDelivery, type SeriesSeasons } from '../series/series-episodes';
 
-const api = '/api/viewer/movie-details';
 const control = 'cursor-pointer rounded-lg border border-white/15 px-1 py-1 hover:border-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45';
 const reactionButton = 'inline-flex min-w-0 cursor-pointer items-center justify-center gap-2 px-1 py-1 hover:text-[#a879ee] focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-45 aria-pressed:text-[#a879ee]';
 const panel = 'rounded-xl border border-white/10 bg-[#20201f] shadow-[0_5px_14px_#4a276852]';
@@ -22,10 +22,10 @@ const anchors = [
   ['comments', 'نظرات', 'lucide:messages-square'],
 ] as const;
 
-export type Edition = { edition: string; masterUrl: string | null; downloads: { quality: number; sizeBytes: string; url: string }[] };
+export type Edition = { edition: string; masterUrl: string | null; downloads: { quality: number; sizeBytes: string; durationMs?: string; url: string }[] };
 export type Comment = { id: string; body: string; created_at: string; commentLikeCount: number; replies?: Comment[] };
 export type Comments = { items: Comment[]; nextCursor: string | null; commentCount: number };
-export type Modal = 'trailer' | 'login' | 'player';
+export type Modal = 'login';
 export type Notice = { text: string; kind: 'removed' | 'success' | 'error' };
 
 function symbol(icon: string, className = 'size-6') {
@@ -35,9 +35,9 @@ function symbol(icon: string, className = 'size-6') {
   return <Icon icon={icon} className={className} aria-hidden="true" />;
 }
 
-function Accordion({ id, heading, icon, children }: { id: string; heading: string; icon?: string; children: ReactNode }) {
+function Accordion({ id, heading, icon, children, open }: { id: string; heading: string; icon?: string; children: ReactNode; open?: boolean }) {
   const large = id === 'download' || id === 'details';
-  return <details id={id} className={(large ? 'rounded-[20px] bg-[#1e1e1e] open:bg-linear-to-b open:from-[#202020] open:to-[#1a191b]' : panel) + ' group scroll-mt-44'}>
+  return <details id={id} open={open} className={(large ? 'rounded-[20px] bg-[#1e1e1e] open:bg-linear-to-b open:from-[#202020] open:to-[#1a191b]' : panel) + ' group scroll-mt-44'}>
     <summary className={'flex cursor-pointer list-none items-center justify-between gap-3 font-medium focus-visible:outline-[#a879ee] '
       + (large ? 'min-h-18 rounded-[20px] px-5 py-4 text-[19px] sm:min-h-22 sm:px-8 lg:min-h-20 lg:px-10 lg:text-[17px]'
         : 'px-4 py-4 sm:px-6')}>
@@ -97,6 +97,8 @@ function CommentCard({ comment }: { comment: Comment }) {
 }
 
 export type MovieInteractionsProps = {
+  workHref?: string;
+  series?: SeriesSeasons;
   id: string; title: ReactNode; year: number | null; poster?: string; backdrop?: string; hasTrailer: boolean; imdbScore: number | null;
   access?: 'free' | 'subscription';
   metadata: ReactNode; more: { language: string; ageRating: string; runtime: string; country: string };
@@ -104,7 +106,8 @@ export type MovieInteractionsProps = {
 };
 
 type MovieDetailViewProps = MovieInteractionsProps & {
-  item: string;
+  loadEpisodeMedia: EpisodeDelivery;
+  mediaSession: boolean | null;
   favorite: boolean | null;
   likes: number | null;
   dislikes: number | null;
@@ -123,10 +126,6 @@ type MovieDetailViewProps = MovieInteractionsProps & {
   notice: Notice | null;
   authReason: AuthReason;
   formError: string;
-  videoError: boolean;
-  playback: string | null;
-  variant: string | null;
-  qualities: { quality: number; url: string }[];
   toggleFavorite: () => void;
   like: () => void;
   dislike: () => void;
@@ -134,8 +133,6 @@ type MovieDetailViewProps = MovieInteractionsProps & {
   openTrailer: () => void;
   openPlayer: (url: string) => void;
   closeModal: () => void;
-  selectVariant: (url: string | null) => void;
-  onVideoError: () => void;
   sendComment: (event: FormEvent<HTMLFormElement>) => void;
   login: (event: FormEvent<HTMLFormElement>) => void;
   logout: () => void;
@@ -143,10 +140,10 @@ type MovieDetailViewProps = MovieInteractionsProps & {
 };
 
 export function MovieDetailView({
-  title, year, poster, backdrop, hasTrailer, imdbScore, access, metadata, more, cast, collection, related,
-  item, favorite, likes, dislikes, likedHere, dislikedHere, reactionDisabled, signedIn, busy, media, mediaError, mediaGate, comments, commentError,
-  commentLoading, modal, notice, authReason, formError, videoError, playback, variant, qualities,
-  toggleFavorite, like, dislike, openDownloadSignIn, openTrailer, openPlayer, closeModal, selectVariant, onVideoError,
+  title, year, poster, backdrop, hasTrailer, imdbScore, access, metadata, more, cast, collection, related, series, loadEpisodeMedia, mediaSession,
+  favorite, likes, dislikes, likedHere, dislikedHere, reactionDisabled, signedIn, busy, media, mediaError, mediaGate, comments, commentError,
+  commentLoading, modal, notice, authReason, formError,
+  toggleFavorite, like, dislike, openDownloadSignIn, openTrailer, openPlayer, closeModal,
   sendComment, login, logout, loadMore,
 }: MovieDetailViewProps) {
   const commentList = useRef<HTMLDetailsElement>(null);
@@ -168,11 +165,11 @@ export function MovieDetailView({
             {imdbScore != null && <span className="flex items-center gap-2"><bdi className="rounded bg-[#e7c322] px-2 py-1 font-bold text-black">IMDb</bdi><bdi className="western-digits">{imdbScore}/10</bdi></span>}
             <div className="grid min-w-0 max-w-full grid-cols-2 gap-2">
               <button type="button" className={reactionButton} aria-pressed={likedHere}
-                aria-label="پسندیدن فیلم" disabled={reactionDisabled} onClick={like}>
+                aria-label={series ? 'پسندیدن سریال' : 'پسندیدن فیلم'} disabled={reactionDisabled} onClick={like}>
                 {symbol('lucide:thumbs-up', 'size-6 shrink-0 -translate-y-0.5')}<bdi className="western-digits break-all tabular-nums">({likes ?? '—'})</bdi>
               </button>
               <button type="button" className={reactionButton} aria-pressed={dislikedHere}
-                aria-label="نپسندیدن فیلم" disabled={reactionDisabled} onClick={dislike}>
+                aria-label={series ? 'نپسندیدن سریال' : 'نپسندیدن فیلم'} disabled={reactionDisabled} onClick={dislike}>
                 {symbol('lucide:thumbs-down', 'size-6 shrink-0 translate-y-0.5')}<bdi className="western-digits break-all tabular-nums">({dislikes ?? '—'})</bdi>
               </button>
             </div>
@@ -198,25 +195,29 @@ export function MovieDetailView({
     </section>
 
     <div className="mx-auto max-w-7xl px-4 pb-12 sm:px-8">
-      <nav aria-label="بخش‌های فیلم" className="z-10 flex gap-15 overflow-x-auto whitespace-nowrap border-b border-white/20 bg-[#14131a]/95 py-3 text-[16px]/5 lg:sticky lg:top-24">
-        {anchors.map(([key, label, icon]) => <a key={key} href={'#' + key}
-          className="flex shrink-0 cursor-pointer items-center gap-2 px-1 hover:text-[#a879ee] focus-visible:outline-[#a879ee]">{symbol(icon)}{label}</a>)}
+      <nav aria-label={series ? 'بخش‌های سریال' : 'بخش‌های فیلم'} className="z-10 flex gap-15 overflow-x-auto whitespace-nowrap border-b border-white/20 bg-[#14131a]/95 py-3 text-[16px]/5 lg:sticky lg:top-24">
+        {anchors.filter(([key]) => key !== 'collection' || collection != null).map(([key, label, icon]) => <a key={key} href={'#' + key}
+          className="flex shrink-0 cursor-pointer items-center gap-2 px-1 hover:text-[#a879ee] focus-visible:outline-[#a879ee]">{symbol(icon)}{series && key === 'download' ? 'باکس دانلود' : label}</a>)}
       </nav>
       <div className="mt-8 space-y-7">
-        <Accordion id="download" heading="باکس دانلود" icon="lucide:download">
-          <MovieDownloads editions={media} error={mediaError} access={access} gate={mediaGate}
-            openPlayer={openPlayer} openSignIn={openDownloadSignIn} />
+        <Accordion id="download" heading={series ? 'فصل‌ها' : 'باکس دانلود'} icon="lucide:download" open={series ? true : undefined}>
+          {series ? <SeriesEpisodes series={series} signedIn={mediaSession} loadMedia={loadEpisodeMedia}
+            openSignIn={openDownloadSignIn} />
+            : <MovieDownloads editions={media} error={mediaError} access={access} gate={mediaGate}
+              openPlayer={openPlayer} openSignIn={openDownloadSignIn} />}
         </Accordion>
         <Accordion id="details" heading="جزئیات بیشتر">
           <dl className="grid overflow-hidden rounded-xl border border-white/10 sm:grid-cols-2">
             {[
               ['زبان', more.language], ['ردهٔ سنی', more.ageRating],
-              ['دوبله', media?.some(edition => edition.edition === 'persian_dubbed') ? 'فارسی' : ''], ['زمان', more.runtime],
-              ['زیرنویس', media?.some(edition => edition.edition === 'original_fa_burned') ? 'فارسی چسبیده' : ''], ['کشور', more.country],
-            ].map(([label, value], index) => <div key={label}
+              ...(!series ? [['دوبله', media?.some(edition => edition.edition === 'persian_dubbed') ? 'فارسی' : '']] : []),
+              [series ? 'مدت زمان هر قسمت' : 'زمان', more.runtime],
+              ...(!series ? [['زیرنویس', media?.some(edition => edition.edition === 'original_fa_burned') ? 'فارسی چسبیده' : '']] : []),
+              ['کشور', more.country],
+            ].map(([label, value], index, fields) => <div key={label}
               className={'flex min-h-14 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-[14px]/5 sm:min-h-16 sm:px-6 '
-                + (index < 5 ? 'border-b border-white/10 sm:border-b-0 ' : '')
-                + (index < 4 ? 'sm:border-b sm:border-white/10 ' : '')
+                + (index < fields.length - 1 ? 'border-b border-white/10 sm:border-b-0 ' : '')
+                + (index < fields.length - 2 ? 'sm:border-b sm:border-white/10 ' : '')
                 + (index % 2 === 0 ? 'sm:border-e sm:border-e-white/10' : '')}>
               <dt className="text-white/80">{label} :</dt><dd className="western-digits min-w-0 wrap-anywhere"><bdi>{value || 'نامشخص'}</bdi></dd>
             </div>)}
@@ -224,6 +225,7 @@ export function MovieDetailView({
         </Accordion>
         <section aria-label="ستارگان" className="py-5">{cast}</section>
         {([['collection', 'کالکشن', 'lucide:copy', collection], ['related', 'محتوای مرتبط', 'lucide:layout-grid', related]] as const)
+          .filter(([key]) => key !== 'collection' || collection != null)
           .map(([key, label, icon, children]) => <section key={key} id={key} className="scroll-mt-44 py-4">
             <h2 className="mb-5 flex items-center gap-2 font-medium text-lg">{symbol(icon)}{label}</h2>
             <div className={key === 'collection' ? 'rounded-xl bg-[#292532] p-4' : 'py-2'}>{children}</div>
@@ -272,19 +274,8 @@ export function MovieDetailView({
       <span aria-hidden="true" className="h-6 border-s border-white/30" />
       <span>{notice.text}</span>
     </div>}
-    {modal && <ModalDialog key={modal} heading={{ trailer: 'پخش تریلر', player: 'پخش آنلاین', login: 'ورود به CIN+' }[modal]}
-      close={closeModal} auth={modal === 'login'}>
-      {modal === 'login' && <MovieAuthPrompt reason={authReason} login={login} error={formError} busy={busy} />}
-      {modal === 'player' && qualities.length > 0 && <label className="mb-3 flex items-center gap-2 text-sm">
-        کیفیت<select className={control + ' western-digits bg-[#211c2d]'} value={variant ?? ''} onChange={event => selectVariant(event.target.value || null)}>
-          <option value="">خودکار</option>
-          {qualities.map(({ quality, url }) => <option key={url} value={url}>{quality}p</option>)}
-        </select>
-      </label>}
-      {(modal === 'trailer' || modal === 'player') && (videoError
-        ? <p role="alert">پخش در این مرورگر یا برای این نسخه در دسترس نیست.</p>
-        : <video controls playsInline autoPlay={modal === 'trailer'} preload="metadata" className="aspect-video w-full rounded-lg bg-black"
-          src={modal === 'trailer' ? api + item + '/trailer' : variant ?? playback ?? undefined} onError={onVideoError} />)}
+    {modal && <ModalDialog heading="ورود به CIN+" close={closeModal} auth>
+      <MovieAuthPrompt reason={authReason} login={login} error={formError} busy={busy} />
     </ModalDialog>}
   </main>;
 }

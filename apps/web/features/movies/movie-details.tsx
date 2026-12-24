@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { westernDigits, type MovieCardData } from '../catalog/movie-card';
-import { MovieLink, movieDetailsHref } from '../catalog/movie-link';
+import { MovieLink, titleDetailsHref } from '../catalog/movie-link';
+import type { Season } from '../series/series-episodes-data';
 import { apiUrl, type Person } from '../homepage/api';
 import { Artwork } from '../homepage/artwork';
 import { RecentShelfCard } from '../homepage/recent-movies';
@@ -23,9 +24,10 @@ type Movie = Card & {
   country: string[];
   language: string[];
   credits: Credit[];
-  collections: Collection[];
+  collections?: Collection[] | null;
   related: (Card & { imdbScore: number | null })[];
   hasTrailer?: boolean;
+  seasons?: Season[];
 };
 
 const options = () => ({ cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(8000) } as const);
@@ -44,12 +46,12 @@ function displayRuntime(minutes: number | null) {
   return [hours ? `${hours} ساعت` : '', remainder || !hours ? `${remainder} دقیقه` : ''].filter(Boolean).join(' و ');
 }
 
-export async function loadMovie(slug: string) {
-  const response = await fetch(apiUrl('/catalog/movies/' + encodeURIComponent(slug)), options());
+export async function loadMovie(slug: string, category: 'movies' | 'series' = 'movies') {
+  const response = await fetch(apiUrl('/catalog/' + category + '/' + encodeURIComponent(slug)), options());
   if (response.status === 404) return null;
   const location = response.headers.get('location');
-  const redirect = movieDetailsHref(location ?? undefined);
-  if (response.status === 301 && redirect) return { redirect };
+  const redirect = titleDetailsHref(location ?? undefined);
+  if (response.status === 301 && redirect?.startsWith('/' + category + '/')) return { redirect };
   if (!response.ok) throw new Error('Movie details unavailable.');
   return await response.json() as Movie;
 }
@@ -79,7 +81,7 @@ function Shelf({ items, label }: { items: Card[]; label: string }) {
         <p className="mt-2 text-center text-sm"><bdi>{westernDigits(item.title)}</bdi>{item.year && <> <bdi className="western-digits text-white/60">{item.year}</bdi></>}</p>
       </>;
       return <li key={item.id} className="group min-w-0">
-        {movieDetailsHref(item.path)
+        {titleDetailsHref(item.path)
           ? <MovieLink path={item.path}>{content}</MovieLink>
           : <div tabIndex={item.genres.length ? 0 : undefined}>{content}</div>}
       </li>;
@@ -117,18 +119,23 @@ async function trailerAvailable(id: string) {
   }
 }
 
-export async function MovieDetails({ movie }: { movie: Movie | undefined }) {
-  if (!movie) return <p role="alert" className="mx-auto max-w-7xl px-4 py-12">دریافت جزئیات فیلم ممکن نشد.</p>;
+export async function MovieDetails({ movie, series }: {
+  movie: Movie | undefined; series?: { slug: string; initialSeason?: string };
+}) {
+  if (!movie) return <p role="alert" className="mx-auto max-w-7xl px-4 py-12">دریافت جزئیات {series ? 'سریال' : 'فیلم'} ممکن نشد.</p>;
   const poster = movie.imageKey ? '/assets/items/' + movie.id : undefined;
   const actors = movie.credits.filter(credit => credit.role === 'actor');
   const directors = movie.credits.filter(credit => credit.role === 'director');
-  const collection = movie.collections[0];
+  const collections = movie.collections ?? [];
+  const collection = collections[0];
   const [collectionPage, hasTrailer] = await Promise.all([
     collection ? loadCollection(collection).catch(() => null) : null,
     movie.hasTrailer ? trailerAvailable(movie.id) : false,
   ]);
 
   return <MovieInteractions key={movie.id} id={movie.id} access={movie.access} title={<MovieTitle title={movie.title} />} year={movie.year}
+    workHref={titleDetailsHref(movie.path)}
+    series={series && { ...series, seasons: movie.seasons ?? [] }}
     poster={poster} backdrop={movie.backdropKey ? '/assets/backdrops/' + movie.id : poster} hasTrailer={hasTrailer}
     imdbScore={movie.imdbScore}
     metadata={<div className="space-y-5 text-sm leading-loose">
@@ -139,7 +146,7 @@ export async function MovieDetails({ movie }: { movie: Movie | undefined }) {
       {movie.ageRating && <p><span className="me-3 text-white/65">ردهٔ سنی :</span><bdi className="western-digits">{westernDigits(movie.ageRating.toUpperCase())}</bdi></p>}
       {movie.synopsis?.trim()
         ? <p className="western-digits">{westernDigits(movie.synopsis)}</p>
-        : <p className="text-white/60">خلاصهٔ داستان این فیلم هنوز ثبت نشده است.</p>}
+        : <p className="text-white/60">خلاصهٔ داستان این {series ? 'سریال' : 'فیلم'} هنوز ثبت نشده است.</p>}
       <Credits label="ستارگان :" people={actors} />
       <Credits label="کارگردان :" people={directors} />
       {movie.country.length > 0 && <p><span className="me-3 text-white/65">کشور :</span>{movie.country.map(code => displayName(countryNames, code.toUpperCase())).join('، ')}</p>}
@@ -157,12 +164,12 @@ export async function MovieDetails({ movie }: { movie: Movie | undefined }) {
       ...person, firstName: westernDigits(person.firstName), lastName: westernDigits(person.lastName),
     }))}  headingClassName="text-lg" /></div> : <p className="text-sm text-white/65">ستاره‌ای برای نمایش وجود ندارد.</p>}
     collection={collection ? <div className="space-y-4">
-      <div className="flex flex-wrap gap-3">{movie.collections.map(entry =>
+      <div className="flex flex-wrap gap-3">{collections.map(entry =>
         ['marvel', 'bridgerton'].includes(entry.slug) ? <Link key={entry.slug}
           href={'/collections/' + encodeURIComponent(entry.slug)} className="cursor-pointer text-[#c4a4ff] underline-offset-4 hover:underline">{westernDigits(entry.title)}</Link>
           : <span key={entry.slug}>{westernDigits(entry.title)}</span>)}</div>
       {collectionPage ? <Shelf items={collectionPage.items} label="کالکشن" /> : <p role="alert">دریافت آثار کالکشن ممکن نشد.</p>}
-    </div> : <p className="text-sm text-white/65">این فیلم در کالکشنی ثبت نشده است.</p>}
+    </div> : null}
     related={movie.related.length ? <div className="western-digits"><MovieShelf label="محتوای مرتبط" related>
       {movie.related.map(item => <RecentShelfCard key={item.id} id={item.id} title={westernDigits(item.title)}
         titleContent={<MovieTitle title={item.title} />}

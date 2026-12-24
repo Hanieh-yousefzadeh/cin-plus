@@ -5,9 +5,9 @@ const api = '/api/viewer/movie-details';
 const action = 'min-h-10 rounded-md px-4 py-2 text-center text-[14px]/5 font-medium focus-visible:outline-[#a879ee]';
 export type MediaGate = 'sign-in' | 'subscription' | null;
 
-function DownloadRow({ download, masterUrl, openPlayer, openSignIn, subscription, dubbed = false, gate = null }: {
+function DownloadRow({ download, masterUrl, openPlayer, openSignIn, subscription, dubbed = false, gate = null, episode = false }: {
   download?: Edition['downloads'][number]; masterUrl?: string | null; openPlayer: (url: string) => void;
-  openSignIn?: () => void; subscription: boolean; dubbed?: boolean; gate?: MediaGate;
+  openSignIn?: () => void; subscription: boolean; dubbed?: boolean; gate?: MediaGate; episode?: boolean;
 }) {
   const deliveryAction = action + ' inline-grid cursor-pointer place-items-center shadow-[inset_0_1px_4px_#ffffff25] motion-safe:transition-transform motion-safe:hover:scale-[0.96]'
     + (dubbed ? ' bg-[#9556AA]' : subscription ? ' bg-[#8d48a5]' : ' bg-[#253683]');
@@ -16,10 +16,10 @@ function DownloadRow({ download, masterUrl, openPlayer, openSignIn, subscription
     ? `${(bytes / 1_000_000_000).toFixed(2)} GB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
   return <div className="grid min-h-18 gap-3 rounded-xl border border-white/25 bg-linear-to-b from-[#242424] via-[#191919] to-[#221a2f] px-4 py-3 shadow-[inset_0_2px_4px_#ffffff24,inset_0_-4px_6px_#7143b985] md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-    <dl className="western-digits flex flex-wrap items-center gap-x-6 gap-y-2 text-[14px]/5 lg:gap-x-10">
+    {(!episode || download) && <dl className="western-digits flex flex-wrap items-center gap-x-6 gap-y-2 text-[14px]/5 lg:gap-x-10">
       <div className="flex items-center gap-3"><dt>کیفیت :</dt><dd dir="ltr">{download ? `${download.quality}p` : '—'}</dd></div>
       <div className="flex items-center gap-3"><dt>حجم :</dt><dd dir="ltr">{size}</dd></div>
-    </dl>
+    </dl>}
     {gate ? <div className="flex flex-wrap items-center gap-3 text-sm sm:gap-x-4">
       {gate === 'sign-in' ? <>
         <span>برای دانلود</span>
@@ -38,9 +38,9 @@ function DownloadRow({ download, masterUrl, openPlayer, openSignIn, subscription
       </>}
     </div> : <div className="grid grid-cols-2 gap-3 sm:gap-5">
       {download ? <a className={deliveryAction} href={api + download.url}>دانلود مستقیم</a>
-        : <button className={deliveryAction} type="button" aria-disabled="true">دانلود مستقیم</button>}
-      <button type="button" className={deliveryAction}
-        aria-disabled={!masterUrl || undefined} onClick={masterUrl ? () => openPlayer(masterUrl) : undefined}>تماشای آنلاین</button>
+        : !episode && <button className={deliveryAction} type="button" aria-disabled="true">دانلود مستقیم</button>}
+      {(!episode || masterUrl) && <button type="button" className={deliveryAction}
+        aria-disabled={!masterUrl || undefined} onClick={masterUrl ? () => openPlayer(masterUrl) : undefined}>تماشای آنلاین</button>}
     </div>}
   </div>;
 }
@@ -50,26 +50,28 @@ const editionGroups = [
   { kind: 'persian_dubbed', label: 'دانلود با دوبله فارسی', style: 'bg-[#251E28] text-[#DF68FF] rounded-lg  px-4 py-3' },
 ] as const;
 
-export function MovieDownloads({ editions, error, access, gate, openPlayer, openSignIn }: {
+export function MovieDownloads({ editions, error, access, gate, openPlayer, openSignIn, episode = false }: {
   editions: Edition[] | null; error: boolean; openPlayer: (url: string) => void;
-  access?: 'free' | 'subscription'; gate: MediaGate; openSignIn: () => void;
+  access?: 'free' | 'subscription'; gate: MediaGate; openSignIn: () => void; episode?: boolean;
 }) {
   const subscription = access === 'subscription';
-  if (subscription && gate) return <DownloadRow subscription gate={gate} openPlayer={openPlayer} openSignIn={openSignIn} />;
+  if ((subscription || episode) && gate) return <DownloadRow subscription gate={gate} episode={episode} openPlayer={openPlayer} openSignIn={openSignIn} />;
   return <div className="space-y-8 pb-2 sm:space-y-10">
     {(!editions?.length || error) && <p role={error ? 'alert' : 'status'} className="text-[14px]/5 text-white/70">
-      {error || gate ? 'دریافت نسخه‌های فیلم ممکن نشد.' : !editions ? 'در حال بررسی نسخه‌های فیلم…'
+      {error || gate ? (episode ? 'دریافت نسخه‌های قسمت ممکن نشد.' : 'دریافت نسخه‌های فیلم ممکن نشد.')
+        : !editions ? (episode ? 'در حال بررسی نسخه‌های قسمت…' : 'در حال بررسی نسخه‌های فیلم…')
         : 'نسخه‌ای برای پخش یا دانلود در دسترس نیست.'}
     </p>}
     {editionGroups.map(({ kind, label, style }) => {
       const edition = editions?.find(entry => entry.edition === kind);
+      if (episode && !edition) return null;
       const downloads = edition?.downloads.toSorted((first, second) => second.quality - first.quality);
       const dubbed = kind === 'persian_dubbed';
       return <section key={kind} className="space-y-4 sm:space-y-5">
         <h3 className={'inline-block rounded-md px-3 py-1.5 text-[15px]/5 font-medium ' + style}>{label}</h3>
         {downloads?.length ? downloads.map(download => <DownloadRow key={download.quality} download={download}
-          masterUrl={edition?.masterUrl} subscription={subscription} dubbed={dubbed} openPlayer={openPlayer} />)
-          : <DownloadRow masterUrl={edition?.masterUrl} subscription={subscription} dubbed={dubbed} openPlayer={openPlayer} />}
+          masterUrl={edition?.masterUrl} subscription={subscription} dubbed={dubbed} episode={episode} openPlayer={openPlayer} />)
+          : <DownloadRow masterUrl={edition?.masterUrl} subscription={subscription} dubbed={dubbed} episode={episode} openPlayer={openPlayer} />}
       </section>;
     })}
   </div>;

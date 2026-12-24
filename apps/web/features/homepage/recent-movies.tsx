@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CarouselArrow } from '../../components/carousel-arrow';
 import { HomeIcon } from '../../components/home-icon';
 import { Artwork } from './artwork';
-import { MovieLink, movieDetailsHref } from '../catalog/movie-link';
+import { MovieLink, titleDetailsHref } from '../catalog/movie-link';
 import type { Card, RecentShelfItem } from './api';
 import './recent-movies.css';
 
@@ -41,7 +41,7 @@ export function RecentShelfCard({ id, title, titleContent, year, imageKey, imdbS
   titleContent?: ReactNode;
 }) {
   return <li className="group min-w-0 cursor-pointer"
-    tabIndex={!movieDetailsHref(path) && (genres.length || imdbScore != null) ? 0 : undefined}>
+    tabIndex={!titleDetailsHref(path) && (genres.length || imdbScore != null) ? 0 : undefined}>
     <MovieLink path={path}>
       <div className="recent-movies-poster relative overflow-hidden rounded-2xl">
         <Artwork src={imageKey ? '/assets/items/' + id : undefined} sizes="(min-width: 1280px) 194px, 45vw" />
@@ -115,7 +115,7 @@ export function RecentShelf({ items, title, kind }: {
             {items.map(item => <RecentShelfCard key={item.id} id={item.id} title={item.title} imageKey={item.imageKey}
               imdbScore={item.imdbScore} genres={'genres' in item ? item.genres : []}
               year={'originalReleaseDate' in item ? item.originalReleaseDate.slice(0, 4) : item.year}
-              path={kind === 'series' ? undefined : item.path} />)}
+              path={item.path} />)}
           </ul>
           <CarouselArrow direction="previous" label={copy.previous} aria-controls={trackId}
             disabled={!edges.previous} onClick={() => move('previous')} className="recent-movies-previous disabled:opacity-50" />

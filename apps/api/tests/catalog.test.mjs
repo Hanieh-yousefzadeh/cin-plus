@@ -15,8 +15,26 @@ test('person input accepts an empty surname only for a matching mononym', () => 
     assert.throws(() => personInput({ ...mononym, ...overrides }), { status: 400 });
   }
 });
-import { discoveryQuery, peopleDirectory, peopleQuery, publicVisible } from '../src/catalog/discovery.ts';
+import { discoveryQuery, peopleDirectory, peopleQuery, publicChildren, publicVisible } from '../src/catalog/discovery.ts';
 import { openApiDocument } from '../src/openapi.ts';
+
+test('public season episodes expose stored numbers and nullable runtimes', async () => {
+  const tx = { catalogItem: { findMany: async query => {
+    assert.deepEqual(query.orderBy, { playable: { episode_number: 'asc' } });
+    return [null, 48].map((runtime_minutes, index) => ({
+      id: 'episode-' + index, kind: 'episode', runtime_minutes, urls: [{ slug_key: 'episode-' + index }],
+      playable: { access_level: 'free', episode_number: index + 3, season: {
+        urls: [{ slug_key: 'season-1' }], series: { item: { urls: [{ slug_key: 'series' }] } },
+      } },
+    }));
+  } } };
+  const episodes = await publicChildren(tx, 'season', 'season', '/catalog/series/series/seasons/season-1');
+  assert.deepEqual(episodes.map(episode => [episode.episodeNumber, episode.runtimeMinutes]), [[3, null], [4, 48]]);
+  const contract = openApiDocument.paths['/catalog/series/{item}/seasons/{season}'].get
+    .responses['200'].content['application/json'].schema.properties.episodes.items.properties;
+  assert.equal(contract.episodeNumber.type, 'integer');
+  assert.equal(contract.runtimeMinutes.nullable, true);
+});
 
 test('public people directory validates search, role, and pagination independently', () => {
   assert.deepEqual(peopleQuery({ q: '', role: '' }), { q: '', role: undefined, limit: 24, offset: 0 });
