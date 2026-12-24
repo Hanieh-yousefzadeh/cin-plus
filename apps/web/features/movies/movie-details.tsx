@@ -133,18 +133,18 @@ export async function MovieDetails({ movie }: { movie: Movie | undefined }) {
     imdbScore={movie.imdbScore}
     metadata={<div className="space-y-5 text-sm leading-loose">
       {movie.genres.length > 0 && <div className="flex flex-wrap items-center gap-2">
-        <span className="me-2 text-white/65">ژانرها:</span>
+        <span className="me-2 text-white/65">ژانرها :</span>
         {movie.genres.map(genre => <span key={genre.id} className="rounded border border-white/45 px-2">{westernDigits(genre.name)}</span>)}
       </div>}
-      {movie.ageRating && <p><span className="me-3 text-white/65">ردهٔ سنی:</span><bdi className="western-digits">{westernDigits(movie.ageRating.toUpperCase())}</bdi></p>}
+      {movie.ageRating && <p><span className="me-3 text-white/65">ردهٔ سنی :</span><bdi className="western-digits">{westernDigits(movie.ageRating.toUpperCase())}</bdi></p>}
       {movie.synopsis?.trim()
         ? <p className="western-digits">{westernDigits(movie.synopsis)}</p>
         : <p className="text-white/60">خلاصهٔ داستان این فیلم هنوز ثبت نشده است.</p>}
-      <Credits label="ستارگان:" people={actors} />
-      <Credits label="کارگردان:" people={directors} />
-      {movie.country.length > 0 && <p><span className="me-3 text-white/65">کشور:</span>{movie.country.map(code => displayName(countryNames, code.toUpperCase())).join('، ')}</p>}
+      <Credits label="ستارگان :" people={actors} />
+      <Credits label="کارگردان :" people={directors} />
+      {movie.country.length > 0 && <p><span className="me-3 text-white/65">کشور :</span>{movie.country.map(code => displayName(countryNames, code.toUpperCase())).join('، ')}</p>}
       {movie.originalReleaseDate && <p className="flex flex-wrap items-center gap-2">
-        <HomeIcon name="calendar" /><span className="text-white/65">انتشار / اکران:</span>
+        <HomeIcon name="calendar" /><span className="text-white/65">انتشار / اکران :</span>
         <time className="western-digits" dateTime={movie.originalReleaseDate}>{westernDigits(dates.format(new Date(movie.originalReleaseDate)))}</time>
       </p>}
     </div>}
