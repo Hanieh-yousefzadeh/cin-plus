@@ -166,14 +166,14 @@ export function MovieDetailView({
           </h1>
           <div className="flex flex-wrap items-center  gap-3 text-sm">
             {imdbScore != null && <span className="flex items-center gap-2"><bdi className="rounded bg-[#e7c322] px-2 py-1 font-bold text-black">IMDb</bdi><bdi className="western-digits">{imdbScore}/10</bdi></span>}
-            <div className="grid min-w-0 max-w-full grid-cols-2 gap-3">
+            <div className="grid min-w-0 max-w-full grid-cols-2 gap-2">
               <button type="button" className={reactionButton} aria-pressed={likedHere}
                 aria-label="پسندیدن فیلم" disabled={reactionDisabled} onClick={like}>
-                {symbol('lucide:thumbs-up', 'size-6 shrink-0')}<bdi className="western-digits break-all tabular-nums">({likes ?? '—'})</bdi>
+                {symbol('lucide:thumbs-up', 'size-6 shrink-0 -translate-y-0.5')}<bdi className="western-digits break-all tabular-nums">({likes ?? '—'})</bdi>
               </button>
               <button type="button" className={reactionButton} aria-pressed={dislikedHere}
                 aria-label="نپسندیدن فیلم" disabled={reactionDisabled} onClick={dislike}>
-                {symbol('lucide:thumbs-down', 'size-6 shrink-0')}<bdi className="western-digits break-all tabular-nums">({dislikes ?? '—'})</bdi>
+                {symbol('lucide:thumbs-down', 'size-6 shrink-0 translate-y-0.5')}<bdi className="western-digits break-all tabular-nums">({dislikes ?? '—'})</bdi>
               </button>
             </div>
           </div>
@@ -218,7 +218,7 @@ export function MovieDetailView({
                 + (index < 5 ? 'border-b border-white/10 sm:border-b-0 ' : '')
                 + (index < 4 ? 'sm:border-b sm:border-white/10 ' : '')
                 + (index % 2 === 0 ? 'sm:border-e sm:border-e-white/10' : '')}>
-              <dt className="text-white/80">{label}:</dt><dd className="western-digits min-w-0 wrap-anywhere"><bdi>{value || 'نامشخص'}</bdi></dd>
+              <dt className="text-white/80">{label} :</dt><dd className="western-digits min-w-0 wrap-anywhere"><bdi>{value || 'نامشخص'}</bdi></dd>
             </div>)}
           </dl>
         </Accordion>
