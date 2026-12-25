@@ -1,7 +1,7 @@
 import express from 'express';
 import type { Transaction } from '../user-auth/service.ts';
 import { slug, uuid } from './input.ts';
-import { currentUrl, discover, discoveryQuery, peopleDirectory, peopleQuery, personProfile, publicChildren, publicItem, publicRelations, publicVisible, urlSegment } from './discovery.ts';
+import { currentUrl, discover, discoveryQuery, globalSearch, peopleDirectory, peopleQuery, personProfile, publicChildren, publicItem, publicRelations, publicVisible, urlSegment } from './discovery.ts';
 import { endpoint } from './routes.ts';
 import { missing } from './service.ts';
 
@@ -19,6 +19,14 @@ async function lookup(tx: Transaction, scope: string, input: unknown) {
 
 for (const [path, search] of [['/items', false], ['/search', true]] as const) {
   publicCatalogRouter.get(path, endpoint(async (db, request, response) => {
+    if (search && request.query.scope === 'global') {
+      response.set('Cache-Control', 'no-store');
+      response.json(await db.$transaction(async tx => {
+        await tx.$executeRaw`SET LOCAL statement_timeout = '2s'`;
+        return globalSearch(tx, request.query);
+      }, { isolationLevel: 'RepeatableRead' }));
+      return;
+    }
     const query = discoveryQuery(request.query, search);
     response.json(await db.$transaction(tx => discover(tx, query), { isolationLevel: 'RepeatableRead' }));
   }));

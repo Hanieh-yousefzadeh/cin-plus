@@ -15,8 +15,89 @@ test('person input accepts an empty surname only for a matching mononym', () => 
     assert.throws(() => personInput({ ...mononym, ...overrides }), { status: 400 });
   }
 });
-import { discoveryQuery, peopleDirectory, peopleQuery, publicChildren, publicVisible } from '../src/catalog/discovery.ts';
+import { discover, discoveryQuery, globalSearch, peopleDirectory, peopleQuery, publicChildren, publicVisible } from '../src/catalog/discovery.ts';
+import { publicRecentShelf } from '../src/homepage/service.ts';
 import { openApiDocument } from '../src/openapi.ts';
+
+test('browse uses stable genre slug and year range, with catalog-wide facets', async () => {
+  const tx = { catalogItem: {
+    findMany: async query => {
+      if (query.select) {
+        assert.equal(query.where.AND[1].kind, 'movie');
+        return [
+          { release_year: 1901, countries: ['gb'], age_rating: 'pg', genres: [] },
+          { release_year: 2034, countries: ['us'], age_rating: null, genres: [{ genre: { id: 'id', name: 'Drama' } }] },
+        ];
+      }
+      assert.equal(query.take, 24);
+      assert.equal(query.skip, 24);
+      assert.deepEqual(query.where.AND[1].release_year, { gte: 2000, lte: 2034 });
+      assert.equal(query.where.genres.some.genre.slug, 'drama');
+      return [];
+    },
+    count: async () => 48,
+  } };
+  const page = await discover(tx, discoveryQuery({
+    type: 'movie', genreSlug: 'drama', facets: '1', yearMin: '2000', yearMax: '2034', limit: '24', offset: '24',
+  }, false));
+  assert.equal(page.total, 48);
+  assert.deepEqual(page.facets, {
+    yearMin: 1901, yearMax: 2034, countries: ['gb', 'us'], ageRatings: ['pg'], genres: [{ id: 'id', name: 'Drama' }],
+  });
+});
+
+test('recent shelf resolves by purpose and returns its display title and canonical path', async () => {
+  const [item] = await publicRecentShelf({
+    homepageSection: { findUnique: async ({ where }) => {
+      assert.deepEqual(where, { purpose: 'recent-series' });
+      return { title: 'Edited title', items: [{ catalog_item_id: 'series-id' }] };
+    } },
+    catalogItem: { findMany: async ({ where, select }) => {
+      assert.equal(where.AND[1].kind, 'series');
+      assert.ok(select.urls);
+      return [{ id: 'series-id', title: 'Series', original_release_date: new Date('2024-01-01'),
+        urls: [{ slug_key: 'changed-slug' }], image_key: null, imdb_score: 9, genres: [] }];
+    } },
+  }, 'series');
+  assert.equal(item.shelfTitle, 'Edited title');
+  assert.equal(item.path, '/catalog/series/changed-slug');
+});
+
+test('global search returns unified public title and actor/director credit matches', async () => {
+  const calls = [];
+  const card = (id, kind, title) => ({ id, kind, title, release_year: kind === 'movie' ? 2021 : null,
+    imdb_score: kind === 'movie' ? 8.2 : null, image_key: 'poster', urls: [{ slug_key: id }], trailer: null });
+  const tx = { catalogItem: { findMany: async query => {
+    calls.push(query);
+    return calls.length === 1 ? [card('title', 'movie', 'Dune')] : [card('credit', 'series', 'Drama')];
+  } } };
+  const { items } = await globalSearch(tx, { scope: 'global', q: 'DuNe' });
+  assert.deepEqual(items.map(item => [item.kind, item.path, item.imageKey, item.year, item.imdbScore]), [
+    ['movie', '/catalog/movies/title', 'poster', 2021, 8.2], ['series', '/catalog/series/credit', 'poster', null, null],
+  ]);
+  assert.equal(calls[0].take, 12);
+  assert.deepEqual(calls[0].where.AND[0].AND[0], publicVisible);
+  assert.deepEqual(calls[0].where.AND[1].title, { contains: 'DuNe', mode: 'insensitive' });
+  assert.equal(calls[1].take, 11);
+  const related = calls[1].where.AND[2].OR;
+  assert.deepEqual(related[0].credits.some.role.in, ['actor', 'director']);
+  assert.deepEqual(related[0].credits.some.person.AND[0].OR[2].full_name, { contains: 'DuNe', mode: 'insensitive' });
+  assert.deepEqual(related[3].synopsis, { contains: 'DuNe', mode: 'insensitive' });
+  const season = related[4].series.seasons.some;
+  assert.deepEqual(season.episodes.some.item.credits.some, related[0].credits.some);
+  assert.deepEqual(season.episodes.some.item.published_at, { not: null });
+});
+
+test('global search passes Persian multiword names and returns an empty list without widening visibility', async () => {
+  const calls = [];
+  const tx = { catalogItem: { findMany: async query => { calls.push(query); return []; } } };
+  assert.deepEqual(await globalSearch(tx, { scope: 'global', q: 'اصغر فرهادی' }), { items: [] });
+  const terms = calls[1].where.AND[2].OR[0].credits.some.person.AND;
+  assert.deepEqual(terms.map(term => term.OR[0].first_name.contains), ['اصغر', 'فرهادی']);
+  assert.equal(calls.length, 2);
+  await assert.rejects(globalSearch(tx, { scope: 'global', q: ' ' }), { status: 400 });
+  assert.equal(calls.length, 2);
+});
 
 test('public season episodes expose stored numbers and nullable runtimes', async () => {
   const tx = { catalogItem: { findMany: async query => {

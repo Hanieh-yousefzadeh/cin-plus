@@ -1,9 +1,77 @@
 import { Icon } from '@iconify/react';
 import type { Edition } from './movie-detail-view';
 
+import { useState, type MouseEvent } from 'react';
+
 const api = '/api/viewer/movie-details';
 const action = 'min-h-10 rounded-md px-4 py-2 text-center text-[14px]/5 font-medium focus-visible:outline-[#a879ee]';
 export type MediaGate = 'sign-in' | 'subscription' | null;
+
+type SavePicker = (options: { suggestedName: string }) => Promise<{
+  createWritable(): Promise<{
+    write(chunk: Uint8Array): Promise<void>;
+    close(): Promise<void>;
+    abort(): Promise<void>;
+  }>;
+}>;
+
+function DownloadLink({ download, className }: { download: Edition['downloads'][number]; className: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const url = api + download.url;
+  async function save(event: MouseEvent<HTMLAnchorElement>) {
+    const picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+    if (!picker || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(false);
+    try {
+      const file = await picker.call(window, { suggestedName: 'video.mp4' });
+      const response = await fetch(url, { headers: { 'X-CIN-Verified-Download': '1' } });
+      if (response.status !== 200 || !response.body) throw new Error('Full download required.');
+      const activity = response.headers.get('X-CIN-Download-Activity');
+      const reader = response.body.getReader();
+      let bytes = BigInt(0);
+      try {
+        const writer = await file.createWritable();
+        try {
+          const expected = BigInt(download.sizeBytes);
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytes += BigInt(value.byteLength);
+            if (bytes > expected) throw new Error('Download size exceeded.');
+            await writer.write(value);
+          }
+          if (bytes !== expected) throw new Error('Incomplete download.');
+          await writer.close();
+        } catch (failure) {
+          await writer.abort().catch(() => {});
+          throw failure;
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+      if (activity) {
+        const completionUrl = url.replace(/\/downloads\/.*$/, '/activity/download');
+        for (const delay of [0, 250, 1000, 3000]) {
+          if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+          const result = await fetch(completionUrl, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: activity, amount: String(bytes) }), signal: AbortSignal.timeout(5000),
+          }).catch(() => null);
+          if (result && result.status !== 429 && result.status < 500) break;
+        }
+      }
+    } catch (failure) {
+      if (!(failure instanceof DOMException && failure.name === 'AbortError')) setError(true);
+    } finally { setBusy(false); }
+  }
+  return <><a className={className} href={url} onClick={save} aria-busy={busy}>دانلود مستقیم</a>
+    {error && <p role="alert" className="col-span-full row-start-2 text-sm">ذخیرهٔ فایل انجام نشد.</p>}</>;
+}
 
 function DownloadRow({ download, masterUrl, openPlayer, openSignIn, subscription, dubbed = false, gate = null, episode = false }: {
   download?: Edition['downloads'][number]; masterUrl?: string | null; openPlayer: (url: string) => void;
@@ -37,7 +105,7 @@ function DownloadRow({ download, masterUrl, openPlayer, openSignIn, subscription
         </button>
       </>}
     </div> : <div className="grid grid-cols-2 gap-3 sm:gap-5">
-      {download ? <a className={deliveryAction} href={api + download.url}>دانلود مستقیم</a>
+      {download ? <DownloadLink className={deliveryAction} download={download} />
         : !episode && <button className={deliveryAction} type="button" aria-disabled="true">دانلود مستقیم</button>}
       {(!episode || masterUrl) && <button type="button" className={deliveryAction}
         aria-disabled={!masterUrl || undefined} onClick={masterUrl ? () => openPlayer(masterUrl) : undefined}>تماشای آنلاین</button>}

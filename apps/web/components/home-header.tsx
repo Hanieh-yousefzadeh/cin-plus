@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useLayoutEffect, useRef } from 'react';
 
 import { HomeIcon } from './home-icon';
+import { HomeCatalogSearch } from './home-catalog-search';
 import { CatalogMegaMenu } from './catalog-mega-menu';
 
 export function HomeHeader() {
@@ -43,11 +44,13 @@ export function HomeHeader() {
           <CatalogMegaMenu pathname={pathname} />
         </nav>
 
-        <label className="col-span-2 row-start-3 flex h-12 min-w-0 items-center gap-4 rounded-[13px] border-b border-[#5915ba] bg-(--header-control-bg) [&>svg]:bg-(--header-control-bg) px-4 shadow-[inset_0_0_4px_1px_#e4e4e499] max-sm:-ms-1 max-sm:col-span-1 max-sm:col-start-2 max-sm:row-start-1 max-sm:h-11 max-sm:gap-2 max-sm:px-2 lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:border-0 lg:bg-[url('/header/search-surface.svg')] lg:bg-no-repeat lg:shadow-none">
-          <HomeIcon name="search" />
-          <input type="search" disabled aria-label="جست‌وجو" placeholder="نام فیلم، سریال ، بازیگر یا کارگردان ..."
-            className="min-w-0 flex-1 appearance-none border-0 bg-(--header-control-bg) p-0 text-start text-[12px] leading-5.25 placeholder:text-[#b1b1b1] placeholder:opacity-100 disabled:opacity-100 lg:max-w-47" />
-        </label>
+        {pathname === '/' ? <HomeCatalogSearch /> : (
+          <label className="col-span-2 row-start-3 flex h-12 min-w-0 items-center gap-4 rounded-[13px] border-b border-[#5915ba] bg-(--header-control-bg) [&>svg]:bg-(--header-control-bg) px-4 shadow-[inset_0_0_4px_1px_#e4e4e499] max-sm:-ms-1 max-sm:col-span-1 max-sm:col-start-2 max-sm:row-start-1 max-sm:h-11 max-sm:gap-2 max-sm:px-2 lg:col-span-1 lg:col-start-3 lg:row-start-1 lg:border-0 lg:bg-[url('/header/search-surface.svg')] lg:bg-no-repeat lg:shadow-none">
+            <HomeIcon name="search" />
+            <input type="search" disabled aria-label="جست‌وجو" placeholder="نام فیلم، سریال ، بازیگر یا کارگردان ..."
+              className="min-w-0 flex-1 appearance-none border-0 bg-(--header-control-bg) p-0 text-start text-[12px] leading-5.25 placeholder:text-[#b1b1b1] placeholder:opacity-100 disabled:opacity-100 lg:max-w-47" />
+          </label>
+        )}
 
         <button type="button" disabled aria-label="پروفایل کاربری" className="group relative col-start-2 row-start-1 grid size-12 place-items-center justify-self-end rounded-full bg-(--header-control-bg) shadow-[inset_0_0_4px_1px_#e4e4e499] max-sm:col-start-3 max-sm:size-11 lg:col-start-4 cursor-pointer lg:justify-self-center">
           <span className="pointer-events-none grid size-full place-items-center rounded-full border border-transparent border-b-[#7754AC] group-hover:border-[#7754AC] motion-safe:transition-colors"><HomeIcon name="profile" /></span>

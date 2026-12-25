@@ -78,7 +78,8 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
       const empty = await call(route);
       assert.equal(empty.status, 200);
       assert.deepEqual(empty.data, []);
-      const shelfId = await section('فیلم‌های به‌روز شده');
+      const shelfId = await section('Edited movie shelf title');
+      await db.homepageSection.update({ where: { id: shelfId }, data: { purpose: 'recent-movies' } });
       assert.equal((await manage('/sections/' + shelfId + '/items', {
         ids: [older, newer, unknown, draft, series, episode, deleted],
       })).status, 204);
@@ -96,6 +97,8 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
       assert.deepEqual(ids(shelf.data), [newer, older]);
       assert.deepEqual(shelf.data.map(row => row.originalReleaseDate), ['2024-10-01', '2024-02-29']);
       assert.deepEqual(shelf.data[0].genres, []);
+      assert.equal(shelf.data[0].shelfTitle, 'Edited movie shelf title');
+      assert.match(shelf.data[0].path, /^\/catalog\/movies\//);
       assert.ok(!ids(shelf.data).includes(unknown));
       assert.equal((await releaseDate(newer, null)).status, 200);
       assert.deepEqual(ids((await call(route)).data), [older]);
@@ -117,7 +120,8 @@ test('Homepage management and publication on isolated PostgreSQL', { timeout: 30
     const deleted = await item('series');
     const unselected = await item('series');
     const wrongKind = await item('movie');
-    const shelfId = await section('سریال‌های به‌روز شده');
+    const shelfId = await section('Edited series shelf title');
+    await db.homepageSection.update({ where: { id: shelfId }, data: { purpose: 'recent-series' } });
     try {
       for (const [id, date] of [
         [older, '2025-02-01'], [newer, '2025-12-01'], [unpublished, '2026-01-01'],

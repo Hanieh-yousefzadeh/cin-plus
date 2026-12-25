@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-export function MovieFiltersForm({ pathname, applied, appliedSelectValues, appliedChips, className, children }: {
+export function MovieFiltersForm({ pathname, destinationPath = pathname, fixedGenre = false, applied, appliedSelectValues, appliedChips, className, children }: {
   pathname: '/movies' | '/series';
+  destinationPath?: string;
+  fixedGenre?: boolean;
   applied: boolean;
   appliedSelectValues: Record<string, string>;
   appliedChips: ReactNode;
@@ -26,10 +28,10 @@ export function MovieFiltersForm({ pathname, applied, appliedSelectValues, appli
         </Link>
       </div>}
     </div>
-    <form key={resetKey} action={pathname} method="get" className={className}
+    <form key={resetKey} action={destinationPath} method="get" className={className}
       onChange={event => {
         const control = event.target;
-        if (pathname === '/series' && control instanceof HTMLSelectElement && control.name === 'type' && control.value === 'movie') {
+        if (destinationPath === pathname && pathname === '/series' && control instanceof HTMLSelectElement && control.name === 'type' && control.value === 'movie') {
           router.push('/movies');
         }
       }}
@@ -38,14 +40,18 @@ export function MovieFiltersForm({ pathname, applied, appliedSelectValues, appli
         const form = event.currentTarget;
         const params = new URLSearchParams();
         for (const [key, value] of new FormData(form)) {
-          if (typeof value === 'string') params.append(key, value);
+          if (typeof value === 'string' && value) params.append(key, value);
         }
         for (const [key, value] of Object.entries(appliedSelectValues)) {
           if (!params.get(key)) params.set(key, value);
         }
         params.delete('page');
-        const destination = pathname === '/series' && params.get('type') === 'movie' ? '/movies' : pathname;
-        if (destination === '/series') params.delete('type');
+        const chosenType = params.get('type');
+        let destination = destinationPath;
+        if (chosenType === 'movie' && pathname === '/series') destination = '/movies';
+        else if (chosenType === 'series' && pathname === '/movies' && destinationPath !== pathname) destination = '/series';
+        else if (fixedGenre && params.get('genre')) destination = pathname;
+        if (destination.startsWith('/series') || (destinationPath !== pathname && destination !== '/movies')) params.delete('type');
         for (const select of form.querySelectorAll('select')) {
           select.value = '';
         }

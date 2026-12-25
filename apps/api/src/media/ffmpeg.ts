@@ -12,6 +12,8 @@ import { positiveEnv } from './uploads.ts';
 
 const formatList = 'mov,matroska,avi,mpegts,webm';
 const sourceOptions = ['-protocol_whitelist', 'file', '-format_whitelist', formatList, '-max_alloc', '268435456'];
+import { videoResolutions } from './capabilities.ts';
+
 const bitrate: Record<number, number> = { 480: 800, 720: 2000, 1080: 4000 };
 
 function invoke(executable: 'ffmpeg' | 'ffprobe', args: string[], signal?: AbortSignal, cwd?: string) {
@@ -172,7 +174,7 @@ export type Rendition = { resolution: number; key: string; size: bigint; duratio
 export async function render(storage: MediaStorage, source: string, subtitle: string | undefined,
   root: string, scope: string, target: number | null, signal?: AbortSignal) {
   const { height, duration } = await probe(storage, source, signal);
-  const resolutions = (target ? [target] : [480, 720, 1080]).filter(value => value <= height);
+  const resolutions = (target ? [target] : videoResolutions).filter(value => value <= height);
   if (!resolutions.length) throw new Error('Source cannot produce this quality.');
   await storage.prepare(root);
   if (subtitle) {

@@ -54,5 +54,15 @@ export async function segmentKey(storage: MediaStorage, key: string, segment: un
   if (!isHlsSegmentName(segment)) mediaUnavailable();
   const parsed = await readHlsVariant(storage, key);
   if (!parsed.segments.has(segment)) mediaUnavailable();
-  return { key: posix.join(posix.dirname(key), segment), playlistDigest: parsed.playlistDigest };
+  let start = 0;
+  let length = 0;
+  for (const line of parsed.lines) {
+    if (line.startsWith('#EXTINF:')) length = Number(line.slice(8, -1)) * 1000;
+    else if (parsed.segments.has(line)) {
+      if (line === segment) return { key: posix.join(posix.dirname(key), segment),
+        playlistDigest: parsed.playlistDigest, range: [Math.round(start), Math.round(start + length)] as [number, number] };
+      start += length;
+    }
+  }
+  mediaUnavailable();
 }

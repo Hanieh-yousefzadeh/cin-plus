@@ -1,3 +1,4 @@
+import { isVideoResolution } from './capabilities.ts';
 import { posix } from 'node:path';
 import { missing } from '../catalog/service.ts';
 import type { Database, Transaction } from '../user-auth/service.ts';
@@ -139,7 +140,7 @@ export async function cleanupTemporary(db: Database, storage: MediaStorage, rete
         if (stat.directory && idKey.test(entry)) {
           for (const child of await storage.list(key)) {
             const path = key + '/' + child;
-            if (/^(480|720|1080)$/.test(child) && !referenced.has(path)) await remove(path);
+            if (isVideoResolution(child) && !referenced.has(path)) await remove(path);
             if (child === 'persian.srt') await remove(path);
           }
           await clean(() => storage.removeEmpty(key));

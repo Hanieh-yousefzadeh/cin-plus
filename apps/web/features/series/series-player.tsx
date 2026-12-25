@@ -10,7 +10,7 @@ import type { PlayerContext } from './series-player-data';
 const proxy = '/api/viewer/movie-details';
 const editions = ['persian_dubbed', 'original_fa_burned'];
 const control = 'inline-grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg hover:bg-white/10 focus-visible:outline-[#a879ee] disabled:cursor-default disabled:opacity-40';
-type Source = { url: string; format: 'mp4' | 'hls' };
+type Source = { url: string; format: 'mp4' | 'hls'; watch?: { id: string; url: string } };
 type Quality = { label: number; level: number; url?: string };
 type Delivery = { source?: Source; error?: string; signIn?: boolean };
 
@@ -35,9 +35,16 @@ async function loadSource(context: PlayerContext, edition: string | undefined, s
   const data: { editions: { edition: string; masterUrl: unknown }[] } = await response.json();
   const selected = data.editions.find(row => editions.includes(row.edition)
     && (!edition || row.edition === edition) && hlsSource(context.id, row.masterUrl));
-  return selected && hlsSource(context.id, selected.masterUrl)
-    ? { source: { url: proxy + selected.masterUrl, format: 'hls' } }
-    : { error: 'نسخه‌ای برای تماشای آنلاین در دسترس نیست.' };
+  if (selected && hlsSource(context.id, selected.masterUrl)) {
+    const url = proxy + selected.masterUrl;
+    const activity = url.replace(/\/hls\/master\.m3u8$/, '/activity/watch');
+    const watch = await fetch(activity, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: '{}', signal: AbortSignal.any([signal, AbortSignal.timeout(2000)]) })
+      .then(async response => response.ok ? { id: String((await response.json()).id), url: activity } : undefined)
+      .catch(() => undefined);
+    return { source: { url: watch ? url + '?watch=' + encodeURIComponent(watch.id) : url, format: 'hls', watch } };
+  }
+  return { error: 'نسخه‌ای برای تماشای آنلاین در دسترس نیست.' };
 }
 
 function formatTime(seconds: number) {
@@ -72,6 +79,49 @@ export function SeriesPlayer({ context, edition }: { context: PlayerContext; edi
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
   const source = delivery?.source;
+  const lastProgress = useRef({ at: -Infinity, session: '', pending: Promise.resolve() });
+  const savedRanges = useRef<{ session?: string; ranges: [number, number][] }>({ ranges: [] });
+
+  function playbackRanges(element: HTMLVideoElement) {
+    const session = source?.watch?.id;
+    const ranges = savedRanges.current.session === session ? [...savedRanges.current.ranges] : [];
+    for (let index = 0; index < element.played.length; index++) {
+      ranges.push([element.played.start(index), element.played.end(index)]);
+    }
+    const merged: [number, number][] = [];
+    for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+      const last = merged.at(-1);
+      if (last && last[1] >= start) last[1] = Math.max(last[1], end);
+      else merged.push([start, end]);
+    }
+    return merged;
+  }
+
+  function progress(element: HTMLVideoElement, at: number, final = false) {
+    const session = source?.watch;
+    if (!session || element.seeking) return Promise.resolve();
+    const previous = lastProgress.current;
+    if (!final && previous.session === session.id && at - previous.at < 5000) return previous.pending;
+    const position = Math.floor(element.currentTime * 1000);
+    const pending = previous.pending.then(async () => {
+      await fetch(session.url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: session.id, position }), signal: AbortSignal.timeout(3000) }).catch(() => {});
+    });
+    lastProgress.current = { at, session: session.id, pending };
+    return pending;
+  }
+
+  function completeWatch(element: HTMLVideoElement, at: number) {
+    setPlaying(false);
+    const session = source?.watch;
+    if (!session) return;
+    const played = playbackRanges(element).reduce((sum, [start, end]) => sum + end - start, 0);
+    if (!Number.isFinite(element.duration) || Math.floor(played * 1000) < Math.ceil(element.duration * 800)) return;
+    void progress(element, at, true).then(() => fetch(session.url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ id: session.id, amount: String(Math.floor(played * 1000)) }),
+    })).catch(() => {});
+  }
 
   useEffect(() => {
     const abort = new AbortController();
@@ -99,8 +149,8 @@ export function SeriesPlayer({ context, edition }: { context: PlayerContext; edi
         if (!response.ok) throw new Error('Manifest unavailable.');
         const options = (await response.text()).split(/\r?\n/).flatMap((line, level) => {
           const url = line.trim();
-          const base = source.url.replace(/master\.m3u8$/, '');
-          const match = url.startsWith(base) && /^(480|720|1080)\/[a-zA-Z0-9_-]+\/stream\.m3u8$/.exec(url.slice(base.length));
+          const base = source.url.split('?')[0].replace(/master\.m3u8$/, '');
+          const match = url.startsWith(base) && /^(480|720|1080)\/[a-zA-Z0-9_-]+\/stream\.m3u8(?:\?watch=[a-f0-9-]+)?$/.exec(url.slice(base.length));
           return match ? [{ label: Number(match[1]), level, url }] : [];
         });
         if (!abort.signal.aborted) setQualities(options);
@@ -165,6 +215,7 @@ export function SeriesPlayer({ context, edition }: { context: PlayerContext; edi
     if (url) {
       resume.current = resume.current ?? { time: element.currentTime, playing: !element.paused };
       setReady(false); setError('');
+      savedRanges.current = { session: source.watch?.id, ranges: playbackRanges(element) };
       element.src = url;
     }
   }
@@ -209,9 +260,13 @@ export function SeriesPlayer({ context, edition }: { context: PlayerContext; edi
               }
             }}
             onCanPlay={() => { setReady(true); setBuffering(false); }}
-            onPlaying={() => { setPlaying(true); setBuffering(false); }}
-            onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
-            onWaiting={() => setBuffering(true)} onTimeUpdate={event => setCurrent(event.currentTarget.currentTime)}
+            onPlaying={event => { setPlaying(true); setBuffering(false); void progress(event.currentTarget, event.timeStamp); }}
+            onPause={() => setPlaying(false)} onEnded={event => completeWatch(event.currentTarget, event.timeStamp)}
+            onWaiting={() => setBuffering(true)} onTimeUpdate={event => {
+              const element = event.currentTarget;
+              setCurrent(element.currentTime);
+              if (!element.paused) void progress(element, event.timeStamp);
+            }}
             onVolumeChange={event => { setVolume(event.currentTarget.volume); setMuted(event.currentTarget.muted); }}
             onError={() => { if (source) setError('پخش این نسخه ممکن نیست.'); }} />
           <header className="absolute inset-x-0 top-0 flex items-start gap-2 bg-linear-to-b from-black/75 to-transparent p-2 sm:p-4">
@@ -223,7 +278,7 @@ export function SeriesPlayer({ context, edition }: { context: PlayerContext; edi
             <button type="button" onClick={() => setSettings(value => !value)} aria-label="تنظیمات پخش"
               aria-expanded={settings} className={control}><PlayerIcon name="settings" /></button>
           </header>
-          {settings && <div className="absolute end-3 top-14 z-10 grid max-w-[calc(100%-1.5rem)] gap-3 rounded-xl border border-white/15 bg-[#191921] p-3" dir="rtl">
+          {settings && <div className="absolute inset-e-3 top-14 z-10 grid max-w-[calc(100%-1.5rem)] gap-3 rounded-xl border border-white/15 bg-[#191921] p-3" dir="rtl">
             {qualities.length > 0 && qualityMenu}
             <label className="flex items-center gap-2 text-sm">صدا
               <input aria-label="بلندی صدا" type="range" min="0" max="1" step="0.05" value={muted ? 0 : volume}
@@ -244,7 +299,7 @@ export function SeriesPlayer({ context, edition }: { context: PlayerContext; edi
             <input type="range" min="0" max={timeLimit || 1} step="0.1" value={Math.min(current, timeLimit || 1)}
               aria-label="زمان پخش" disabled={!ready || !timeLimit}
               onChange={event => { if (video.current) video.current.currentTime = Number(event.target.value); }}
-              className="order-last min-w-0 basis-full cursor-pointer accent-[#9747ff] disabled:cursor-default sm:order-none sm:flex-1 sm:basis-auto" />
+              className="order-last min-w-0 basis-full cursor-pointer accent-[#9747ff] disabled:cursor-default sm:order-0 sm:flex-1 sm:basis-auto" />
             <bdi>{formatTime(timeLimit)}</bdi>
             <button type="button" className={control} aria-label="تمام صفحه" onClick={() => void fullscreen()}><PlayerIcon name="maximize" /></button>
           </div>

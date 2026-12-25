@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { HomeHeader } from '../../../components/home-header';
 import { apiUrl } from '../../../features/homepage/api';
+import { PublicCollection, type CollectionCard, type CollectionSearchParams } from '../../../features/collections/public-collection';
 import { Artwork } from '../../../features/homepage/artwork';
 import { bridgertonArtwork, bridgertonDescription } from '../../../features/homepage/bridgerton-banner';
 
@@ -11,32 +12,22 @@ export const metadata: Metadata = { title: 'CIN+ | Bridgerton' };
 
 type Season = { id: string; seasonNumber: number; imageKey: string | null; path: string };
 
-async function loadSeasons(): Promise<Season[] | null> {
-  const options = { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) } as const;
-  const collection = await fetch(apiUrl('/catalog/collections/bridgerton?limit=2&offset=0'), options);
-  if (collection.status === 404) return null;
-  if (!collection.ok) throw new Error('Collection lookup failed.');
-  const { items, total } = await collection.json() as {
-    items: { id: string; path: string; kind: string }[];
-    total: number;
-  };
-  const item = items[0];
-  if (total === 0) return [];
-  if (total !== 1 || item?.kind !== 'series' || item.path !== '/catalog/series/bridgerton') {
-    throw new Error('Unexpected Bridgerton collection membership.');
-  }
-  const series = await fetch(apiUrl(item.path), options);
+async function loadSeasons(item: CollectionCard): Promise<Season[]> {
+  if (!/^\/catalog\/series\/[^/?#]+$/u.test(item.path)) throw new Error('Unexpected series path.');
+  const series = await fetch(apiUrl(item.path), {
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
   if (!series.ok) throw new Error('Series lookup failed.');
   const data = await series.json() as { id: string; seasons: Season[] };
-  if (data.id !== item.id || data.seasons.some(season => !/^\/catalog\/series\/bridgerton\/seasons\/[a-z0-9-]+$/.test(season.path))) {
+  if (data.id !== item.id || data.seasons.some(season => !season.path.startsWith(item.path + '/seasons/')
+    || !/^\/catalog\/series\/[^/?#]+\/seasons\/[^/?#]+$/u.test(season.path))) {
     throw new Error('Unexpected season path.');
   }
   return data.seasons;
 }
 
-async function BridgertonSeasons() {
-  const seasons = await loadSeasons().catch(() => undefined);
-  if (seasons === null) return null;
+async function BridgertonSeasons({ item }: { item: CollectionCard }) {
+  const seasons = await loadSeasons(item).catch(() => undefined);
   if (!seasons) return <p className="mt-9" role="alert">دریافت فصل‌های بریجرتون ممکن نشد.</p>;
   if (!seasons.length) return <p className="mt-9" role="status">هنوز فصلی برای نمایش وجود ندارد.</p>;
 
@@ -55,7 +46,7 @@ async function BridgertonSeasons() {
   </section>;
 }
 
-export default function BridgertonCollectionPage() {
+export default function BridgertonCollectionPage({ searchParams }: { searchParams: CollectionSearchParams }) {
   return (
     <>
       <HomeHeader />
@@ -77,7 +68,8 @@ export default function BridgertonCollectionPage() {
           </div>
         </section>
         <Suspense fallback={<p className="mt-9" role="status">در حال دریافت آثار مجموعه…</p>}>
-          <BridgertonSeasons />
+          <PublicCollection slug="bridgerton" branded searchParams={searchParams}
+            renderItems={items => items.length === 1 && items[0].kind === 'series' ? <BridgertonSeasons item={items[0]} /> : undefined} />
         </Suspense>
       </main>
     </>

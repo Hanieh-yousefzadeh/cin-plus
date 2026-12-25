@@ -1,3 +1,4 @@
+import { videoResolutions } from './capabilities.ts';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { Database } from '../user-auth/service.ts';
 import { randomUUID } from 'node:crypto';
@@ -30,7 +31,7 @@ export async function processNext(db: Database, storage: MediaStorage, capacity:
       if (!signal.aborted) await finishJob(db, lease, async tx => {
         const release = await tx.mediaRelease.findUniqueOrThrow({ where: { id: job.release_id } });
         if (release.status === 'superseded') throw new Error('Media release is no longer active.');
-        const resolutions = [480, 720, 1080].filter(resolution => resolution <= height);
+        const resolutions = videoResolutions.filter(resolution => resolution <= height);
         for (const resolution of resolutions) {
           await tx.qualityOutput.upsert({
             where: { release_id_resolution: { release_id: job.release_id, resolution } },

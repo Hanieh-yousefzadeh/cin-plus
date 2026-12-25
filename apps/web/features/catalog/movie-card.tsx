@@ -17,7 +17,7 @@ export type MovieCardData = {
   path?: string;
 };
 
-export function MovieCard({ movie }: { movie: MovieCardData }) {
+export function MovieCard({ movie, imdbScore }: { movie: MovieCardData; imdbScore?: number | null }) {
   return <li className="group min-w-0" tabIndex={!titleDetailsHref(movie.path) && movie.genres.length ? 0 : undefined}>
           <MovieLink path={movie.path}>
           <div className="relative aspect-194/250 overflow-hidden rounded-2xl">
@@ -29,6 +29,7 @@ export function MovieCard({ movie }: { movie: MovieCardData }) {
           <p dir="auto" className="mt-4 wrap-anywhere text-center text-sm leading-loose font-medium line-clamp-1">
             <bdi className="western-digits">{westernDigits(movie.title)}</bdi>{movie.year !== null && <> <bdi className="font-[Arial,sans-serif] text-neutral-400">{movie.year}</bdi></>}
           </p>
+          {imdbScore != null && <p className="flex items-center justify-center gap-2 text-sm"><bdi className="rounded bg-[#e7c322] px-2 py-1 font-bold text-black">IMDb</bdi><bdi>{imdbScore}/10</bdi></p>}
           </MovieLink>
         </li>;
 }

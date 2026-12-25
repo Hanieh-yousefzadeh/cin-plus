@@ -6,7 +6,7 @@ import type { Database, Transaction } from '../user-auth/service.ts';
 import type { MediaStorage } from './storage.ts';
 import { lockPlayable, lockQueue } from './locking.ts';
 
-const editions = ['persian_dubbed', 'original', 'original_fa_burned'];
+import { videoEditions } from './capabilities.ts';
 export const mediaConflict = () => new CatalogError(409, 'Media operation conflicts with current state.');
 
 export function uploadInput(value: unknown) {
@@ -14,7 +14,7 @@ export function uploadInput(value: unknown) {
   if (typeof body.sizeBytes !== 'string' || !/^[1-9][0-9]{0,18}$/.test(body.sizeBytes)) invalid();
   const size = BigInt(body.sizeBytes);
   if (size > 9223372036854775807n) invalid();
-  if (body.edition !== 'subtitle' && (typeof body.edition !== 'string' || !editions.includes(body.edition))) invalid();
+  if (body.edition !== 'subtitle' && (typeof body.edition !== 'string' || !videoEditions.includes(body.edition))) invalid();
   const subtitle = body.subtitleSourceId === undefined ? null : uuid(body.subtitleSourceId);
   if ((body.edition === 'original_fa_burned') !== (subtitle !== null)) invalid();
   return { size, edition: body.edition, subtitle };

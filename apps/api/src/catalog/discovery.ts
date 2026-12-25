@@ -1,6 +1,6 @@
 import type { Prisma } from '../generated/prisma/client.ts';
 import type { Transaction } from '../user-auth/service.ts';
-import { fields, invalid, key, number, text, uuid } from './input.ts';
+import { fields, invalid, key, number, slug, text, uuid } from './input.ts';
 import { comingSoonPurpose, missing } from './service.ts';
 
 const published = { published_at: { not: null }, deleted_at: null } as const;
@@ -98,12 +98,13 @@ export async function recentlyReleasedItems(tx: Transaction, ids: string[], kind
     where: { AND: [publicVisible, { id: { in: ids }, kind, original_release_date: { not: null } }] },
     orderBy: [{ original_release_date: 'desc' }, { id: 'desc' }],
     select: {
-      id: true, title: true, original_release_date: true, image_key: true, imdb_score: true,
+      id: true, title: true, original_release_date: true, image_key: true, imdb_score: true, urls: currentUrl,
       genres: orderedGenreNames,
     },
   });
   return items.flatMap(item => item.original_release_date === null ? [] : [{
     id: item.id, title: item.title, originalReleaseDate: item.original_release_date.toISOString().slice(0, 10),
+    path: '/catalog/' + (kind === 'movie' ? 'movies' : 'series') + '/' + urlSegment(item.urls[0].slug_key),
     imageKey: item.image_key, imdbScore: item.imdb_score, genres: item.genres.map(({ genre }) => genre.name),
   }]);
 }
@@ -114,15 +115,23 @@ function queryInteger(value: unknown, min: number, max: number) {
 }
 
 export function discoveryQuery(input: unknown, search: boolean) {
-  const body = fields(input, ['type', 'genre', 'category', 'country', 'year', 'ageRating', 'language', 'limit', 'offset',
+  const body = fields(input, ['type', 'genre', 'category', 'country', 'year', 'ageRating', 'language', 'limit', 'offset', 'genreName', 'genreSlug', 'ranking', 'yearMin', 'yearMax', 'facets',
     ...(search ? ['q'] : [])]);
   const type = body.type;
   if (type !== undefined && type !== 'movie' && type !== 'series' && type !== 'episode') invalid();
+  if (body.facets !== undefined && body.facets !== '1') invalid();
+  const ranking = body.ranking;
+  if (ranking !== undefined && ranking !== 'imdb' && ranking !== 'popular') invalid();
+  if (ranking && type !== 'movie' && type !== 'series') invalid();
   return {
+    ranking, genreSlug: body.genreSlug === undefined ? undefined : slug(body.genreSlug), genreName: body.genreName === undefined ? undefined : text(body.genreName, 100),
     type,
     genre: body.genre === undefined ? undefined : uuid(body.genre),
     category: body.category === undefined ? undefined : uuid(body.category),
     country: body.country === undefined ? undefined : key(body.country),
+    facets: body.facets === '1',
+    yearMin: body.yearMin === undefined ? undefined : queryInteger(body.yearMin, 1, 9999),
+    yearMax: body.yearMax === undefined ? undefined : queryInteger(body.yearMax, 1, 9999),
     year: body.year === undefined ? undefined : queryInteger(body.year, 1, 9999),
     ageRating: body.ageRating === undefined ? undefined : key(body.ageRating),
     language: body.language === undefined ? undefined : key(body.language),
@@ -132,28 +141,125 @@ export function discoveryQuery(input: unknown, search: boolean) {
   };
 }
 
+async function popularItems(tx: Transaction, where: Prisma.CatalogItemWhereInput) {
+  const visible = await tx.catalogItem.findMany({ where, select: { id: true } });
+  if (!visible.length) return [];
+  const ranked = await tx.$queryRaw<{id: string}[]>`
+    WITH activity AS (
+      SELECT item_id,
+        COUNT(DISTINCT account_id) FILTER (WHERE kind = 'watch') AS watches,
+        COUNT(DISTINCT account_id) FILTER (WHERE kind = 'download') AS downloads
+      FROM "CatalogConsumption"
+      WHERE completed_at >= now() - interval '720 hours' AND item_id = ANY(${visible.map(row => row.id)}::uuid[])
+      GROUP BY item_id
+    )
+    SELECT item_id AS id FROM activity
+    ORDER BY floor(log(2, 1 + watches + downloads)) DESC,
+      (SELECT count(*) FROM "ContentLike" WHERE catalog_item_id = item_id AND reaction = 'like') DESC,
+      watches + downloads DESC, item_id ASC`;
+  return ranked.map(row => row.id);
+}
+
+async function catalogFacets(tx: Transaction, kind?: string) {
+  const values = await tx.catalogItem.findMany({
+    where: { AND: [publicVisible, { kind }] },
+    select: { release_year: true, countries: true, age_rating: true,
+      genres: { select: { genre: { select: { id: true, name: true } } } } },
+  });
+  const years = values.flatMap(row => row.release_year === null ? [] : [row.release_year]);
+  return {
+    yearMin: years.length ? years.reduce((min, year) => Math.min(min, year)) : null,
+    yearMax: years.length ? years.reduce((max, year) => Math.max(max, year)) : null,
+    countries: [...new Set(values.flatMap(row => row.countries))].sort(),
+    ageRatings: [...new Set(values.flatMap(row => row.age_rating ? [row.age_rating] : []))].sort(),
+    genres: [...new Map(values.flatMap(row => row.genres.map(({ genre }) => [genre.id, genre] as const))).values()],
+  };
+}
+
 function contains(value: string) {
   return { contains: value.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
+}
+
+export async function globalSearch(tx: Transaction, input: unknown) {
+  const { q } = fields(input, ['q', 'scope']);
+  const search = text(q, 80);
+  const words = search.split(/\s+/u);
+  if ([...search].length < 2 || words.length > 8) invalid();
+
+  const limit = 12;
+  const title = contains(search);
+  const eligible: Prisma.CatalogItemWhereInput = {
+    AND: [publicVisible, { kind: { in: ['movie', 'series'] } }],
+  };
+  const page = { include: browseInclude, orderBy: [{ title: 'asc' }, { id: 'asc' }] } as const;
+  const titles = await tx.catalogItem.findMany({
+    where: { AND: [eligible, { title }] }, ...page, orderBy: [...page.orderBy], take: limit,
+  });
+  const credit: Prisma.CreditWhereInput = {
+    role: { in: ['actor', 'director'] }, person: {
+      AND: words.map(word => {
+        const match = contains(word);
+        return { OR: [{ first_name: match }, { last_name: match }, { full_name: match }, { homepage_display_name: match }] };
+      }),
+    },
+  };
+  const related = titles.length === limit ? [] : await tx.catalogItem.findMany({
+    where: { AND: [eligible, { NOT: { title } }, { OR: [
+      { credits: { some: credit } },
+      { genres: { some: { genre: { name: title } } } },
+      { categories: { some: { category: { name: title } } } },
+      { synopsis: title },
+      { kind: 'series', series: { seasons: { some: { ...published, ...routeExists,
+        episodes: { some: { item: { ...rootVisible, credits: { some: credit } } } },
+      } } } },
+    ] }] },
+    ...page, orderBy: [...page.orderBy], take: limit - titles.length,
+  });
+  return { items: [...titles, ...related].map(row => {
+    const { id, kind, title, imageKey, path, year } = result(row);
+    return { id, kind, title, imageKey, path, year, imdbScore: row.imdb_score };
+  }) };
 }
 
 export async function discover(tx: Transaction, query: ReturnType<typeof discoveryQuery>) {
   const { q, type, genre, category, country, year, ageRating, language } = query;
   const where: Prisma.CatalogItemWhereInput = {
     AND: [publicVisible, {
-      kind: type, title: q ? contains(q) : undefined, release_year: year, age_rating: ageRating,
+      kind: type, title: q ? contains(q) : undefined, release_year: year ?? (query.yearMin !== undefined || query.yearMax !== undefined
+        ? { gte: query.yearMin, lte: query.yearMax } : undefined), age_rating: ageRating,
       countries: country ? { has: country } : undefined, languages: language ? { has: language } : undefined,
       genres: genre ? { some: { genre_id: genre } } : undefined,
       categories: category ? { some: { category_id: category } } : undefined,
     }, ...(q ? [{ kind: { in: ['movie', 'series'] } }] : [])],
   };
-  const items = await tx.catalogItem.findMany({ where, include: browseInclude,
-    orderBy: [{ title: 'asc' }, { id: 'asc' }], take: query.limit, skip: query.offset });
+  if (query.genreSlug) where.genres = { some: { genre_id: genre, genre: { slug: query.genreSlug } } };
+  else if (query.genreName) where.genres = { some: { genre: { name: query.genreName } } };
+  if (query.ranking === 'imdb') where.imdb_score = { not: null };
+  const include = { ...browseInclude, genres: { select: { genre: { select: { id: true, name: true } } } } } as const;
+  const orderBy: Prisma.CatalogItemOrderByWithRelationInput[] = [
+    ...(query.ranking === 'imdb' ? [{ imdb_score: 'desc' as const }] : []),
+    { title: 'asc' }, { id: 'asc' },
+  ];
+  const capped = query.ranking === 'imdb' ? 250 : Infinity;
+  const take = Math.max(0, Math.min(query.limit, capped - query.offset));
+  const popular = query.ranking === 'popular' ? await popularItems(tx, where) : null;
+  const page = popular?.slice(query.offset, query.offset + query.limit);
+  const items = page ? await tx.catalogItem.findMany({ where: { id: { in: page } }, include })
+    : take ? await tx.catalogItem.findMany({ where, include, orderBy, take, skip: query.offset }) : [];
+  if (page) {
+    const position = new Map(page.map((id, index) => [id, index]));
+    items.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
+  }
+  const total = popular?.length ?? Math.min(capped, await tx.catalogItem.count({ where }));
   const contentFilter = type || genre || category || country || year || ageRating || language;
   const people = q && !contentFilter ? await tx.person.findMany({
     where: { AND: q.split(/\s+/u).map(part => ({ OR: [{ first_name: contains(part) }, { last_name: contains(part) }] })) },
     orderBy: [{ last_name: 'asc' }, { first_name: 'asc' }, { id: 'asc' }], take: query.limit, skip: query.offset,
   }) : [];
-  return { items: items.map(result), people: people.map(personResult) };
+  const facets = query.facets ? await catalogFacets(tx, type) : undefined;
+  return { ...facets && { facets }, items: items.map(row => ({ ...result(row), imdbScore: row.imdb_score,
+    genres: row.genres.map(({ genre }) => ({ id: genre.id, name: genre.name })),
+  })), people: people.map(personResult), total };
 }
 
 export function personResult(person: { id: string; first_name: string; last_name: string; image_key: string }) {
@@ -210,7 +316,7 @@ export async function personProfile(tx: Transaction, id: string) {
 export async function publicRelations(tx: Transaction, itemId: string, parentSeriesId?: string) {
   const item = await tx.catalogItem.findUniqueOrThrow({ where: { id: itemId }, select: {
     trailer: { select: { catalog_item_id: true } },
-    genres: { select: { genre: true }, orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }] },
+    genres: { select: { genre: { select: { id: true, name: true } } }, orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }] },
     categories: { select: { category: true }, orderBy: [{ category: { name: 'asc' } }, { category_id: 'asc' }] },
   } });
   const credits = await tx.credit.findMany({ where: { catalog_item_id: parentSeriesId ?? itemId },

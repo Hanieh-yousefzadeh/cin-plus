@@ -133,6 +133,7 @@ export async function streamMedia(
     if (!response.headersSent) prepare();
     response.end();
     await finished(response, { cleanup: true });
+    return response.writableFinished;
   } catch (error) {
     if (response.headersSent) abort();
     else if (!response.destroyed) throw error;

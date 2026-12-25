@@ -7,9 +7,11 @@ const id = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const item = new RegExp(`^catalog/items/${id}/(comments|interactions(?:/me)?|like|dislike|trailer)$`);
 const favorite = new RegExp(`^me/favorites/${id}$`);
 const delivery = new RegExp(`^media/${id}(?:/editions/${id}/releases/${id}/(?:hls/(?:master\\.m3u8|(?:480|720|1080)/[a-zA-Z0-9_-]+/(?:stream\\.m3u8|segments/[a-zA-Z0-9_.-]+))|downloads/(?:480|720|1080)/[a-zA-Z0-9_-]+/video\\.mp4))?$`);
+const activity = new RegExp(`^media/${id}/editions/${id}/releases/${id}/activity/(watch|download)$`);
 const noStore = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 
 function permitted(path: string, method: string) {
+  if (activity.test(path)) return method === 'POST';
   if (path === 'auth/login' || path === 'auth/logout') return method === 'POST';
   if (path === 'me/favorites' || delivery.test(path)) return method === 'GET';
   if (favorite.test(path)) return method === 'PUT' || method === 'DELETE';
@@ -29,8 +31,11 @@ async function handler(request: NextRequest, context: { params: Promise<{ path?:
   if (!permitted(path, method)) return reply(404);
   if (method !== 'GET' && request.headers.get('origin') !== request.nextUrl.origin) return reply(403);
   const query = request.nextUrl.searchParams;
+  const hls = method === 'GET' && delivery.test(path) && path.includes('/hls/');
+  const watch = hls ? query.get('watch') : null;
+  if (watch !== null && !new RegExp(`^${id}$`).test(watch)) return reply(400);
   const allowedQuery = method === 'GET' && path === 'me/favorites' ? ['after', 'limit']
-    : method === 'GET' && path.endsWith('/comments') ? ['after'] : [];
+    : method === 'GET' && path.endsWith('/comments') ? ['after'] : hls ? ['watch'] : [];
   if ([...query.keys()].some(key => !allowedQuery.includes(key) || query.getAll(key).length !== 1)) return reply(400);
   const token = request.cookies.get(sessionName)?.value;
   const login = path === 'auth/login';
@@ -38,12 +43,15 @@ async function handler(request: NextRequest, context: { params: Promise<{ path?:
   const cookie = { httpOnly: true, sameSite: 'strict' as const, secure: request.nextUrl.protocol === 'https:', path: mount };
   const headers = new Headers();
   if (token && !login && !path.endsWith('/trailer')) headers.set('Authorization', 'Bearer ' + token);
+  if (method === 'GET' && path.includes('/downloads/') && request.headers.get('x-cin-verified-download') === '1') {
+    headers.set('X-CIN-Verified-Download', '1');
+  }
   const range = request.headers.get('range');
   if (range && method === 'GET' && (path.endsWith('/video.mp4') || path.endsWith('/trailer'))) headers.set('Range', range);
 
   try {
     let body: string | undefined;
-    if (login || (method === 'POST' && path.endsWith('/comments'))) {
+    if (login || (method === 'POST' && (path.endsWith('/comments') || activity.test(path)))) {
       if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(415);
       if (Number(request.headers.get('content-length')) > 16384) return reply(413);
       body = await request.text();
@@ -73,11 +81,11 @@ async function handler(request: NextRequest, context: { params: Promise<{ path?:
       return result;
     }
     if (upstream.ok && path.endsWith('.m3u8')) {
-      const playlist = (await upstream.text()).replace(/^\/media\//gm, mount + '/media/');
+      const playlist = (await upstream.text()).replace(/^\/media\/[^\r\n]+/gm, line => mount + line + (watch ? '?watch=' + watch : ''));
       return new NextResponse(playlist, { headers: { ...noStore, 'Content-Type': 'application/vnd.apple.mpegurl' } });
     }
     const output = new Headers(noStore);
-    for (const key of ['content-type', 'content-range', 'accept-ranges', 'content-disposition']) {
+    for (const key of ['content-type', 'content-range', 'accept-ranges', 'content-disposition', 'x-cin-download-activity']) {
       const value = upstream.headers.get(key);
       if (value) output.set(key, value);
     }

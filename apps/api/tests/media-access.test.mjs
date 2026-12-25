@@ -33,14 +33,24 @@ test('range parsing bounds offsets and playlist delivery rejects external URI ta
 
 test('OpenAPI exposes media bearer requirements, private cache and Range responses', () => {
   const entries = Object.entries(openApiDocument.paths).filter(([path]) => path.startsWith('/media/'));
-  assert.equal(entries.length, 5);
-  for (const [, { get }] of entries) {
+  const deliveries = entries.filter(([, operation]) => operation.get);
+  assert.equal(deliveries.length, 5);
+  for (const [, { get }] of deliveries) {
     assert.deepEqual(get.security, [{}, { userBearer: [] }]);
     for (const status of [401, 403, 404]) assert.ok(get.responses[status]);
   }
   const download = entries.find(([path]) => path.endsWith('/video.mp4'))[1].get;
   assert.deepEqual(download.parameters.filter(parameter => parameter.in === 'header').map(parameter => parameter.name),
-    ['Range', 'If-Range']);
+    ['X-CIN-Verified-Download', 'Range', 'If-Range']);
+  assert.ok(download.responses[200].headers['X-CIN-Download-Activity']);
+  assert.equal(download.responses[206].headers['X-CIN-Download-Activity'], undefined);
+  const activities = entries.filter(([, operation]) => operation.post);
+  assert.deepEqual(activities.map(([path]) => path.split('/').slice(-2).join('/')).sort(),
+    ['activity/download', 'activity/watch']);
+  for (const [, { post }] of activities) {
+    assert.deepEqual(post.security, [{ userBearer: [] }]);
+    for (const status of [204, 401, 403, 404, 409]) assert.ok(post.responses[status]);
+  }
   assert.equal(download.responses[206].headers['Cache-Control'].schema.enum[0], 'private, no-store');
   assert.ok(download.responses[206].headers['Content-Range']);
   assert.ok(download.responses[416].headers['Content-Range']);

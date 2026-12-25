@@ -165,9 +165,8 @@ export async function MovieDetails({ movie, series }: {
     }))}  headingClassName="text-lg" /></div> : <p className="text-sm text-white/65">ستاره‌ای برای نمایش وجود ندارد.</p>}
     collection={collection ? <div className="space-y-4">
       <div className="flex flex-wrap gap-3">{collections.map(entry =>
-        ['marvel', 'bridgerton'].includes(entry.slug) ? <Link key={entry.slug}
-          href={'/collections/' + encodeURIComponent(entry.slug)} className="cursor-pointer text-[#c4a4ff] underline-offset-4 hover:underline">{westernDigits(entry.title)}</Link>
-          : <span key={entry.slug}>{westernDigits(entry.title)}</span>)}</div>
+        <Link key={entry.slug}
+          href={'/collections/' + encodeURIComponent(entry.slug)} className="cursor-pointer text-[#c4a4ff] underline-offset-4 hover:underline">{westernDigits(entry.title)}</Link>)}</div>
       {collectionPage ? <Shelf items={collectionPage.items} label="کالکشن" /> : <p role="alert">دریافت آثار کالکشن ممکن نشد.</p>}
     </div> : null}
     related={movie.related.length ? <div className="western-digits"><MovieShelf label="محتوای مرتبط" related>
