@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { siteFixture } from './fixtures/site-content.mjs';
 
 test('Static pages and contact settings on isolated PostgreSQL', { timeout: 30000 }, async t => {
-  const { db, admin, user, expired, call, queuedWrite } = await siteFixture(t, async db => {
+  const { db, admin, user, expired, call, queuedWrite, origin } = await siteFixture(t, async db => {
     await db.staticPage.deleteMany({ where: { page_key: { in: ['about', 'contact'] } } });
   });
   const read = key => call('/pages/' + key);
@@ -24,6 +24,33 @@ test('Static pages and contact settings on isolated PostgreSQL', { timeout: 3000
     assert.deepEqual((await read('about')).data, { key: 'about', body: 'معرفی سین‌پلاس\nخط دوم' });
     const about = await db.staticPage.findUniqueOrThrow({ where: { page_key: 'about' } });
     await assert.rejects(db.publicContactSettings.create({ data: { page_id: about.id, page_key: 'contact' } }), { code: 'P2003' });
+  });
+
+  await t.test('stores About section order and serves exact SVG bytes with restricted delivery', async () => {
+    const content = {
+      order: ['features', 'banner', 'introduction'],
+      introduction: { heading: 'معرفی', body: 'متن' },
+      features: { heading: 'ویژگی‌ها', items: [{ icon: 'devices', title: 'دستگاه‌ها', description: 'موبایل' }] },
+    };
+    assert.equal((await call('/admin/pages/about')).status, 401);
+    assert.equal((await update('about', { content: { ...content, order: ['banner', 'banner', 'features'] } })).status, 400);
+    assert.equal((await update('about', { content })).status, 204);
+    assert.deepEqual((await call('/admin/pages/about', { token: admin })).data.content, content);
+    const svg = '<svg width="3" height="2" viewBox="0 0 3 2" xmlns="http://www.w3.org/2000/svg"><rect width="3" height="2" fill="#222222"/></svg>';
+    const upload = (token, body) => fetch(origin + '/admin/pages/about/assets/banner', { method: 'PUT',
+      headers: { 'Content-Type': 'image/svg+xml', ...(token && { Authorization: 'Bearer ' + token }) }, body });
+    assert.equal((await upload(null, svg)).status, 401);
+    assert.equal((await upload(admin, svg.replace('<rect', '<script'))).status, 400);
+    assert.equal((await upload(admin, svg)).status, 204);
+    const published = await read('about');
+    assert.deepEqual(published.data.content, content);
+    assert.deepEqual(published.data.assets, ['banner']);
+    assert.equal(published.data.body, 'معرفی سین‌پلاس\nخط دوم');
+    const asset = await fetch(origin + '/pages/about/assets/banner');
+    assert.equal(asset.headers.get('content-type'), 'image/svg+xml');
+    assert.match(asset.headers.get('content-security-policy'), /sandbox/);
+    assert.equal(await asset.text(), svg);
+    assert.equal((await fetch(origin + '/pages/about/assets/features')).status, 404);
   });
 
   await t.test('persists ordered public contact information and preserves omitted fields', async () => {

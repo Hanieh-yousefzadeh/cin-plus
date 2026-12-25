@@ -12,7 +12,7 @@ export function HomeFooter() {
   return <footer className="mx-auto flex max-w-344 flex-wrap items-center gap-x-8 gap-y-3 border-t border-white/10 px-4 py-6 sm:px-8">
       <Wordmark />
       <span aria-disabled="true" className="cursor-pointer text-sm text-white">تماس با ما</span>
-      <span aria-disabled="true" className="cursor-pointer text-sm text-white">دربارهٔ ما</span>
+      <Link href="/about" className="cursor-pointer text-sm text-white">درباره ما</Link>
       <div aria-hidden="true" className="ms-auto flex shrink-0 flex-row-reverse items-center gap-7 text-white [&>svg]:cursor-pointer">
         <HomeIcon name="telegram" />
         <HomeIcon name="instagram" />
