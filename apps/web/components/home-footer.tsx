@@ -9,13 +9,32 @@ function Wordmark() {
 }
 
 export function HomeFooter() {
-  return <footer className="mx-auto flex max-w-344 flex-wrap items-center gap-x-8 gap-y-3 border-t border-white/10 px-4 py-6 sm:px-8">
-      <Wordmark />
-      <span aria-disabled="true" className="cursor-pointer text-sm text-white">تماس با ما</span>
-      <span aria-disabled="true" className="cursor-pointer text-sm text-white">دربارهٔ ما</span>
-      <div aria-hidden="true" className="ms-auto flex shrink-0 flex-row-reverse items-center gap-7 text-white [&>svg]:cursor-pointer">
+  return <footer className="mx-auto flex max-w-344 flex-wrap items-center gap-x-8 gap-y-3 border-t border-white/10 px-4 py-6">
+    <Wordmark />
+    <Link href="/contact" className="cursor-pointer text-sm text-white">تماس با ما</Link>
+    <Link href="/about" className="cursor-pointer text-sm text-white">درباره ما</Link>
+
+    <div className="ms-auto flex shrink-0 flex-row-reverse items-center gap-7 text-white">
+      <a
+        href="https://t.me/cineplusmovie"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="تلگرام سین‌پلاس"
+        className="cursor-pointer hover:text-[#8E3FF5]"
+      >
         <HomeIcon name="telegram" />
+      </a>
+
+      <a
+        href="https://instagram.com/cineplusmovie"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="اینستاگرام سین‌پلاس"
+        className="cursor-pointer hover:text-[#8E3FF5]"
+      >
         <HomeIcon name="instagram" />
-      </div>
-    </footer>;
+      </a>
+    </div>
+  
+  </footer>;
 }

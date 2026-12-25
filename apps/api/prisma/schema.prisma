@@ -1178,8 +1178,31 @@ model StaticPage {
   body       String
   updated_at DateTime               @updatedAt @db.Timestamptz(6)
   contact    PublicContactSettings?
+  about_content Json?
+  about_assets AboutPageAsset[]
+  contact_assets ContactPageAsset[]
 
   @@unique([id, page_key])
+}
+
+model AboutPageAsset {
+  page_id  String     @db.Uuid
+  page_key String     @default("about")
+  slot     String
+  svg      Bytes
+  page     StaticPage @relation(fields: [page_id, page_key], references: [id, page_key], onDelete: Cascade)
+
+  @@id([page_id, slot])
+}
+
+model ContactPageAsset {
+  page_id  String     @db.Uuid
+  page_key String     @default("contact")
+  slot     String
+  svg      Bytes
+  page     StaticPage @relation(fields: [page_id, page_key], references: [id, page_key], onDelete: Cascade)
+
+  @@id([page_id, slot])
 }
 
 model PublicContactSettings {
