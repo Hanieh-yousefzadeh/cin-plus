@@ -258,16 +258,20 @@ export const discoveryPaths = {
   '/catalog/search': { get: { summary: 'جست‌وجوی عنوان فیلم و سریال و نام اشخاص',
     description: 'فیلترهای محتوا نتایج را به آثار محدود می‌کنند. محدودیت و شروع صفحه برای هر گروه نتایج مستقل‌اند.',
     parameters: [query('q', { type: 'string', minLength: 1, maxLength: 160 }, true),
-      { ...query('scope', { type: 'string', enum: ['global'] }), description: 'Global mode accepts only q (2–80 characters, up to 8 words). Returns up to 12 items, title matches first, then actor, director, genre, category, or synopsis matches.' },
+      { ...query('scope', { type: 'string', enum: ['global'] }), description: 'Global mode accepts only q (2–80 characters, up to 8 words). Returns up to 12 catalog items and 6 matching actors or directors.' },
       query('type', { type: 'string', enum: ['movie', 'series'] }), ...filters],
     responses: { ...errors, '200': { description: 'Catalog search results', content: { 'application/json': { schema: { oneOf: [
       discoveryResponse.content['application/json'].schema,
-      { type: 'object', required: ['items'], properties: { items: { type: 'array', maxItems: 12, items: {
+      { type: 'object', required: ['items', 'people'], properties: { items: { type: 'array', maxItems: 12, items: {
         type: 'object', required: ['id', 'kind', 'title', 'imageKey', 'path', 'year', 'imdbScore'], properties: {
           id, kind: { type: 'string', enum: ['movie', 'series'] }, title: { type: 'string' },
           imageKey: metadata.imageKey, path: { type: 'string' },
           year: { type: 'integer', nullable: true }, imdbScore: metadata.imdbScore,
         },
+      } }, people: { type: 'array', maxItems: 6, items: {
+        type: 'object', required: ['id', 'firstName', 'lastName', 'imageKey', 'path', 'fullName', 'displayName', 'roles'],
+        properties: { ...personSummary.properties, fullName: fullPersonName, displayName: { type: 'string' },
+          roles: { type: 'array', uniqueItems: true, items: publicCredit.properties.role } },
       } } } },
     ] } } } } } } },
   '/catalog/people': { get: {

@@ -1,4 +1,4 @@
-import type { Prisma } from '../generated/prisma/client.ts';
+import { Prisma } from '../generated/prisma/client.ts';
 import type { Transaction } from '../user-auth/service.ts';
 import { fields, invalid, key, number, slug, text, uuid } from './input.ts';
 import { comingSoonPurpose, missing } from './service.ts';
@@ -180,6 +180,22 @@ function contains(value: string) {
   return { contains: value.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const };
 }
 
+const arabicLetters = 'يىك';
+const persianLetters = 'ییک';
+const searchMarks = /[\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed\u200c\u200d]/gu;
+
+function normalizeSearch(value: string) {
+  return value.normalize('NFC').replace(/[يى]/gu, 'ی').replace(/ك/gu, 'ک').replace(searchMarks, '');
+}
+
+function normalizedColumn(column: Prisma.Sql) {
+  return Prisma.sql`regexp_replace(translate(normalize(${column}, NFC), ${arabicLetters}, ${persianLetters}), ${searchMarks.source}, 'g')`;
+}
+
+function persianPattern(value: string) {
+  return '%' + contains(normalizeSearch(value)).contains + '%';
+}
+
 export async function globalSearch(tx: Transaction, input: unknown) {
   const { q } = fields(input, ['q', 'scope']);
   const search = text(q, 80);
@@ -188,38 +204,146 @@ export async function globalSearch(tx: Transaction, input: unknown) {
 
   const limit = 12;
   const title = contains(search);
+  const persian = /\p{Script=Arabic}/u.test(search);
+  const normalized = normalizeSearch(search).trim();
+  if (persian && [...normalized].length < 2) return { items: [], people: [] };
+  const pattern = persianPattern(search);
+  const matches = persian ? await tx.$queryRaw<{ id: string; title_match: boolean; synopsis_match: boolean }[]>`
+    SELECT id, title_match, synopsis_match FROM (
+      SELECT id, ${normalizedColumn(Prisma.sql`title`)} ILIKE ${pattern} AS title_match,
+        ${normalizedColumn(Prisma.sql`synopsis`)} ILIKE ${pattern} AS synopsis_match
+      FROM "CatalogItem"
+      WHERE kind IN ('movie', 'series') AND published_at IS NOT NULL AND deleted_at IS NULL
+    ) candidates WHERE title_match OR synopsis_match
+  ` : [];
+  const titleMatches: Prisma.CatalogItemWhereInput = persian
+    ? { id: { in: matches.filter(row => row.title_match).map(row => row.id) } } : { title };
+  const synopsisMatches: Prisma.CatalogItemWhereInput = persian
+    ? { id: { in: matches.filter(row => row.synopsis_match).map(row => row.id) } } : { synopsis: title };
+  const personMatches: Prisma.PersonWhereInput = persian
+    ? { id: { in: (await tx.$queryRaw<{ id: string }[]>`
+        SELECT p.id FROM "Person" p
+        WHERE NOT EXISTS (
+          SELECT 1 FROM unnest(${normalized.split(/\s+/u).map(persianPattern)}::text[]) AS terms(pattern)
+          WHERE NOT (
+            ${normalizedColumn(Prisma.sql`p.first_name`)} ILIKE terms.pattern
+            OR ${normalizedColumn(Prisma.sql`p.last_name`)} ILIKE terms.pattern
+            OR coalesce(${normalizedColumn(Prisma.sql`p.full_name`)}, '') ILIKE terms.pattern
+            OR coalesce(${normalizedColumn(Prisma.sql`p.homepage_display_name`)}, '') ILIKE terms.pattern
+          )
+        )
+      `).map(row => row.id) } }
+    : { AND: words.map(word => {
+        const match = contains(word);
+        return { OR: [{ first_name: match }, { last_name: match }, { full_name: match }, { homepage_display_name: match }] };
+      }) };
   const eligible: Prisma.CatalogItemWhereInput = {
     AND: [publicVisible, { kind: { in: ['movie', 'series'] } }],
   };
-  const page = { include: browseInclude, orderBy: [{ title: 'asc' }, { id: 'asc' }] } as const;
+  const page = {
+    include: browseInclude,
+    orderBy: [{ title: 'asc' }, { id: 'asc' }],
+  } as const;
+
   const titles = await tx.catalogItem.findMany({
-    where: { AND: [eligible, { title }] }, ...page, orderBy: [...page.orderBy], take: limit,
+    where: { AND: [eligible, titleMatches] },
+    ...page,
+    orderBy: [...page.orderBy],
+    take: limit,
   });
+
   const credit: Prisma.CreditWhereInput = {
-    role: { in: ['actor', 'director'] }, person: {
-      AND: words.map(word => {
-        const match = contains(word);
-        return { OR: [{ first_name: match }, { last_name: match }, { full_name: match }, { homepage_display_name: match }] };
-      }),
-    },
+    role: { in: ['actor', 'director'] },
+    person: personMatches,
   };
+
   const related = titles.length === limit ? [] : await tx.catalogItem.findMany({
-    where: { AND: [eligible, { NOT: { title } }, { OR: [
-      { credits: { some: credit } },
-      { genres: { some: { genre: { name: title } } } },
-      { categories: { some: { category: { name: title } } } },
-      { synopsis: title },
-      { kind: 'series', series: { seasons: { some: { ...published, ...routeExists,
-        episodes: { some: { item: { ...rootVisible, credits: { some: credit } } } },
-      } } } },
-    ] }] },
-    ...page, orderBy: [...page.orderBy], take: limit - titles.length,
+    where: {
+      AND: [
+        eligible,
+        { NOT: titleMatches },
+        {
+          OR: [
+            { credits: { some: credit } },
+            { genres: { some: { genre: { name: title } } } },
+            { categories: { some: { category: { name: title } } } },
+            synopsisMatches,
+            {
+              kind: 'series',
+              series: {
+                seasons: {
+                  some: {
+                    ...published,
+                    ...routeExists,
+                    episodes: {
+                      some: {
+                        item: { ...rootVisible, credits: { some: credit } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+    ...page,
+    orderBy: [...page.orderBy],
+    take: limit - titles.length,
   });
-  return { items: [...titles, ...related].map(row => {
-    const { id, kind, title, imageKey, path, year } = result(row);
-    return { id, kind, title, imageKey, path, year, imdbScore: row.imdb_score };
-  }) };
+
+  const visibleCredit = { role: { in: ['actor', 'director'] }, item: publicVisible };
+  const exactName = normalizeSearch(words.join(' '));
+  const exactPeople = await tx.$queryRaw<{ id: string; tier: number }[]>`
+    SELECT id, CASE WHEN full_name_match THEN 0 ELSE 1 END AS tier
+    FROM (
+      SELECT id,
+        lower(${normalizedColumn(Prisma.sql`btrim(regexp_replace(full_name, '[[:space:]]+', ' ', 'g'))`)}) = lower(${exactName}) AS full_name_match,
+        lower(${normalizedColumn(Prisma.sql`btrim(regexp_replace(concat_ws(' ', first_name, last_name), '[[:space:]]+', ' ', 'g'))`)}) = lower(${exactName}) AS parts_match
+      FROM "Person"
+    ) names
+    WHERE full_name_match OR parts_match
+  `;
+  const findPeople = (match: Prisma.PersonWhereInput, take: number) => tx.person.findMany({
+    where: {
+      credits: { some: visibleCredit },
+      ...match,
+    },
+    orderBy: [
+      { last_name: 'asc' },
+      { first_name: 'asc' },
+      { id: 'asc' },
+    ],
+    include: { credits: { where: visibleCredit, select: { role: true } } },
+    take,
+  });
+  const personLimit = 6;
+  const fullNameIds = exactPeople.filter(person => person.tier === 0).map(person => person.id);
+  const namePartsIds = exactPeople.filter(person => person.tier === 1).map(person => person.id);
+  const people = fullNameIds.length ? await findPeople({ id: { in: fullNameIds } }, personLimit) : [];
+  if (namePartsIds.length && people.length < personLimit) {
+    people.push(...await findPeople({ id: { in: namePartsIds } }, personLimit - people.length));
+  }
+  if (people.length < personLimit) {
+    people.push(...await findPeople({ AND: [personMatches, { id: { notIn: [...fullNameIds, ...namePartsIds] } }] },
+      personLimit - people.length));
+  }
+
+  return {
+    items: [...titles, ...related].map(row => {
+      const { id, kind, title, imageKey, path, year } = result(row);
+      return { id, kind, title, imageKey, path, year, imdbScore: row.imdb_score };
+    }),
+    people: people.map(person => ({
+      ...personResult(person),
+      fullName: person.full_name,
+      displayName: person.full_name ?? [person.first_name, person.last_name].filter(Boolean).join(' '),
+      roles: (['actor', 'director'] as const).filter(role => person.credits.some(credit => credit.role === role)),
+    })),
+  };
 }
+
 
 export async function discover(tx: Transaction, query: ReturnType<typeof discoveryQuery>) {
   const { q, type, genre, category, country, year, ageRating, language } = query;

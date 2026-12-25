@@ -67,11 +67,18 @@ test('global search returns unified public title and actor/director credit match
   const calls = [];
   const card = (id, kind, title) => ({ id, kind, title, release_year: kind === 'movie' ? 2021 : null,
     imdb_score: kind === 'movie' ? 8.2 : null, image_key: 'poster', urls: [{ slug_key: id }], trailer: null });
-  const tx = { catalogItem: { findMany: async query => {
+  const tx = { $queryRaw: async () => [], person: { findMany: async query => {
+    assert.deepEqual(query.where.credits.some, { role: { in: ['actor', 'director'] }, item: publicVisible });
+    assert.equal(query.take, 6);
+    return [{ id: 'person', first_name: 'Jane', last_name: 'Doe', full_name: 'Jane Doe', image_key: 'photo',
+      credits: [{ role: 'director' }] }];
+  } }, catalogItem: { findMany: async query => {
     calls.push(query);
     return calls.length === 1 ? [card('title', 'movie', 'Dune')] : [card('credit', 'series', 'Drama')];
   } } };
-  const { items } = await globalSearch(tx, { scope: 'global', q: 'DuNe' });
+  const { items, people } = await globalSearch(tx, { scope: 'global', q: 'DuNe' });
+  assert.deepEqual(people, [{ id: 'person', firstName: 'Jane', lastName: 'Doe', fullName: 'Jane Doe',
+    displayName: 'Jane Doe', imageKey: 'photo', path: '/catalog/people/person', roles: ['director'] }]);
   assert.deepEqual(items.map(item => [item.kind, item.path, item.imageKey, item.year, item.imdbScore]), [
     ['movie', '/catalog/movies/title', 'poster', 2021, 8.2], ['series', '/catalog/series/credit', 'poster', null, null],
   ]);
@@ -90,13 +97,86 @@ test('global search returns unified public title and actor/director credit match
 
 test('global search passes Persian multiword names and returns an empty list without widening visibility', async () => {
   const calls = [];
-  const tx = { catalogItem: { findMany: async query => { calls.push(query); return []; } } };
-  assert.deepEqual(await globalSearch(tx, { scope: 'global', q: 'اصغر فرهادی' }), { items: [] });
-  const terms = calls[1].where.AND[2].OR[0].credits.some.person.AND;
-  assert.deepEqual(terms.map(term => term.OR[0].first_name.contains), ['اصغر', 'فرهادی']);
+  const sql = [];
+  const tx = {
+    $queryRaw: async (parts, ...parameters) => {
+      sql.push([parts.join('?'), parameters]);
+      if (sql.length === 1) return [{ id: 'title', title_match: true }];
+      return sql.length === 2 ? [{ id: 'person' }] : [];
+    },
+    catalogItem: { findMany: async query => { calls.push(query); return []; } },
+    person: { findMany: async query => {
+      assert.deepEqual(query.where.AND[0].id, { in: ['person'] });
+      assert.equal(query.where.credits.some.item, publicVisible);
+      return [];
+    } },
+  };
+  assert.deepEqual(await globalSearch(tx, { scope: 'global', q: 'اصغر فرهادي' }), { items: [], people: [] });
+  assert.match(sql[0][0], /AS title_match/);
+  assert.deepEqual(sql[0][1].filter(value => typeof value === 'string'), ['%اصغر فرهادی%', '%اصغر فرهادی%']);
+  assert.deepEqual(sql[1][1][0], ['%اصغر%', '%فرهادی%']);
+  assert.deepEqual(calls[0].where.AND[1], { id: { in: ['title'] } });
+  assert.deepEqual(calls[1].where.AND[1], { NOT: calls[0].where.AND[1] });
+  assert.deepEqual(calls[1].where.AND[2].OR[0].credits.some.person, { id: { in: ['person'] } });
   assert.equal(calls.length, 2);
   await assert.rejects(globalSearch(tx, { scope: 'global', q: ' ' }), { status: 400 });
   assert.equal(calls.length, 2);
+});
+
+test('progressive Persian prefixes use normalized title and synopsis results', async () => {
+  const inputs = [
+    ['عن', 'عن'], ['عنك', 'عنک'], ['عَنْكَب', 'عنکب'], ['عنک‌بو', 'عنکبو'], ['عنکبوتي', 'عنکبوتی'],
+    ['مرد عنكبوتي', 'مرد عنکبوتی'],
+  ];
+  for (const [q, expected] of inputs) {
+    let queries = 0;
+    const tx = {
+      $queryRaw: async (parts, ...parameters) => {
+        if (++queries !== 1) return [];
+        assert.match(parts.join('?'), /AS synopsis_match/);
+        assert.deepEqual(parameters.filter(value => typeof value === 'string'), ['%' + expected + '%', '%' + expected + '%']);
+        return [{ id: 'spider-man', title_match: false, synopsis_match: true }];
+      },
+      catalogItem: { findMany: async query => {
+        if (!query.where.AND[2]) return [];
+        assert.deepEqual(query.where.AND[2].OR[3], { id: { in: ['spider-man'] } });
+        return [{ id: 'spider-man', kind: 'movie', title: 'Spider-Man', release_year: 2021,
+          imdb_score: 8, image_key: 'poster', urls: [{ slug_key: 'spider-man' }], trailer: null }];
+      } },
+      person: { findMany: async () => [] },
+    };
+    const { items } = await globalSearch(tx, { scope: 'global', q });
+    assert.deepEqual(items.map(item => item.id), ['spider-man']);
+  }
+});
+
+test('global people rank exact full name, exact name parts and partial matches before the cap', async () => {
+  const person = (id, last_name, full_name, roles) => ({
+    id, first_name: 'Tom', last_name, full_name, image_key: id + '-photo', credits: roles.map(role => ({ role })),
+  });
+  const calls = [];
+  const tx = {
+    $queryRaw: async (_query, ...values) => {
+      assert.deepEqual(values.filter(value => typeof value === 'string'), ['Tom Holland', 'Tom Holland']);
+      return [{ id: 'parts', tier: 1 }, { id: 'exact', tier: 0 }];
+    },
+    catalogItem: { findMany: async () => [] },
+    person: { findMany: async query => {
+      calls.push(query);
+      assert.deepEqual(query.include.credits.where, query.where.credits.some);
+      if (query.where.id?.in.includes('exact')) return [person('exact', 'Holland', 'Tom Holland', ['actor', 'actor', 'director'])];
+      if (query.where.id?.in.includes('parts')) return [person('parts', 'Holland', null, ['director'])];
+      return [person('partial', 'Hollander', 'Tom Hollander', ['actor'])];
+    } },
+  };
+  const { people } = await globalSearch(tx, { scope: 'global', q: 'Tom Holland' });
+  assert.deepEqual(calls.map(query => query.take), [6, 5, 4]);
+  assert.deepEqual(calls[2].where.AND[1], { id: { notIn: ['exact', 'parts'] } });
+  assert.deepEqual(people.map(person => [person.id, person.displayName, person.roles]), [
+    ['exact', 'Tom Holland', ['actor', 'director']],
+    ['parts', 'Tom Holland', ['director']],
+    ['partial', 'Tom Hollander', ['actor']],
+  ]);
 });
 
 test('public season episodes expose stored numbers and nullable runtimes', async () => {
