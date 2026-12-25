@@ -46,12 +46,12 @@ export default async function Home() {
       </section>}
       {data && !hasContent && <p role="status" className="mx-auto max-w-7xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
       {data && <Hero items={data.slider} />}
-      <div className="mx-auto max-w-7xl"><RecentShelf items={recentMovies} title={recentMoviesTitle} kind="movie" /></div>
+      <div className="mx-auto max-w-7xl"><RecentShelf items={recentMovies} title={recentMovies?.[0]?.shelfTitle ?? recentMoviesTitle} kind="movie" /></div>
       <CollectionBanner />
-      <div className="mx-auto max-w-7xl"><RecentShelf items={recentSeries} title={recentSeriesTitle} kind="series" /></div>
+      <div className="mx-auto max-w-7xl"><RecentShelf items={recentSeries} title={recentSeries?.[0]?.shelfTitle ?? recentSeriesTitle} kind="series" /></div>
       <BridgertonBanner />
       {data && <div className="mx-auto max-w-7xl space-y-12 sm:space-y-16 lg:space-y-26">
-        {data.sections.filter(section => section.title !== recentMoviesTitle && section.title !== recentSeriesTitle)
+        {data.sections
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}
         <Stars people={data.stars} />
         <RecentShelf title="پیشنهادی" items={data.recommendations} kind="recommendations" />

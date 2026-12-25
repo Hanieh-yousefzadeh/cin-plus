@@ -233,13 +233,24 @@ export const metadataPaths = {
 
 const query = (name: string, schema: object, required = false) => ({ name, in: 'query', required, schema });
 const filters = [
-  query('genre', id), query('category', id), query('country', nameInput),
+  query('genre', id), query('genreName', nameInput), query('genreSlug', slugInput),
+  { ...query('ranking', { type: 'string', enum: ['imdb', 'popular'] }),
+    description: 'Requires type=movie or type=series. IMDb uses stored score and caps the global result at 250.' },
+  query('category', id), query('country', nameInput),
   query('year', { type: 'integer', minimum: 1, maximum: 9999 }), query('ageRating', nameInput), query('language', nameInput),
+  query('facets', { type: 'string', enum: ['1'] }),
+  query('yearMin', { type: 'integer', minimum: 1, maximum: 9999 }),
+  query('yearMax', { type: 'integer', minimum: 1, maximum: 9999 }),
   query('offset', { type: 'integer', minimum: 0, maximum: 100000, default: 0 }),
   query('limit', { type: 'integer', minimum: 1, maximum: 100, default: 20 }),
 ];
-const discoveryResponse = jsonResponse('نتایج به ترتیب نام و شناسه', { type: 'object', required: ['items', 'people'], properties: {
-  items: { type: 'array', items: publicItemSchema }, people: { type: 'array', items: personSummary },
+const discoveryResponse = jsonResponse('Catalog results in requested ranking order, or title then ID by default', { type: 'object', required: ['items', 'people', 'total'], properties: {
+  total: { type: 'integer', minimum: 0 },
+  facets: { type: 'object', properties: { yearMin: { type: 'integer', nullable: true },
+    yearMax: { type: 'integer', nullable: true }, genres: publicClassification,
+    countries: { type: 'array', items: { type: 'string' } }, ageRatings: { type: 'array', items: { type: 'string' } } } },
+  items: { type: 'array', items: { ...publicItemSchema, properties: { ...publicItemSchema.properties,
+    imdbScore: metadata.imdbScore, genres: publicClassification } } }, people: { type: 'array', items: personSummary },
 } });
 export const discoveryPaths = {
   '/catalog/items': { get: { summary: 'فهرست آثار منتشرشده با فیلترهای کاتالوگ',
@@ -247,8 +258,18 @@ export const discoveryPaths = {
   '/catalog/search': { get: { summary: 'جست‌وجوی عنوان فیلم و سریال و نام اشخاص',
     description: 'فیلترهای محتوا نتایج را به آثار محدود می‌کنند. محدودیت و شروع صفحه برای هر گروه نتایج مستقل‌اند.',
     parameters: [query('q', { type: 'string', minLength: 1, maxLength: 160 }, true),
+      { ...query('scope', { type: 'string', enum: ['global'] }), description: 'Global mode accepts only q (2–80 characters, up to 8 words). Returns up to 12 items, title matches first, then actor, director, genre, category, or synopsis matches.' },
       query('type', { type: 'string', enum: ['movie', 'series'] }), ...filters],
-    responses: { ...errors, '200': discoveryResponse } } },
+    responses: { ...errors, '200': { description: 'Catalog search results', content: { 'application/json': { schema: { oneOf: [
+      discoveryResponse.content['application/json'].schema,
+      { type: 'object', required: ['items'], properties: { items: { type: 'array', maxItems: 12, items: {
+        type: 'object', required: ['id', 'kind', 'title', 'imageKey', 'path', 'year', 'imdbScore'], properties: {
+          id, kind: { type: 'string', enum: ['movie', 'series'] }, title: { type: 'string' },
+          imageKey: metadata.imageKey, path: { type: 'string' },
+          year: { type: 'integer', nullable: true }, imdbScore: metadata.imdbScore,
+        },
+      } } } },
+    ] } } } } } } },
   '/catalog/people': { get: {
     summary: 'فهرست بازیگران و کارگردانان آثار منتشرشده',
     parameters: [query('q', { type: 'string', maxLength: 160 }),

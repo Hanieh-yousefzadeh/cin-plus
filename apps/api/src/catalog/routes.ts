@@ -26,7 +26,7 @@ function rejectRetiredGenre(name: string) {
 }
 
 async function actionGenre(tx: Transaction) {
-  const genres = await tx.genre.findMany({ where: { name: 'اکشن' }, take: 2 });
+  const genres = await tx.genre.findMany({ where: { slug: 'action' }, take: 2 });
   if (genres.length !== 1) throw new CatalogError(409, 'Exactly one Action genre is required to resolve Wuxia.');
   return genres[0];
 }

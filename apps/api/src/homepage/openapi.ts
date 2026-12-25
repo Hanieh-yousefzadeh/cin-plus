@@ -57,7 +57,7 @@ function recentShelf(summary: string, description: string) {
     summary,
     security: [],
     responses: { ...errors, '200': jsonResponse(description, list(object({
-      id, title, originalReleaseDate: { type: 'string', format: 'date' }, imageKey: card.properties.imageKey,
+      id, title, path: { type: 'string' }, shelfTitle: { type: 'string' }, originalReleaseDate: { type: 'string', format: 'date' }, imageKey: card.properties.imageKey,
       imdbScore: card.properties.imdbScore, genres: { type: 'array', items: { type: 'string' } },
     }))) },
   } };
@@ -66,9 +66,9 @@ function recentShelf(summary: string, description: string) {
 export const homepagePaths = {
   '/admin/homepage/coming-soon': replace('انتخاب و ترتیب حداکثر سه عنوان بزودی', [], upcomingIds),
   '/homepage/recent-movies': recentShelf(
-    'فیلم‌های منتشرشدهٔ بخش «فیلم‌های به‌روز شده» به ترتیب تاریخ انتشار اصلی، از جدید به قدیم', 'فیلم‌های دارای تاریخ انتشار اصلی'),
+    'فیلم‌های منتشرشدهٔ بخش recent-movies به ترتیب تاریخ انتشار اصلی، از جدید به قدیم', 'فیلم‌های دارای تاریخ انتشار اصلی'),
   '/homepage/recent-series': recentShelf(
-    'سریال‌های منتشرشدهٔ بخش «سریال‌های به‌روز شده» به ترتیب تاریخ انتشار اصلی، از جدید به قدیم', 'سریال‌های دارای تاریخ انتشار اصلی'),
+    'سریال‌های منتشرشدهٔ بخش recent-series به ترتیب تاریخ انتشار اصلی، از جدید به قدیم', 'سریال‌های دارای تاریخ انتشار اصلی'),
   '/homepage': { get: {
     summary: 'صفحهٔ اصلی عمومی و آثار منتشرشده', security: [],
     responses: { ...errors, '200': jsonResponse('انتخاب‌های مجاز صفحهٔ اصلی', object({

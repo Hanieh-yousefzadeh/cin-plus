@@ -7,14 +7,15 @@ import type { Transaction } from '../user-auth/service.ts';
 export const homepageLimit = 24;
 export const comingSoonLimit = 3;
 const recommendationPurpose = 'recommendations';
-const recentShelfTitles = { movie: 'فیلم‌های به‌روز شده', series: 'سریال‌های به‌روز شده' } as const;
+const recentShelfPurposes = { movie: 'recent-movies', series: 'recent-series' } as const;
+const editableSections = { OR: [{ purpose: null }, { purpose: { in: Object.values(recentShelfPurposes) } }] };
 const position = { display_order: 'asc' } as const;
 const isMovieOrSeries = (kind: string | undefined): kind is 'movie' | 'series' => kind === 'movie' || kind === 'series';
 
-async function configuration(tx: Transaction) {
+async function configuration(tx: Transaction, admin = false) {
   const slider = await tx.homepageSliderItem.findMany({ orderBy: position, take: homepageLimit });
   const sections = await tx.homepageSection.findMany({
-    where: { purpose: null }, orderBy: [position, { id: 'asc' }], take: homepageLimit,
+    where: admin ? editableSections : { purpose: null }, orderBy: [position, { id: 'asc' }], take: homepageLimit,
     include: { items: { orderBy: position, take: homepageLimit } },
   });
   const recommendations = await tx.homepageSection.findUnique({
@@ -34,18 +35,18 @@ async function configuration(tx: Transaction) {
 }
 
 export async function adminHomepage(tx: Transaction) {
-  const config = await configuration(tx);
+  const config = await configuration(tx, true);
   return { ...config, stars: config.stars.map(person => person.id) };
 }
 
-export async function publicRecentShelf(tx: Transaction, kind: keyof typeof recentShelfTitles) {
-  const shelves = await tx.homepageSection.findMany({
-    where: { purpose: null, title: recentShelfTitles[kind] },
-    take: 2,
-    select: { items: { orderBy: position, take: homepageLimit, select: { catalog_item_id: true } } },
+export async function publicRecentShelf(tx: Transaction, kind: keyof typeof recentShelfPurposes) {
+  const shelf = await tx.homepageSection.findUnique({
+    where: { purpose: recentShelfPurposes[kind] },
+    select: { title: true, items: { orderBy: position, take: homepageLimit, select: { catalog_item_id: true } } },
   });
-  if (shelves.length !== 1) return [];
-  return recentlyReleasedItems(tx, shelves[0].items.map(item => item.catalog_item_id), kind);
+  if (!shelf) return [];
+  const items = await recentlyReleasedItems(tx, shelf.items.map(item => item.catalog_item_id), kind);
+  return items.map(item => ({ ...item, shelfTitle: shelf.title }));
 }
 
 export async function publicHomepage(tx: Transaction) {
@@ -95,7 +96,7 @@ export async function replaceStars(tx: Transaction, ids: string[]) {
 
 export async function createSection(tx: Transaction, title: unknown) {
   const normalized = text(title, 120);
-  const size = await tx.homepageSection.count({ where: { purpose: null } });
+  const size = await tx.homepageSection.count({ where: editableSections });
   if (size >= homepageLimit) throw new CatalogError(409, 'Homepage section capacity reached.');
   const section = await tx.homepageSection.create({
     data: { id: randomUUID(), title: normalized, display_order: size },
@@ -104,7 +105,7 @@ export async function createSection(tx: Transaction, title: unknown) {
 }
 
 export async function orderSections(tx: Transaction, ids: string[]) {
-  const rows = await tx.homepageSection.findMany({ where: { purpose: null }, select: { id: true } });
+  const rows = await tx.homepageSection.findMany({ where: editableSections, select: { id: true } });
   const existing = new Set(rows.map(row => row.id));
   if (ids.length !== existing.size || ids.some(id => !existing.has(id))) invalid();
   for (const [display_order, id] of ids.entries()) {
@@ -120,7 +121,7 @@ async function replaceItems(tx: Transaction, section_id: string, ids: string[]) 
 }
 
 export async function replaceSectionItems(tx: Transaction, id: string, ids: string[]) {
-  if (!await tx.homepageSection.findFirst({ where: { id, purpose: null }, select: { id: true } })) missing();
+  if (!await tx.homepageSection.findFirst({ where: { id, ...editableSections }, select: { id: true } })) missing();
   await choices(tx, ids);
   await replaceItems(tx, id, ids);
 }
