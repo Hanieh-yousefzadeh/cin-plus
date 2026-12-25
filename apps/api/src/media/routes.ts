@@ -1,3 +1,4 @@
+import { isVideoResolution } from './capabilities.ts';
 import express from 'express';
 import { requireAdminSession } from '../admin-auth/routes.ts';
 import { CatalogError, fields, invalid, uuid } from '../catalog/input.ts';
@@ -96,7 +97,7 @@ export function createMediaRouter(storage?: MediaStorage) {
       const playable = uuid(request.params.item);
       const edition = uuid(request.params.edition);
       const resolution = Number(request.params.resolution);
-      if (!['480', '720', '1080'].includes(String(request.params.resolution))) invalid();
+      if (!isVideoResolution(request.params.resolution)) invalid();
       if (action === 'delete' && request.query.confirm !== 'true') invalid();
       const result = await catalogWrite(db, response.locals.adminSession,
         tx => manageQuality(tx, configured(), playable, edition, resolution, action));

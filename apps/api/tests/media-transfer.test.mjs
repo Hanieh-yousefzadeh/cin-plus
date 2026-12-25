@@ -53,6 +53,30 @@ test('an expired revalidation cannot write bytes while a fresh decision is pendi
   assert.equal(await response.text(), 'firstsecond');
 });
 
+test('aborted streams never report a completed transfer', async t => {
+  const clean = Promise.withResolvers();
+  const controller = new AbortController();
+  const server = createServer(async (request, response) => {
+    response.req = request;
+    const stream = () => Readable.from((async function* () {
+      yield Buffer.from('partial');
+      if (!controller.signal.aborted) {
+        await new Promise(resolve => controller.signal.addEventListener('abort', resolve, { once: true }));
+      }
+      throw new Error('transfer interrupted');
+    })());
+    try {
+      clean.resolve(await streamMedia(response, { stream }, async () => ({ nowUs: 0n, untilUs: null }), () => {}));
+    } catch (error) { clean.reject(error); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { controller.abort(); server.closeAllConnections(); server.close(); });
+  const result = await fetch('http://127.0.0.1:' + server.address().port, { signal: AbortSignal.timeout(2500) });
+  controller.abort();
+  await assert.rejects(result.text());
+  assert.equal(await clean.promise, undefined);
+});
+
 test('repeated stale authorization fails before a response body is written', async () => {
   const response = new PassThrough();
   response.req = { method: 'GET' };

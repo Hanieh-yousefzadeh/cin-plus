@@ -5,7 +5,7 @@ const identifier = { type: 'string', format: 'uuid' };
 const byteCount = { type: 'string', pattern: '^[0-9]+$' };
 const success = { description: 'عملیات انجام شد.' };
 const explicitConfirmation = { name: 'confirm', in: 'query', required: true, schema: { type: 'string', enum: ['true'] } };
-const editionKinds = ['persian_dubbed', 'original', 'original_fa_burned', 'subtitle'];
+import { uploadEditions as editionKinds, videoResolutions } from './capabilities.ts';
 const object = (properties: Record<string, object>) => ({ type: 'object', properties });
 const array = (items: object) => ({ type: 'array', items });
 const jobs = object({ jobIds: array(identifier) });
@@ -24,7 +24,7 @@ const uploadRoot = '/admin/media/items/{item}/uploads';
 const uploadPath = uploadRoot + '/{upload}';
 const jobRoot = '/admin/media/items/{item}/jobs/{job}';
 const qualityRoot = '/admin/media/items/{item}/editions/{edition}/qualities/{resolution}';
-const resolution = { name: 'resolution', in: 'path', required: true, schema: { type: 'integer', enum: [480, 720, 1080] } };
+const resolution = { name: 'resolution', in: 'path', required: true, schema: { type: 'integer', enum: videoResolutions } };
 const uploadFields = { id: identifier, partBytes: { type: 'integer' }, expiresAt: { type: 'string', format: 'date-time' } };
 
 export const mediaPaths = {
