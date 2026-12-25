@@ -105,4 +105,30 @@ test('Static pages and contact settings on isolated PostgreSQL', { timeout: 3000
     assert.equal((await update('contact', { socialLinks: [] })).status, 204);
     assert.deepEqual((await read('contact')).data.socialLinks, []);
   });
+
+  await t.test('Contact assets require admin authorization and preserve Contact and About content', async () => {
+    const contactBefore = (await read('contact')).data;
+    const aboutBefore = (await read('about')).data;
+    const svg = '<svg width="3" height="2" viewBox="0 0 3 2" xmlns="http://www.w3.org/2000/svg"><rect width="3" height="2" fill="#222222"/></svg>';
+    const upload = (slot, body, token = admin) => fetch(origin + '/admin/pages/contact/assets/' + slot, {
+      method: 'PUT', headers: { 'Content-Type': 'image/svg+xml', ...(token && { Authorization: 'Bearer ' + token }) }, body,
+    });
+    const asset = slot => fetch(origin + '/pages/contact/assets/' + slot);
+    assert.equal((await asset('banner')).status, 404);
+    assert.equal((await upload('banner', svg, null)).status, 401);
+    assert.equal((await upload('introduction', svg)).status, 400);
+    assert.equal((await upload('banner', svg.replace('<rect', '<script'))).status, 400);
+    for (const slot of ['banner', 'mascot']) {
+      assert.equal((await upload(slot, svg)).status, 204);
+      const replacement = svg.replace('#222222', '#333333');
+      assert.equal((await upload(slot, replacement)).status, 204);
+      const response = await asset(slot);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'image/svg+xml');
+      assert.match(response.headers.get('content-security-policy'), /sandbox/);
+      assert.equal(await response.text(), replacement);
+    }
+    assert.deepEqual((await read('contact')).data, { ...contactBefore, assets: ['banner', 'mascot'] });
+    assert.deepEqual((await read('about')).data, aboutBefore);
+  });
 });

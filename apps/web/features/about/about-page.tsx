@@ -58,7 +58,7 @@ export function AboutPage({ data }: { data?: AboutData }) {
           return <section key={slot} className={'grid items-center gap-8 ' + (assets.has(slot) ? 'sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : '')}>
             <div className="space-y-4">
               {content?.introduction.heading && <AboutHeading primary>{content.introduction.heading}</AboutHeading>}
-              {description && <p className="whitespace-pre-line text-base leading-7 w-126">{description}</p>}
+              {description && <p className="whitespace-pre-line text-base leading-7 lg:w-126">{description}</p>}
             </div>
             {assets.has(slot) && <AboutArtwork slot={slot} />}
           </section>;

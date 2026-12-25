@@ -3,6 +3,8 @@ import type { Transaction } from '../user-auth/service.ts';
 import type { AboutSlot } from './about-assets.ts';
 import { type PageKey, type pageChanges, socialLinkLimit } from './input.ts';
 
+export const contactSlots = ['banner', 'mascot'] as const;
+
 export async function readPage(tx: Transaction, key: PageKey) {
   if (key === 'about') {
     const page = await tx.staticPage.findUnique({ where: { page_key: key },
@@ -14,7 +16,8 @@ export async function readPage(tx: Transaction, key: PageKey) {
   }
   const page = await tx.staticPage.findUnique({
     where: { page_key: key },
-    select: { body: true, contact: { select: { phone: true, email: true, address: true, links: {
+    select: { body: true, contact_assets: { select: { slot: true }, orderBy: { slot: 'asc' } },
+      contact: { select: { phone: true, email: true, address: true, links: {
       orderBy: { display_order: 'asc' }, take: socialLinkLimit, select: { label: true, url: true },
     } } } },
   });
@@ -23,6 +26,7 @@ export async function readPage(tx: Transaction, key: PageKey) {
   return {
     key, body, phone: contact?.phone ?? null, email: contact?.email ?? null,
     address: contact?.address ?? null, socialLinks: contact?.links ?? [],
+    ...(page?.contact_assets.length && { assets: page.contact_assets.map(asset => asset.slot) }),
   };
 }
 

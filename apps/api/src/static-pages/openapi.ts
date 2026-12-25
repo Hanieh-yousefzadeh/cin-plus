@@ -1,6 +1,7 @@
 import { adminSecurity, errors, jsonBody, jsonResponse } from '../catalog/openapi.ts';
 import { aboutSlots, svgLimit } from './about-assets.ts';
 import { pageBodyLimit, socialLinkLimit, type PageKey } from './input.ts';
+import { contactSlots } from './service.ts';
 
 const body = { type: 'string', maxLength: pageBodyLimit, description: 'متن ساده؛ رشتهٔ خالی متن را پاک می‌کند.' };
 const socialLinks = {
@@ -36,6 +37,9 @@ const aboutContent = {
   },
 };
 const assetPath = { in: 'path', name: 'slot', required: true, schema: slot };
+const contactSlot = { type: 'string', enum: contactSlots };
+const contactAssetPath = { ...assetPath, schema: contactSlot };
+const svgContent = { 'image/svg+xml': { schema: { type: 'string', format: 'binary' } } };
 const aboutResponse = jsonResponse('دربارهٔ ما', {
   type: 'object', additionalProperties: false, required: ['key', 'body'],
   properties: { key: { type: 'string', enum: ['about'] }, body, content: aboutContent,
@@ -49,7 +53,8 @@ function pageOperations(key: PageKey, title: string) {
     ['/pages/' + key]: { get: {
       summary: 'خواندن عمومی ' + title, security: [],
       responses: { ...errors, '200': key === 'about' ? aboutResponse : jsonResponse(title, {
-        type: 'object', additionalProperties: false, required: Object.keys(properties), properties,
+        type: 'object', additionalProperties: false, required: Object.keys(properties),
+        properties: { ...properties, assets: { type: 'array', items: contactSlot } },
       }) },
     } },
     ['/admin/pages/' + key]: {
@@ -69,6 +74,16 @@ function pageOperations(key: PageKey, title: string) {
 export const staticPagePaths = {
   ...pageOperations('about', 'دربارهٔ ما'),
   ...pageOperations('contact', 'تماس با ما'),
+  '/pages/contact/assets/{slot}': { get: {
+    summary: 'تصویر صفحهٔ تماس با ما', security: [], parameters: [contactAssetPath],
+    responses: { ...errors, '200': { description: 'تصویر SVG', content: svgContent } },
+  } },
+  '/admin/pages/contact/assets/{slot}': { put: {
+    summary: 'جایگزینی تصویر صفحهٔ تماس با ما', security: adminSecurity, parameters: [contactAssetPath],
+    description: 'Maximum ' + svgLimit + ' bytes. Embedded raster artwork and local references only.',
+    requestBody: { required: true, content: svgContent },
+    responses: { ...errors, '204': { description: 'تصویر ذخیره شد.' } },
+  } },
   '/pages/about/assets/{slot}': { get: { summary: 'تصویر صفحهٔ دربارهٔ ما', security: [], parameters: [assetPath],
     responses: { ...errors, '200': { description: 'تصویر SVG', content: { 'image/svg+xml': {
       schema: { type: 'string', format: 'binary' },
