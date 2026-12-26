@@ -111,6 +111,7 @@ export function HomeCatalogSearch() {
   function keyboard(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
+      if (open) event.preventDefault();
       setOpen(false);
       setActive(-1);
     } else if (['ArrowDown', 'ArrowUp'].includes(event.key) && totalResults) {
@@ -128,6 +129,7 @@ export function HomeCatalogSearch() {
         : titleDetailsHref(items[resultIndex - people.length]?.path ?? '');
 
       if (href) {
+        event.preventDefault();
         setOpen(false);
         router.push(href);
       }
