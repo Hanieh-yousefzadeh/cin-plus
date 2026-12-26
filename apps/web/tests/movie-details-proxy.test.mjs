@@ -26,6 +26,46 @@ try {
 const webOrigin = 'https://web.example.test';
 const item = 'catalog/items/12345678-1234-1234-1234-123456789012';
 
+test('checkout routes require a viewer cookie and reject unsupported operations', async t => {
+  const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'unverified' }));
+  const order = 'me/subscription-orders/12345678-1234-1234-1234-123456789012';
+  const verify = order + '/payment-attempts/12345678-1234-1234-1234-123456789013/verify';
+  assert.equal((await request('POST', verify, { signedIn: false })).status, 401);
+  assert.equal((await request('POST', verify, { query: '?status=delivered' })).status, 400);
+  assert.equal((await request('POST', verify, { origin: 'https://other.example.org' })).status, 403);
+  assert.equal((await request('GET', verify)).status, 404);
+  assert.equal((await request('POST', order + '/payment-attempts')).status, 400);
+  assert.equal(upstream.mock.callCount(), 0);
+  assert.equal((await request('POST', verify)).status, 200);
+  assert.equal(upstream.mock.calls[0].arguments[1].headers.get('Authorization'), 'Bearer fixture-session');
+  const key = '12345678-1234-1234-1234-123456789014';
+  const path = order + '/payment-attempts';
+  const req = new NextRequest(webOrigin + '/api/viewer/movie-details/' + path, {
+    method: 'POST', headers: { origin: webOrigin, Cookie: 'cin_movie_viewer=fixture-session', 'Idempotency-Key': key },
+  });
+  assert.equal((await handlers.POST(req, { params: Promise.resolve({ path: path.split('/') }) })).status, 200);
+  assert.equal(upstream.mock.calls[1].arguments[1].headers.get('Idempotency-Key'), key);
+});
+
+test('allows only the declared account panel operations', async t => {
+  const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({ items: [] }));
+  for (const [method, path, status] of [
+    ['GET', 'subscription-plans', 200], ['GET', 'me/support/tickets', 200],
+    ['GET', 'me/content-requests', 404], ['DELETE', 'me/support/tickets', 404],
+    ['POST', 'subscription-plans', 404],
+  ]) assert.equal((await request(method, path)).status, status);
+  assert.equal(upstream.mock.calls[0].arguments[1].headers.get('Authorization'), null);
+  assert.equal(upstream.mock.calls[1].arguments[1].headers.get('Authorization'), 'Bearer fixture-session');
+  for (const path of ['me/content-requests', 'me/support/tickets']) {
+    assert.equal((await request('POST', path, { origin: 'https://other.example.test' })).status, 403);
+    const body = JSON.stringify(path.endsWith('/tickets') ? { body: 'Support request' } : { title: 'Dune', kind: 'movie' });
+    const incoming = new NextRequest(webOrigin + '/api/viewer/movie-details/' + path,
+      { method: 'POST', headers: { origin: webOrigin, 'Content-Type': 'application/json', Cookie: 'cin_movie_viewer=fixture-session' }, body });
+    assert.equal((await handlers.POST(incoming, { params: Promise.resolve({ path: path.split('/') }) })).status, 200);
+    assert.equal(upstream.mock.calls.at(-1).arguments[1].body, body);
+  }
+});
+
 function request(method, path, { origin = webOrigin, signedIn = true, query = '' } = {}) {
   const headers = new Headers({ origin });
   if (signedIn) headers.set('Cookie', 'cin_movie_viewer=fixture-session');

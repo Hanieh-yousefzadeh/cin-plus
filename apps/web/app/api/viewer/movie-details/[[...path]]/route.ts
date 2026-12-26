@@ -9,8 +9,16 @@ const favorite = new RegExp(`^me/favorites/${id}$`);
 const delivery = new RegExp(`^media/${id}(?:/editions/${id}/releases/${id}/(?:hls/(?:master\\.m3u8|(?:480|720|1080)/[a-zA-Z0-9_-]+/(?:stream\\.m3u8|segments/[a-zA-Z0-9_.-]+))|downloads/(?:480|720|1080)/[a-zA-Z0-9_-]+/video\\.mp4))?$`);
 const activity = new RegExp(`^media/${id}/editions/${id}/releases/${id}/activity/(watch|download)$`);
 const noStore = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+const order = new RegExp(`^me/subscription-orders/${id}$`);
+const paymentWrite = new RegExp(`^me/subscription-orders/${id}/(?:cancel|payment-attempts(?:/${id}/verify)?)$`);
+const attemptStart = new RegExp(`^me/subscription-orders/${id}/payment-attempts$`);
 
 function permitted(path: string, method: string) {
+  if (order.test(path)) return method === 'GET';
+  if (path === 'me/subscription-orders' || paymentWrite.test(path)) return method === 'POST';
+  if (path === 'subscription-plans') return method === 'GET';
+  if (path === 'me/content-requests') return method === 'POST';
+  if (path === 'me/support/tickets') return method === 'GET' || method === 'POST';
   if (activity.test(path)) return method === 'POST';
   if (path === 'auth/login' || path === 'auth/logout') return method === 'POST';
   if (path === 'me/favorites' || delivery.test(path)) return method === 'GET';
@@ -34,15 +42,24 @@ async function handler(request: NextRequest, context: { params: Promise<{ path?:
   const hls = method === 'GET' && delivery.test(path) && path.includes('/hls/');
   const watch = hls ? query.get('watch') : null;
   if (watch !== null && !new RegExp(`^${id}$`).test(watch)) return reply(400);
-  const allowedQuery = method === 'GET' && path === 'me/favorites' ? ['after', 'limit']
+  const allowedQuery = method === 'GET' && (path === 'me/favorites' || path === 'me/support/tickets') ? ['after', 'limit']
     : method === 'GET' && path.endsWith('/comments') ? ['after'] : hls ? ['watch'] : [];
   if ([...query.keys()].some(key => !allowedQuery.includes(key) || query.getAll(key).length !== 1)) return reply(400);
   const token = request.cookies.get(sessionName)?.value;
+  const createOrder = path === 'me/subscription-orders';
+  const startsAttempt = attemptStart.test(path);
+  if ((createOrder || order.test(path) || paymentWrite.test(path)) && !token) return reply(401);
   const login = path === 'auth/login';
   const logout = path === 'auth/logout';
   const cookie = { httpOnly: true, sameSite: 'strict' as const, secure: request.nextUrl.protocol === 'https:', path: mount };
   const headers = new Headers();
-  if (token && !login && !path.endsWith('/trailer')) headers.set('Authorization', 'Bearer ' + token);
+  if (createOrder || startsAttempt) {
+    const key = request.headers.get('idempotency-key');
+    if (!key || !new RegExp(`^${id}$`, 'i').test(key)) return reply(400);
+    headers.set('Idempotency-Key', key);
+  }
+  if (paymentWrite.test(path) && request.body !== null) return reply(400);
+  if (token && !login && path !== 'subscription-plans' && !path.endsWith('/trailer')) headers.set('Authorization', 'Bearer ' + token);
   if (method === 'GET' && path.includes('/downloads/') && request.headers.get('x-cin-verified-download') === '1') {
     headers.set('X-CIN-Verified-Download', '1');
   }
@@ -51,7 +68,8 @@ async function handler(request: NextRequest, context: { params: Promise<{ path?:
 
   try {
     let body: string | undefined;
-    if (login || (method === 'POST' && (path.endsWith('/comments') || activity.test(path)))) {
+    if (login || createOrder || (method === 'POST' && (path.endsWith('/comments') || activity.test(path)
+      || path === 'me/content-requests' || path === 'me/support/tickets'))) {
       if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(415);
       if (Number(request.headers.get('content-length')) > 16384) return reply(413);
       body = await request.text();
