@@ -1,7 +1,5 @@
 import { Suspense } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { HomeHeader } from '../../components/home-header';
-import { HomeFooter } from '../../components/home-footer';
 import { Movies, type MovieQuery } from './movies';
 import { catalogGenres } from './catalog-genres';
 
@@ -34,7 +32,6 @@ export function CatalogDestination({ kind, mode, genre, query }: {
     } : { mode, path: pathname + '/most-popular', caption: 'پرطرفدارترین', heading: 'پرطرفدارترین ' + label };
   }
   return <>
-    <HomeHeader />
     <main className="mx-auto min-h-[70svh] max-w-360 px-4 pb-24 pt-8 sm:px-8 lg:pt-12">
       <div className="mx-auto max-w-7xl">
         <Suspense fallback={<p role="status">در حال دریافت {label}…</p>}>
@@ -42,6 +39,5 @@ export function CatalogDestination({ kind, mode, genre, query }: {
         </Suspense>
       </div>
     </main>
-    <HomeFooter />
   </>;
 }
