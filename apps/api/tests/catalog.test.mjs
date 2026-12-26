@@ -113,7 +113,7 @@ test('global search passes Persian multiword names and returns an empty list wit
   };
   assert.deepEqual(await globalSearch(tx, { scope: 'global', q: 'اصغر فرهادي' }), { items: [], people: [] });
   assert.match(sql[0][0], /AS title_match/);
-  assert.deepEqual(sql[0][1].filter(value => typeof value === 'string'), ['%اصغر فرهادی%', '%اصغر فرهادی%']);
+  assert.deepEqual(sql[0][1].filter(value => typeof value === 'string'), Array(4).fill('%اصغر%فرهادی%'));
   assert.deepEqual(sql[1][1][0], ['%اصغر%', '%فرهادی%']);
   assert.deepEqual(calls[0].where.AND[1], { id: { in: ['title'] } });
   assert.deepEqual(calls[1].where.AND[1], { NOT: calls[0].where.AND[1] });
@@ -125,7 +125,7 @@ test('global search passes Persian multiword names and returns an empty list wit
 
 test('progressive Persian prefixes use normalized title and synopsis results', async () => {
   const inputs = [
-    ['عن', 'عن'], ['عنك', 'عنک'], ['عَنْكَب', 'عنکب'], ['عنک‌بو', 'عنکبو'], ['عنکبوتي', 'عنکبوتی'],
+    ['عن', 'عن'], ['عنك', 'عنک'], ['عَنْكَب', 'عنکب'], ['عنک‌بو', 'عنک بو'], ['عنکبوتي', 'عنکبوتی'],
     ['مرد عنكبوتي', 'مرد عنکبوتی'],
   ];
   for (const [q, expected] of inputs) {
@@ -134,7 +134,9 @@ test('progressive Persian prefixes use normalized title and synopsis results', a
       $queryRaw: async (parts, ...parameters) => {
         if (++queries !== 1) return [];
         assert.match(parts.join('?'), /AS synopsis_match/);
-        assert.deepEqual(parameters.filter(value => typeof value === 'string'), ['%' + expected + '%', '%' + expected + '%']);
+        const pattern = '%' + expected.replaceAll(' ', '%') + '%';
+        assert.match(parts.join('?'), /unnest\(title_aliases_fa\)/);
+        assert.deepEqual(parameters.filter(value => typeof value === 'string'), Array(4).fill(pattern));
         return [{ id: 'spider-man', title_match: false, synopsis_match: true }];
       },
       catalogItem: { findMany: async query => {

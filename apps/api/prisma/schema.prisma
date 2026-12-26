@@ -166,6 +166,8 @@ model CatalogItem {
   id           String        @id @db.Uuid
   kind         String
   title        String
+  title_fa     String?
+  title_aliases_fa String[] @default([])
   release_year Int?
   runtime_minutes Int?
   original_release_date DateTime? @db.Date

@@ -183,6 +183,7 @@ function contains(value: string) {
 const arabicLetters = 'يىك';
 const persianLetters = 'ییک';
 const searchMarks = /[\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed\u200c\u200d]/gu;
+const searchSpaces = /[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/gu;
 
 function normalizeSearch(value: string) {
   return value.normalize('NFC').replace(/[يى]/gu, 'ی').replace(/ك/gu, 'ک').replace(searchMarks, '');
@@ -192,8 +193,12 @@ function normalizedColumn(column: Prisma.Sql) {
   return Prisma.sql`regexp_replace(translate(normalize(${column}, NFC), ${arabicLetters}, ${persianLetters}), ${searchMarks.source}, 'g')`;
 }
 
+function compactColumn(column: Prisma.Sql) {
+  return Prisma.sql`regexp_replace(${normalizedColumn(column)}, ${searchSpaces.source}, 'g')`;
+}
+
 function persianPattern(value: string) {
-  return '%' + contains(normalizeSearch(value)).contains + '%';
+  return '%' + contains(normalizeSearch(value).replace(searchSpaces, '')).contains + '%';
 }
 
 export async function globalSearch(tx: Transaction, input: unknown) {
@@ -207,11 +212,18 @@ export async function globalSearch(tx: Transaction, input: unknown) {
   const persian = /\p{Script=Arabic}/u.test(search);
   const normalized = normalizeSearch(search).trim();
   if (persian && [...normalized].length < 2) return { items: [], people: [] };
-  const pattern = persianPattern(search);
+  const pattern = '%' + search.split(/[\s\u200c\u200d]+/u)
+    .map(word => contains(normalizeSearch(word).replace(searchSpaces, '')).contains)
+    .filter(Boolean).join('%') + '%';
   const matches = persian ? await tx.$queryRaw<{ id: string; title_match: boolean; synopsis_match: boolean }[]>`
     SELECT id, title_match, synopsis_match FROM (
-      SELECT id, ${normalizedColumn(Prisma.sql`title`)} ILIKE ${pattern} AS title_match,
-        ${normalizedColumn(Prisma.sql`synopsis`)} ILIKE ${pattern} AS synopsis_match
+      SELECT id, (${compactColumn(Prisma.sql`title`)} ILIKE ${pattern}
+        OR coalesce(${compactColumn(Prisma.sql`title_fa`)}, '') ILIKE ${pattern}
+        OR EXISTS (
+          SELECT 1 FROM unnest(title_aliases_fa) AS aliases(alias)
+          WHERE ${compactColumn(Prisma.sql`aliases.alias`)} ILIKE ${pattern}
+        )) AS title_match,
+        ${compactColumn(Prisma.sql`synopsis`)} ILIKE ${pattern} AS synopsis_match
       FROM "CatalogItem"
       WHERE kind IN ('movie', 'series') AND published_at IS NOT NULL AND deleted_at IS NULL
     ) candidates WHERE title_match OR synopsis_match
@@ -226,10 +238,10 @@ export async function globalSearch(tx: Transaction, input: unknown) {
         WHERE NOT EXISTS (
           SELECT 1 FROM unnest(${normalized.split(/\s+/u).map(persianPattern)}::text[]) AS terms(pattern)
           WHERE NOT (
-            ${normalizedColumn(Prisma.sql`p.first_name`)} ILIKE terms.pattern
-            OR ${normalizedColumn(Prisma.sql`p.last_name`)} ILIKE terms.pattern
-            OR coalesce(${normalizedColumn(Prisma.sql`p.full_name`)}, '') ILIKE terms.pattern
-            OR coalesce(${normalizedColumn(Prisma.sql`p.homepage_display_name`)}, '') ILIKE terms.pattern
+            ${compactColumn(Prisma.sql`p.first_name`)} ILIKE terms.pattern
+            OR ${compactColumn(Prisma.sql`p.last_name`)} ILIKE terms.pattern
+            OR coalesce(${compactColumn(Prisma.sql`p.full_name`)}, '') ILIKE terms.pattern
+            OR coalesce(${compactColumn(Prisma.sql`p.homepage_display_name`)}, '') ILIKE terms.pattern
           )
         )
       `).map(row => row.id) } }
@@ -333,7 +345,7 @@ export async function globalSearch(tx: Transaction, input: unknown) {
   return {
     items: [...titles, ...related].map(row => {
       const { id, kind, title, imageKey, path, year } = result(row);
-      return { id, kind, title, imageKey, path, year, imdbScore: row.imdb_score };
+      return { id, kind, title, titleFa: row.title_fa ?? null, imageKey, path, year, imdbScore: row.imdb_score };
     }),
     people: people.map(person => ({
       ...personResult(person),

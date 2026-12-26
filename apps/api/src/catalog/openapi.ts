@@ -265,7 +265,7 @@ export const discoveryPaths = {
       { type: 'object', required: ['items', 'people'], properties: { items: { type: 'array', maxItems: 12, items: {
         type: 'object', required: ['id', 'kind', 'title', 'imageKey', 'path', 'year', 'imdbScore'], properties: {
           id, kind: { type: 'string', enum: ['movie', 'series'] }, title: { type: 'string' },
-          imageKey: metadata.imageKey, path: { type: 'string' },
+          titleFa: { type: 'string', nullable: true }, imageKey: metadata.imageKey, path: { type: 'string' },
           year: { type: 'integer', nullable: true }, imdbScore: metadata.imdbScore,
         },
       } }, people: { type: 'array', maxItems: 6, items: {
