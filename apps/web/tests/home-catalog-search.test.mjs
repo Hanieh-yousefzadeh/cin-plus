@@ -3,6 +3,14 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { catalogDisplayTitle } from '../features/catalog/display-title.ts';
+
+test('catalog labels resolve spacing entities and keep the order of other numbered titles', () => {
+  assert.equal(catalogDisplayTitle('3 Body Problem'), 'Body Problem 3');
+  assert.equal(catalogDisplayTitle('3&#x20;Body&#32;Problem'), 'Body Problem 3');
+  assert.equal(catalogDisplayTitle('Iron Man 2'), 'Iron Man 2');
+  assert.equal(catalogDisplayTitle('F1 The Movie'), 'F1 The Movie');
+});
 
 test('global dropdown shows people before titles with credited role labels', async () => {
   const source = await readFile(new URL('../components/home-catalog-search.tsx', import.meta.url), 'utf8');

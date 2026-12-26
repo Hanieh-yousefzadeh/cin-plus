@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { westernDigits, type MovieCardData } from '../catalog/movie-card';
+import { catalogDisplayTitle } from '../catalog/display-title';
 import { MovieLink, titleDetailsHref } from '../catalog/movie-link';
 import type { Season } from '../series/series-episodes-data';
 import { apiUrl, type Person } from '../homepage/api';
@@ -96,14 +97,7 @@ async function loadCollection(collection: Collection) {
 }
 
 function MovieTitle({ title }: { title: string }) {
-  const text = westernDigits(title);
-  const leading = /^(\d+)\s+(.+)$/u.exec(text);
-  const trailing = /^(.+?)\s+(\d+)([.!؟…]*)$/u.exec(text);
-  const [number, words, punctuation] = leading ? [leading[1], leading[2], '']
-    : trailing ? [trailing[2], trailing[1], trailing[3]] : [];
-  return number ? <span dir="rtl" className="western-digits" data-numbered-title>
-    <bdi dir="ltr">{number}{punctuation}</bdi>{' '}<bdi>{words}</bdi>
-  </span> : <bdi className="western-digits">{text}</bdi>;
+  return <bdi className="western-digits">{westernDigits(catalogDisplayTitle(title))}</bdi>;
 }
 
 async function trailerAvailable(id: string) {
