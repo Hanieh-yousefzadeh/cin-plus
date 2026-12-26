@@ -42,12 +42,25 @@ function requestBody(required: string[], properties: Record<string, object>, add
   };
 }
 
+function loginBody(
+  alternative: Record<string, object>, required: string[], fields: Record<string, object> = {},
+) {
+  const legacy = requestBody(['username', 'email', ...required], { ...identity, ...fields });
+  const current = requestBody([...Object.keys(alternative), ...required], { ...alternative, ...fields }, false);
+  return { required: true, content: { 'application/json': { schema: {
+    oneOf: [legacy.content['application/json'].schema, current.content['application/json'].schema],
+  } } } };
+}
+
+const mobileIdentity = { mobile: { type: 'string', maxLength: 64 } };
+
 export const userAuthPaths = {
   '/auth/login': {
     post: {
-      summary: 'ورود با نام کاربری، ایمیل ثبت‌شده و رمز همان حساب',
-      requestBody: requestBody(['username', 'email', 'password'], {
-        ...identity, password: { type: 'string', format: 'password' },
+      summary: 'ورود با نام کاربری یا ایمیل ثبت‌شده و رمز عبور',
+      requestBody: loginBody({ identifierType: { type: 'string', enum: ['username', 'email'] },
+        identifier: { type: 'string', maxLength: 254 } }, ['password'], {
+        password: { type: 'string', format: 'password' },
       }),
       responses: sessionResponses,
     },
@@ -55,15 +68,15 @@ export const userAuthPaths = {
   '/auth/login/otp': {
     post: {
       summary: 'درخواست یا ارسال مجدد OTP ورود به موبایل ثبت‌شده',
-      requestBody: requestBody(['username', 'email'], identity),
+      requestBody: loginBody(mobileIdentity, []),
       responses: { '202': accepted, '400': authError, '413': authError, '415': authError, '503': authError },
     },
   },
   '/auth/login/otp/verify': {
     post: {
       summary: 'تأیید OTP ورود و صدور نشست کاربر',
-      requestBody: requestBody(['username', 'email', 'code'], {
-        ...identity, code: { type: 'string', pattern: '^[0-9]{6}$' },
+      requestBody: loginBody(mobileIdentity, ['code'], {
+        code: { type: 'string', pattern: '^[0-9]{6}$' },
       }),
       responses: sessionResponses,
     },

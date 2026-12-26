@@ -99,6 +99,17 @@ test('OTP login and email recovery on isolated PostgreSQL', { timeout: 35_000 },
     assert.fail('Expected fake delivery did not occur');
   }
 
+  await t.test('single-identifier passwords and mobile OTP issue sessions through the existing flow', async () => {
+    const user = await fixture();
+    for (const [identifierType, identifier] of [['username', user.username], ['email', user.email]]) {
+      assert.equal((await post('login', { identifierType, identifier, password })).status, 200);
+    }
+    assert.deepEqual(await post('login/otp', { mobile: user.mobile }), accepted);
+    const { code } = await waitForDelivery(sms, 'mobile', user.mobile, 1);
+    const results = await Promise.all(Array.from({ length: 2 }, () => post('login/otp/verify', { mobile: user.mobile, code })));
+    assert.deepEqual(results.map(row => row.status).sort(), [200, 401]);
+  });
+
   await t.test('OTP uses only the stored mobile, hides unknown pairs and allows one concurrent consumption', async () => {
     const user = await fixture();
     assert.deepEqual(await issue({ ...user, email: 'not-the-registered@example.test' }), accepted);
