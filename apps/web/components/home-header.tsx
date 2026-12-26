@@ -2,8 +2,8 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useLayoutEffect, useRef } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { HomeIcon } from './home-icon';
 import { HomeCatalogSearch } from './home-catalog-search';
@@ -11,8 +11,25 @@ import { CatalogMegaMenu } from './catalog-mega-menu';
 
 export function HomeHeader() {
   const pathname = usePathname();
+  const router = useRouter();
+  const [profileState, setProfileState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const probing = useRef(false);
   const spacer = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
+
+  async function openProfile() {
+    if (probing.current) return;
+    probing.current = true;
+    setProfileState('loading');
+    try {
+      const response = await fetch('/api/viewer/movie-details/me/favorites?limit=1',
+        { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      if (!response.ok && response.status !== 401) throw new Error('Session probe failed');
+      router.push(response.status === 401 ? '/login' : '/profile');
+      setProfileState('idle');
+    } catch { setProfileState('error'); }
+    finally { probing.current = false; }
+  }
 
   useLayoutEffect(() => {
     const container = spacer.current;
@@ -46,12 +63,17 @@ export function HomeHeader() {
 
         <HomeCatalogSearch key={pathname} />
 
-        <button type="button" disabled aria-label="پروفایل کاربری" className="group relative col-start-2 row-start-1 grid size-12 place-items-center justify-self-end rounded-full bg-(--header-control-bg) shadow-[inset_0_0_4px_1px_#e4e4e499] max-sm:col-start-3 max-sm:size-11 lg:col-start-4 cursor-pointer lg:justify-self-center">
+        <button type="button" onClick={() => void openProfile()} disabled={profileState === 'loading'}
+          aria-label={profileState === 'error' ? 'تلاش دوباره برای باز کردن پروفایل' : 'پروفایل کاربری'}
+          aria-busy={profileState === 'loading'} className="group relative col-start-2 row-start-1 grid size-12 place-items-center justify-self-end rounded-full bg-(--header-control-bg) shadow-[inset_0_0_4px_1px_#e4e4e499] max-sm:col-start-3 max-sm:size-11 lg:col-start-4 cursor-pointer disabled:cursor-wait lg:justify-self-center">
           <span className="pointer-events-none grid size-full place-items-center rounded-full border border-transparent border-b-[#7754AC] group-hover:border-[#7754AC] motion-safe:transition-colors"><HomeIcon name="profile" /></span>
           <span aria-hidden="true" className="pointer-events-none absolute inset-s-1/2 top-full mt-3 translate-x-1/2 whitespace-nowrap rounded-md bg-[#121116]/90 px-2 py-1 text-xs text-white opacity-0 group-hover:opacity-100 motion-safe:transition-opacity motion-safe:duration-150">
-            پروفایل کاربری
+            {profileState === 'error' ? 'تلاش دوباره' : 'پروفایل کاربری'}
           </span>
         </button>
+        {profileState === 'error' && <p role="status" className="absolute inset-e-4 top-full rounded-lg bg-[#211b30] px-3 py-2 text-xs">
+          بررسی حساب انجام نشد. برای تلاش دوباره، دکمهٔ پروفایل را بزنید.
+        </p>}
       </div>
     </header>
     </>
