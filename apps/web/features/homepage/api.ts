@@ -12,7 +12,7 @@ export type Person = {
   firstName: string;
   lastName: string;
   homepageDisplayName?: string | null;
-  imageKey: string;
+  imageKey: string | null;
 };
 
 export type RecentShelfItem = {

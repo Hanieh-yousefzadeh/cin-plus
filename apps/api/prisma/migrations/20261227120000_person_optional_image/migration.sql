@@ -1,0 +1,1 @@
+ALTER TABLE "Person" ALTER COLUMN "image_key" DROP NOT NULL;

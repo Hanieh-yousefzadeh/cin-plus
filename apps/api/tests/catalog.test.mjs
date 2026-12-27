@@ -255,6 +255,15 @@ test('person names support distinct full and homepage names without changing leg
   assert.equal(schema.properties.homepageDisplayName.nullable, true);
 });
 
+test('person images accept explicit null while requiring an opaque key for stored images', () => {
+  const names = { firstName: 'Jane', lastName: 'Doe' };
+  assert.equal(personInput({ ...names, imageKey: null }).image_key, null);
+  assert.throws(() => personInput(names), { status: 400 });
+  assert.throws(() => personInput({ ...names, imageKey: 'https://example.test/portrait.jpg' }), { status: 400 });
+  const schema = openApiDocument.paths['/admin/catalog/people'].post.requestBody.content['application/json'].schema;
+  assert.equal(schema.properties.imageKey.nullable, true);
+});
+
 test('catalog drafts normalize metadata and require access only for playable content', () => {
   const input = { title: ' فیلم ', slug: ' فیلم-یک ', access: 'free', country: [' IR ', 'ir'], language: [' FA '], year: 2026 };
   assert.deepEqual(draft(input, 'movie').data, {

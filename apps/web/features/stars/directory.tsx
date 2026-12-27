@@ -6,7 +6,7 @@ import { StarsFilters } from './filters';
 const pageSize = 24;
 const maxOffset = 100_000;
 const roleLabels = { actor: 'بازیگر', director: 'کارگردان' } as const;
-type Person = { id: string; displayName: string; imageKey: string; roles: (keyof typeof roleLabels)[] };
+type Person = { id: string; displayName: string; imageKey: string | null; roles: (keyof typeof roleLabels)[] };
 type PeoplePage = { people: Person[]; total: number };
 
 const pageTile = 'grid h-12 shrink-0 place-items-center rounded-[10px] border border-white/10 bg-linear-to-b from-[#181622] to-[#262332] text-base shadow-[inset_0_0_5px_#ffffff1f]';

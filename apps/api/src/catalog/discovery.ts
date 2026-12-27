@@ -398,7 +398,7 @@ export async function discover(tx: Transaction, query: ReturnType<typeof discove
   })), people: people.map(personResult), total };
 }
 
-export function personResult(person: { id: string; first_name: string; last_name: string; image_key: string }) {
+export function personResult(person: { id: string; first_name: string; last_name: string; image_key: string | null }) {
   return { id: person.id, firstName: person.first_name, lastName: person.last_name, imageKey: person.image_key,
     path: '/catalog/people/' + person.id };
 }

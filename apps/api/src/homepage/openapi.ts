@@ -40,7 +40,7 @@ const upcomingCard = object({
   genres: recommendationCard.properties.genres,
 });
 const person = object({
-  id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: { type: 'string' },
+  id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string', nullable: true }, path: { type: 'string' },
   homepageDisplayName: { ...title, nullable: true },
 });
 

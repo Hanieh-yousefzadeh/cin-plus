@@ -112,7 +112,7 @@ export const publicItemSchema = { type: 'object', properties: {
   hasTrailer: { type: 'boolean' },
 } };
 const personSummary = { type: 'object', properties: {
-  id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string' }, path: publicPath,
+  id, firstName: { type: 'string' }, lastName: { type: 'string' }, imageKey: { type: 'string', nullable: true }, path: publicPath,
 } };
 const publicCredit = { type: 'object', properties: { ...personSummary.properties,
   role: { type: 'string', enum: ['actor', 'director'] },
@@ -165,11 +165,11 @@ const homepagePersonName = { ...nameInput, nullable: true };
 const personFields = {
   firstName: nameInput,
   lastName: { ...nameInput, description: 'For a verified mononym only, pass an empty string and set firstName and fullName to the same single name.' },
-  imageKey: storageKey,
+  imageKey: { ...storageKey, nullable: true },
   fullName: fullPersonName, homepageDisplayName: homepagePersonName,
 };
 const person = { type: 'object', properties: {
-  id, first_name: nameInput, last_name: nameInput, image_key: storageKey,
+  id, first_name: nameInput, last_name: nameInput, image_key: { ...storageKey, nullable: true },
   full_name: fullPersonName, homepage_display_name: homepagePersonName,
 } };
 const classification = { type: 'object', properties: { id, name: nameInput } };

@@ -34,7 +34,8 @@ async function loadProfile(id: string): Promise<(Person & { displayName: string 
   if (!response.ok) throw new Error('Person request failed.');
   const person: Person = await response.json();
   const displayName = person.fullName?.trim() || `${person.firstName} ${person.lastName}`.trim();
-  if (person.id.toLowerCase() !== id.toLowerCase() || !displayName || !person.imageKey) return null;
+  if (person.id.toLowerCase() !== id.toLowerCase() || !displayName) return null;
+  if (!person.imageKey) return { ...person, displayName };
 
   const portrait = await fetch(apiUrl(`${endpoint}/image`), { ...options, method: 'HEAD' });
   if (portrait.status === 404) return null;
@@ -144,7 +145,7 @@ export async function StarProfile({ params, searchParams }: {
   return <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,3.8fr)] lg:gap-14">
     <aside aria-label="مشخصات ستاره" className="mx-auto w-full max-w-56 rounded-2xl bg-white/5 p-3 text-center md:max-w-none lg:sticky lg:top-28">
       <div className="relative aspect-194/250 overflow-hidden rounded-md [&_img]:object-[center_35%]">
-        <Artwork src={`/assets/people/${person.id}`} sizes="(min-width: 768px) 20vw, 200px" />
+        <Artwork src={person.imageKey ? `/assets/people/${person.id}` : undefined} sizes="(min-width: 768px) 20vw, 200px" />
       </div>
       <p className="mt-3 wrap-anywhere font-medium"><bdi>{person.displayName}</bdi></p>
     </aside>

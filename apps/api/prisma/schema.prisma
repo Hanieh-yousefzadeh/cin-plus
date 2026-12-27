@@ -327,7 +327,7 @@ model Person {
   last_name             String
   full_name             String?
   homepage_display_name String?
-  image_key             String
+  image_key             String?
   credits               Credit[]
   homepage_star         HomepageStarSelection?
 
