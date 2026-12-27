@@ -15,7 +15,7 @@ type Card = MovieCardData & { path: string };
 type Collection = { slug: string; title: string };
 type Credit = Person & { role: 'actor' | 'director' };
 
-function seriesPeople(credits: Credit[], limit: number) {
+function selectPeople(credits: Credit[], limit = Infinity) {
   const seen = new Set<string>();
   const selected: Credit[] = [];
   for (const credit of credits) {
@@ -133,8 +133,8 @@ export async function MovieDetails({ movie, series }: {
   const poster = movie.imageKey ? '/assets/items/' + movie.id : undefined;
   const actorCredits = movie.credits.filter(credit => credit.role === 'actor');
   const directorCredits = movie.credits.filter(credit => credit.role === 'director');
-  const actors = series ? seriesPeople(actorCredits, 8) : actorCredits;
-  const directors = series ? seriesPeople(directorCredits, 4) : directorCredits;
+  const actors = selectPeople(actorCredits, series ? 10 : undefined);
+  const directors = series ? selectPeople(directorCredits, 4) : directorCredits;
   const collections = movie.collections ?? [];
   const collection = collections[0];
   const [collectionPage, hasTrailer] = await Promise.all([
@@ -169,7 +169,7 @@ export async function MovieDetails({ movie, series }: {
       country: movie.country.map(code => displayName(countryNames, code.toUpperCase())).join('، ') }}
     cast={actors.length ? <div className="relative [&_h2]:ps-7">
       <span aria-hidden="true" className="pointer-events-none absolute inset-s-0 top-0"><HomeIcon name="sparkles" /></span>
-      <Stars people={actors.map(person => ({
+      <Stars useDefaultAvatar people={actors.map(person => ({
       ...person, firstName: westernDigits(person.firstName), lastName: westernDigits(person.lastName),
     }))}  headingClassName="text-lg" /></div> : <p className="text-sm text-white/65">ستاره‌ای برای نمایش وجود ندارد.</p>}
     collection={collection ? <div className="space-y-4">
