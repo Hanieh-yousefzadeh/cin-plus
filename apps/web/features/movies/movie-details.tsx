@@ -14,6 +14,19 @@ import { HomeIcon } from '../../components/home-icon';
 type Card = MovieCardData & { path: string };
 type Collection = { slug: string; title: string };
 type Credit = Person & { role: 'actor' | 'director' };
+
+function seriesPeople(credits: Credit[], limit: number) {
+  const seen = new Set<string>();
+  const selected: Credit[] = [];
+  for (const credit of credits) {
+    if (seen.has(credit.id)) continue;
+    seen.add(credit.id);
+    selected.push(credit);
+    if (selected.length === limit) break;
+  }
+  return selected;
+}
+
 type Movie = Card & {
   access?: 'free' | 'subscription';
   synopsis: string | null;
@@ -118,8 +131,10 @@ export async function MovieDetails({ movie, series }: {
 }) {
   if (!movie) return <p role="alert" className="mx-auto max-w-7xl px-4 py-12">دریافت جزئیات {series ? 'سریال' : 'فیلم'} ممکن نشد.</p>;
   const poster = movie.imageKey ? '/assets/items/' + movie.id : undefined;
-  const actors = movie.credits.filter(credit => credit.role === 'actor');
-  const directors = movie.credits.filter(credit => credit.role === 'director');
+  const actorCredits = movie.credits.filter(credit => credit.role === 'actor');
+  const directorCredits = movie.credits.filter(credit => credit.role === 'director');
+  const actors = series ? seriesPeople(actorCredits, 8) : actorCredits;
+  const directors = series ? seriesPeople(directorCredits, 4) : directorCredits;
   const collections = movie.collections ?? [];
   const collection = collections[0];
   const [collectionPage, hasTrailer] = await Promise.all([
