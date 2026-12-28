@@ -3,6 +3,8 @@ import { apiUrl } from '../../../../../features/homepage/api';
 
 const mount = '/api/viewer/movie-details';
 const sessionName = 'cin_movie_viewer';
+const recoveryCookieName = 'cin_password_reset';
+const recoveryReset = 'auth/password-recovery/reset';
 const id = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const item = new RegExp(`^catalog/items/${id}/(comments|interactions(?:/me)?|like|dislike|trailer)$`);
 const favorite = new RegExp(`^me/favorites/${id}$`);
@@ -10,7 +12,8 @@ const delivery = new RegExp(`^media/${id}(?:/editions/${id}/releases/${id}/(?:hl
 const activity = new RegExp(`^media/${id}/editions/${id}/releases/${id}/activity/(watch|download)$`);
 const noStore = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 const registrationAction = new RegExp(`^auth/registration/${id}/(?:verify|resend)$`, 'i');
-const isRecovery = (path: string) => path === 'auth/password-recovery' || path === 'auth/password-recovery/reset';
+const recoveryPath = /^auth\/password-recovery(?:\/(?:challenge|code|resend|verify|reset))?$/;
+const isRecovery = (path: string) => recoveryPath.test(path);
 const order = new RegExp(`^me/subscription-orders/${id}$`);
 const paymentWrite = new RegExp(`^me/subscription-orders/${id}/(?:cancel|payment-attempts(?:/${id}/verify)?)$`);
 const attemptStart = new RegExp(`^me/subscription-orders/${id}/payment-attempts$`);
@@ -65,6 +68,10 @@ async function handler(request: NextRequest, context: { params: Promise<{ path?:
   const logout = path === 'auth/logout';
   const cookie = { httpOnly: true, sameSite: 'strict' as const, secure: request.nextUrl.protocol === 'https:', path: mount };
   const headers = new Headers();
+  if (path === recoveryReset) {
+    const resetToken = request.cookies.get(recoveryCookieName)?.value;
+    if (resetToken && /^[A-Za-z0-9_-]{43}$/.test(resetToken)) headers.set('Cookie', recoveryCookieName + '=' + resetToken);
+  }
   if (createOrder || startsAttempt) {
     const key = request.headers.get('idempotency-key');
     if (!key || !new RegExp(`^${id}$`, 'i').test(key)) return reply(400);
@@ -99,6 +106,19 @@ async function handler(request: NextRequest, context: { params: Promise<{ path?:
       method, headers, body, cache: 'no-store', redirect: 'error',
       signal: AbortSignal.any([request.signal, controller.signal]),
     }).finally(() => clearTimeout(deadline));
+    if (path === 'auth/password-recovery/verify' && upstream.status === 204) {
+      const value = /^cin_password_reset=([A-Za-z0-9_-]{43});/.exec(upstream.headers.get('Set-Cookie') ?? '')?.[1];
+      if (!value) return reply(502);
+      const result = new NextResponse(null, { status: 204, headers: noStore });
+      result.cookies.set(recoveryCookieName, value, { ...cookie, path: `${mount}/${recoveryReset}`, maxAge: 300 });
+      return result;
+    }
+    if (path === recoveryReset && upstream.status === 204
+      && upstream.headers.get('Set-Cookie')?.startsWith(recoveryCookieName + '=;')) {
+      const result = new NextResponse(null, { status: 204, headers: noStore });
+      result.cookies.set(recoveryCookieName, '', { ...cookie, path: `${mount}/${recoveryReset}`, maxAge: 0 });
+      return result;
+    }
     if (establishesSession && upstream.ok) {
       const session: { token?: string; expiresAt?: string } = await upstream.json();
       const expires = new Date(session.expiresAt ?? '');

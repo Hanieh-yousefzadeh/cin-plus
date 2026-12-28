@@ -1,0 +1,21 @@
+<svg width="361" height="320" viewBox="0 0 361 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+<style>svg:has(g:target) > g:not(:target) { display: none; }</style>
+<g id="violet" filter="url(#filter0_f_1_3280)">
+<rect x="150.186" y="118.631" width="142.948" height="136.261" rx="68.1303" transform="rotate(-15.7391 150.186 118.631)" fill="#5915BA" fill-opacity="0.5"/>
+</g>
+<g id="blue" filter="url(#filter1_f_1_3280)">
+<rect x="74.9907" y="113.768" width="142.948" height="136.261" rx="68.1303" transform="rotate(-15.7391 74.9907 113.768)" fill="#2483D0" fill-opacity="0.5"/>
+</g>
+<defs>
+<filter id="filter0_f_1_3280" x="114.395" y="44.0637" width="246.132" height="241.509" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="25.85" result="effect1_foregroundBlur_1_3280"/>
+</filter>
+<filter id="filter1_f_1_3280" x="-9.91821e-05" y="0.000389099" width="324.532" height="319.909" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="45.45" result="effect1_foregroundBlur_1_3280"/>
+</filter>
+</defs>
+</svg>

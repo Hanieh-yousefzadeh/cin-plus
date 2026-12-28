@@ -22,13 +22,20 @@ test('registration explains SMS unavailability and the resend delay', async () =
 test('login and registration use the shared shell and About feature list', async () => {
   assert.match(await read('features/auth/login-form.tsx'), /router\.replace\('\/profile'\)/);
   assert.match(await read('app/(auth)/layout.tsx'), /h-dvh flex-col overflow-hidden/);
-  assert.match(await read('app/(auth)/register/page.tsx'), /<AboutFeatures items=\{items\}/);
+  assert.match(await read('features/auth/auth-shell.tsx'), /<AboutFeatures items=\{items\} mutedIcons compactText loginLayout/);
   assert.match(await read('features/about/about-page.tsx'), /<AboutFeatures items=\{items\}/);
 });
 
 test('website layout provides shared chrome while the auth route group stays standalone', async () => {
   const shell = await read('features/auth/auth-shell.tsx');
-  assert.match(shell, /if \(!recovering\) return content;[\s\S]*<HomeHeader[\s\S]*<HomeFooter/);
+  assert.doesNotMatch(shell, /HomeHeader|HomeFooter/);
+  assert.doesNotMatch(await read('app/layout.tsx'), /HomeHeader|HomeFooter/);
+  for (const route of ['login', 'register', 'forgot-password', 'reset-password']) {
+    const page = await read(`app/(auth)/${route}/page.tsx`);
+    assert.match(page, /<AuthShell/);
+    assert.doesNotMatch(page, /HomeHeader|HomeFooter/);
+    await assert.rejects(read(`app/${route}/page.tsx`), { code: 'ENOENT' });
+  }
   assert.doesNotMatch(await read('app/(auth)/layout.tsx'), /HomeHeader|HomeFooter/);
   assert.match(await read('app/(website)/layout.tsx'), /<HomeHeader \/>[\s\S]*\{children\}[\s\S]*<HomeFooter \/>/);
   for (const route of ['page.tsx', 'profile/page.tsx', 'profile/payment-return/page.tsx', 'movies/loading.tsx', 'series/loading.tsx']) {
@@ -39,4 +46,19 @@ test('website layout provides shared chrome while the auth route group stays sta
   assert.match(layout, /safe-area-inset-top/);
   assert.match(layout, /safe-area-inset-bottom/);
   assert.match(layout, /max-height: 520px/);
+});
+
+test('existing recovery route uses the shared OTP and reset forms without putting the reset token in a URL', async () => {
+  const source = await read('features/auth/recovery-form.tsx');
+  assert.match(source, /request\('challenge', \{\}/);
+  assert.match(source, /request\('code',/);
+  assert.match(source, /<OtpInput key=\{codeVersion\}/);
+  assert.match(source, /codeAction\('resend'\)/);
+  assert.match(source, /<ResetForm recoveryCookie/);
+  assert.doesNotMatch(source, /result\.token|setToken/);
+  const proxy = await read('app/api/viewer/movie-details/[[...path]]/route.ts');
+  assert.match(proxy, /result\.cookies\.set\(recoveryCookieName, value/);
+  assert.match(proxy, /httpOnly: true, sameSite: 'strict'/);
+  assert.doesNotMatch(source, /router\.|reset-password\?token/);
+  assert.match(await read('features/auth/reset-form.tsx'), /'ثبت'/);
 });

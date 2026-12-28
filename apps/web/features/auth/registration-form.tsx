@@ -2,9 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
-import { authApi, fieldStyle, submitStyle } from './login-form';
+import { authApi, submitStyle } from './auth-controls';
 import { OtpInput, useResendCountdown } from './otp-input';
-import { AuthInput } from './auth-input';
+import { AuthFeedback, AuthInput } from './auth-input';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const fields = [
@@ -29,6 +29,8 @@ export function RegistrationForm() {
   const [registrationId, setRegistrationId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmationError, setConfirmationError] = useState('');
+  const [matched, setMatched] = useState(false);
   const [notice, setNotice] = useState('');
   const [codeVersion, setCodeVersion] = useState(0);
   const countdown = useResendCountdown();
@@ -75,7 +77,7 @@ export function RegistrationForm() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     if (registrationId) void send('verify', { code: data.get('code') });
-    else if (data.get('password') !== data.get('passwordConfirmation')) setError('تکرار رمز عبور مطابقت ندارد.');
+    else if (data.get('password') !== data.get('passwordConfirmation')) setConfirmationError('تکرار رمز عبور مطابقت ندارد.');
     else void send('start', Object.fromEntries(data));
   }
 
@@ -84,8 +86,16 @@ export function RegistrationForm() {
       ? <OtpInput key={codeVersion} />
       : fields.map(field => <AuthInput key={field.name} label={field.title}
         icon={field.name === 'username' ? 'user' : field.name === 'mobile' ? 'phone' : field.name === 'email' ? 'email' : 'password'}
-        name={field.name} type={field.type} autoComplete={field.autoComplete} required className={fieldStyle} />)}
-    {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
+        error={field.name === 'passwordConfirmation' ? confirmationError : undefined}
+        success={field.name === 'passwordConfirmation' && matched ? 'رمزهای عبور مطابقت دارند.' : undefined}
+        onChange={event => {
+          if (field.type !== 'password' || !event.currentTarget.form) return;
+          const values = new FormData(event.currentTarget.form);
+          setMatched(Boolean(values.get('password')) && values.get('password') === values.get('passwordConfirmation'));
+          setConfirmationError('');
+        }}
+        name={field.name} type={field.type} autoComplete={field.autoComplete} required />)}
+    {error && <AuthFeedback>{error}</AuthFeedback>}
     {notice && <p role="status" className="text-sm">{notice}</p>}
     <button type="submit" disabled={busy} className={submitStyle}>{busy ? 'در حال بررسی…' : registrationId ? 'تأیید کد' : 'ثبت‌نام'}</button>
     {registrationId && <button type="button" disabled={busy || countdown.seconds > 0} onClick={() => void send('resend')}

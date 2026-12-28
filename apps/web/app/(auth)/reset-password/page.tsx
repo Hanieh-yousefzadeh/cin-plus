@@ -1,5 +1,5 @@
-import { AuthShell } from '../../features/auth/auth-shell';
-import { ResetForm } from '../../features/auth/reset-form';
+import { AuthShell } from '../../../features/auth/auth-shell';
+import { ResetForm } from '../../../features/auth/reset-form';
 
 export const metadata = { referrer: 'no-referrer', robots: { index: false, follow: false } };
 

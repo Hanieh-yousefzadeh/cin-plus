@@ -4,11 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { OtpInput, useResendCountdown } from './otp-input';
-import { AuthInput } from './auth-input';
-
-export const authApi = '/api/viewer/movie-details/auth';
-export const fieldStyle = 'block min-h-11 w-full rounded-xl border border-white/20 bg-[#191a25] px-4 py-2 text-sm text-white shadow-[inset_0_0_4px_#ffffff50] focus-visible:outline-2 focus-visible:outline-[#bca3f5]';
-export const submitStyle = 'w-full cursor-pointer rounded-xl bg-linear-to-r from-[#5915ba] to-[#65448e] px-4 py-3 font-bold focus-visible:outline-2 focus-visible:outline-[#bca3f5] disabled:cursor-wait disabled:opacity-65';
+import { AuthFeedback, AuthInput } from './auth-input';
+import { authApi, submitStyle } from './auth-controls';
 
 export function LoginForm() {
   const router = useRouter();
@@ -19,6 +16,7 @@ export function LoginForm() {
   const [otpError, setOtpError] = useState('');
   const [notice, setNotice] = useState('');
   const [mobile, setMobile] = useState('');
+  const [otpOpen, setOtpOpen] = useState(false);
   const [codeVersion, setCodeVersion] = useState(0);
   const countdown = useResendCountdown();
 
@@ -91,26 +89,35 @@ export function LoginForm() {
 
   return <>
     <form onSubmit={passwordLogin} className="space-y-3">
-      <AuthInput label="نام کاربری" icon="user" name="username" required maxLength={254} autoComplete="username" className={fieldStyle} />
-      <AuthInput label="ایمیل" icon="email" name="email" type="email" required maxLength={254} autoComplete="email" className={fieldStyle} />
-      <AuthInput label="رمز عبور" icon="password" name="password" type="password" required autoComplete="current-password" className={fieldStyle} />
-      {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
-      <button type="submit" disabled={busy} className={submitStyle}>{busy ? 'در حال بررسی…' : 'ورود به پنل کاربری'}</button>
-      <Link href="/forgot-password" className="block text-center text-sm text-white/75 hover:underline">رمز عبورم را فراموش کرده‌ام</Link>
-      <button type="button" disabled={busy} onClick={() => dialog.current?.showModal()}
-        className="w-full cursor-pointer rounded-xl border border-[#a879ee]/60 px-3 py-2 text-sm text-[#d3b5ff] hover:bg-[#302449] focus-visible:outline-2 focus-visible:outline-[#bca3f5]">
+      <AuthInput label="نام کاربری" icon="user" name="username" required maxLength={254} autoComplete="username" />
+      <AuthInput label="ایمیل" icon="email" name="email" type="email" required maxLength={254} autoComplete="email" />
+      <AuthInput label="رمز عبور" icon="password" name="password" type="password" required autoComplete="current-password" />
+      {error && <AuthFeedback>{error}</AuthFeedback>}
+      <label className="flex items-center gap-2 text-sm text-white/80">
+        <span className="relative grid size-4 shrink-0 place-items-center">
+          <input type="checkbox" checked={otpOpen} disabled={busy} aria-controls="otp-login-dialog"
+            onChange={() => { dialog.current?.showModal(); setOtpOpen(true); }}
+            className="peer size-full cursor-pointer appearance-none rounded-sm border border-white/25 bg-[#3b3947] checked:bg-[#6954bc] focus-visible:outline-2 focus-visible:outline-[#bca3f5] disabled:cursor-not-allowed" />
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2"
+            className="pointer-events-none absolute size-3 opacity-0 peer-checked:opacity-100">
+            <path d="m3 8 3 3 7-7" />
+          </svg>
+        </span>
         ورود با رمز یکبار مصرف
-      </button>
+      </label>
+      <button type="submit" disabled={busy} data-plain className={`${submitStyle} shadow-[inset_3px_3px_6px_#b980ff50]`}>{busy ? 'در حال بررسی…' : 'ورود به پنل کاربری'}</button>
+      <Link href="/forgot-password" className="block text-center pt-3 text-sm text-[#939393] hover:text-white">رمز عبورم را فراموش کرده‌ام</Link>
     </form>
-    <dialog ref={dialog} aria-labelledby="otp-login-title" onCancel={event => { if (busy) event.preventDefault(); }}
+    <dialog id="otp-login-dialog" ref={dialog} aria-labelledby="otp-login-title" onClose={() => setOtpOpen(false)}
+      onCancel={event => { if (busy) event.preventDefault(); }}
       className="fixed inset-0 m-auto max-h-[90dvh] w-[min(92vw,28rem)] overflow-y-auto rounded-3xl border border-[#634d87] bg-[#1c1a28] p-5 text-white shadow-xl backdrop:bg-black/75 sm:p-8">
       <div className="mb-5 flex items-center justify-between gap-4">
         <h2 id="otp-login-title" className="text-lg font-bold">ورود با رمز یکبار مصرف</h2>
         <button type="button" disabled={busy} onClick={() => dialog.current?.close()} aria-label="بستن" className="cursor-pointer rounded p-2 text-xl focus-visible:outline-2">×</button>
       </div>
       <form onSubmit={otpSubmit} className="space-y-4">
-        {mobile ? <OtpInput key={codeVersion} /> : <AuthInput label="شماره موبایل" icon="phone" name="mobile" type="tel" inputMode="tel" autoComplete="tel" required maxLength={64} className={fieldStyle} />}
-        {otpError && <p role="alert" className="text-sm text-red-200">{otpError}</p>}
+        {mobile ? <OtpInput key={codeVersion} /> : <AuthInput label="شماره موبایل" icon="phone" name="mobile" type="tel" inputMode="tel" autoComplete="tel" required maxLength={64} />}
+        {otpError && <AuthFeedback>{otpError}</AuthFeedback>}
         {notice && <p role="status" className="text-sm">{notice}</p>}
         <button type="submit" disabled={busy || (!mobile && countdown.seconds > 0)} className={submitStyle}>
           {busy ? 'در حال بررسی…' : mobile ? 'تأیید و ورود' : 'ارسال کد'}

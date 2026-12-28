@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { AuthFeedback } from './auth-input';
+import { fieldStyle } from './auth-controls';
 
 export function otpDigits(value: string) {
   return value.replace(/[۰-۹٠-٩]/gu, digit => String(digit.charCodeAt(0) & 15)).replace(/[^0-9]/g, '');
@@ -25,6 +27,8 @@ export function useResendCountdown() {
 }
 
 export function OtpInput() {
+  const feedbackId = useId();
+  const [incomplete, setIncomplete] = useState(false);
   const [digits, setDigits] = useState<string[]>(() => Array<string>(6).fill(''));
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -39,14 +43,21 @@ export function OtpInput() {
     if (normalized) inputs.current[Math.min(start + normalized.length, 5)]?.focus();
   }
 
-  return <fieldset className="min-w-0 space-y-2">
+  const invalid = incomplete && digits.some(digit => !digit);
+  return <fieldset aria-describedby={invalid ? feedbackId : undefined} className="min-w-0 space-y-2">
     <legend className="text-sm">کد شش‌رقمی تأیید موبایل</legend>
     <input type="hidden" name="code" value={digits.join('')} />
     <div dir="ltr" className="grid grid-cols-6 gap-1.5 sm:gap-2">
       {digits.map((digit, index) => <input key={index} ref={element => { inputs.current[index] = element; }}
         type="text" inputMode="numeric" autoComplete={index === 0 ? 'one-time-code' : 'off'}
         aria-label={`رقم ${index + 1} از ۶`} value={digit} pattern="[0-9]" required
-        className="min-h-11 w-full min-w-0 rounded-xl border border-white/20 bg-[#191a25] text-center text-sm text-white shadow-[inset_0_0_4px_#ffffff50] focus-visible:outline-2 focus-visible:outline-[#bca3f5]"
+        aria-invalid={invalid && !digit || undefined}
+        onInvalid={event => {
+          event.preventDefault();
+          setIncomplete(true);
+          inputs.current[digits.findIndex(value => !value)]?.focus();
+        }}
+        data-otp className={`${fieldStyle} min-w-0 text-center data-otp:p-0`}
         onFocus={event => event.currentTarget.select()}
         onChange={event => write(index, event.currentTarget.value)}
         onPaste={event => {
@@ -61,5 +72,6 @@ export function OtpInput() {
           }
         }} />)}
     </div>
+    {invalid && <AuthFeedback id={feedbackId}>کد شش‌رقمی را کامل وارد کنید.</AuthFeedback>}
   </fieldset>;
 }
