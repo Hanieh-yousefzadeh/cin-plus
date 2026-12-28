@@ -6,6 +6,7 @@ import { paymentGatewayFromEnvironment } from './subscription-payments/gateway.t
 import { readAuthConfig } from './auth-config.ts';
 import { mediaStorageFromEnvironment } from './media/storage.ts';
 import { registrationDeliveryFromEnvironment } from './registration/sms.ts';
+import { recoveryDeliveryFromEnvironment } from './password-recovery/delivery.ts';
 import { createShutdown, onShutdownRequested } from './shutdown.ts';
 
 export async function startHttpServer(
@@ -37,11 +38,12 @@ export async function startServer(host: string, port: number, databaseUrl?: stri
   readAuthConfig('USER');
   const gateway = paymentGatewayFromEnvironment(process.env, () => database);
   const registrationDelivery = registrationDeliveryFromEnvironment(process.env, host);
+  const recoveryDelivery = recoveryDeliveryFromEnvironment(process.env, host);
   const { getDatabase, disconnectDatabase } = await import('./database.ts');
   const database = getDatabase(databaseUrl);
   try {
     const storage = mediaStorageFromEnvironment();
-    const handler = createApp(registrationDelivery, undefined, undefined, storage, undefined, gateway);
+    const handler = createApp(registrationDelivery, recoveryDelivery, undefined, storage, undefined, gateway);
     const http = await startHttpServer(host, port, handler, disconnectDatabase);
     return { ...http, database };
   } catch (error) {
