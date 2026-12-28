@@ -47,6 +47,7 @@ async function loadCatalog(type: 'movie' | 'series', constraint?: CatalogConstra
 const editions = [
   ['persian_dubbed', 'دوبله فارسی'],
   ['original_fa_burned', 'زیرنویس فارسی'],
+  ['original', 'زبان اصلی'],
 ] as const;
 
 async function hasEdition(id: string, edition: string, authorization: string | null) {

@@ -52,6 +52,7 @@ test('shared catalog renders and removes destination chips and preserves global 
     './movie-card': { westernDigits: value => value, MovieCard: 'MovieCard' },
     './catalog-pagination': { CatalogPagination: 'CatalogPagination' },
     './year-range-filter': { MovieFiltersForm: 'MovieFiltersForm', YearRangeFilter: 'YearRangeFilter' },
+    'next/headers': { headers: async () => new Headers() },
     'next/link': { default: 'Link' },
   };
   const exports = {};
@@ -60,10 +61,36 @@ test('shared catalog renders and removes destination chips and preserves global 
   }).outputText;
   const calls = [];
   let responseMode = 'populated';
+  const mediaVariants = ['original', 'persian_dubbed', 'original_fa_burned'];
+  const fixtureItems = mediaVariants.map((edition, index) => ({
+    id: 'item-' + index, title: edition, country: [], ageRating: null, language: ['en'], year: 2020, genres: [],
+  }));
+  const originalDownloadOnly = { ...fixtureItems[0], id: 'item-3' };
   runInNewContext(code, {
     exports, URLSearchParams, AbortSignal, require: name => imports[name],
     fetch: async url => {
       calls.push(url.searchParams.toString());
+      if (responseMode === 'media-editions') {
+        const path = url.pathname;
+        if (path === '/catalog/items') {
+          const type = url.searchParams.get('type') === 'series' ? 'series' : 'movies';
+          const items = [...fixtureItems, originalDownloadOnly].map(item => ({ ...item, path: `/catalog/${type}/${item.id}` }));
+          return Response.json({ items, total: items.length });
+        }
+        if (path.startsWith('/media/')) {
+          const id = path.split('/').at(-1);
+          const index = Number(id.split('-').at(-1));
+          return Response.json({ editions: [{
+            edition: mediaVariants[index] ?? 'original',
+            masterUrl: index === 3 ? null : `/media/${id}/editions/edition/releases/release/hls/master.m3u8`,
+          }] });
+        }
+        if (path.endsWith('/seasons/season-1')) {
+          const id = path.split('/')[3];
+          return Response.json({ episodes: [{ id: id.replace('item', 'episode') }] });
+        }
+        return Response.json({ seasons: [{ path: path + '/seasons/season-1' }] });
+      }
       if (responseMode === 'empty') return Response.json({ items: [], total: 0 });
       if (responseMode === 'http-error') return new Response(null, { status: 503 });
       if (responseMode === 'network-error') throw new TypeError('fetch failed');
@@ -137,6 +164,21 @@ test('shared catalog renders and removes destination chips and preserves global 
         assert.equal(empty, undefined);
         const retry = error?.children.find(node => node?.props?.href === path);
         assert.equal(retry?.props.children, 'تلاش دوباره');
+      }
+    }
+  }
+  responseMode = 'media-editions';
+  for (const pathname of ['/movies', '/series']) {
+    for (const [index, edition] of mediaVariants.entries()) {
+      const view = await exports.Movies({ query: { edition }, pathname });
+      const [dropdown] = find(view, 'select').filter(select => select.name === 'edition');
+      assert.deepEqual(Array.from(find(dropdown.children, 'option'), option => [option.value, option.children]), [
+        ['', 'زبان/زیرنویس'], ['persian_dubbed', 'دوبله فارسی'], ['original_fa_burned', 'زیرنویس فارسی'], ['original', 'زبان اصلی'],
+      ]);
+      assert.deepEqual(find(view, 'MovieCard').map(card => card.movie.id), ['item-' + index]);
+      if (edition === 'original') {
+        const [form] = find(view, 'MovieFiltersForm');
+        assert.match(find(form.appliedChips, 'Link')[0]['aria-label'], /زبان اصلی/);
       }
     }
   }
