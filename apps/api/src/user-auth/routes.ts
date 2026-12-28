@@ -2,7 +2,7 @@ import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
 import { readAuthConfig } from '../auth-config.ts';
 import { bearerToken } from '../session-token.ts';
 import type { RegistrationDelivery } from '../registration/sms.ts';
-import { emailChangeInput, emailChangeToken, mobileChangeInput, mobileChangeVerification, passwordChangeInput, userIdentity, userLoginInput } from './input.ts';
+import { emailChangeInput, emailChangeToken, loginOtpIdentity, mobileChangeInput, mobileChangeVerification, passwordChangeInput, userLoginInput } from './input.ts';
 import { startEmailChange, verifyEmailChange, type EmailChangeDelivery } from './email-change.ts';
 import { startMobileChange, verifyMobileChange } from './mobile-change.ts';
 import { reserveLoginOtp, verifyLoginOtp } from './otp.ts';
@@ -72,7 +72,7 @@ export function createUserAuthRouter(delivery?: RegistrationDelivery, emailDeliv
   });
 
   router.post('/login/otp', noStore, json, async (request, response) => {
-    const identity = userIdentity(request.body);
+    const identity = loginOtpIdentity(request.body);
     if (!identity) {
       response.status(400).json(invalid);
       return;
@@ -87,7 +87,7 @@ export function createUserAuthRouter(delivery?: RegistrationDelivery, emailDeliv
   });
 
   router.post('/login/otp/verify', noStore, json, async (request, response) => {
-    const identity = userIdentity(request.body);
+    const identity = loginOtpIdentity(request.body);
     const code: unknown = request.body?.code;
     if (!identity || typeof code !== 'string' || !/^\d{6}$/.test(code)) {
       response.status(400).json(invalid);

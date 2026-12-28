@@ -52,7 +52,8 @@ export function withUserLock<T>(
 
 export async function loginUser(db: Database, config: AuthConfig, input: UserLoginInput) {
   const user = await db.userAccount.findUnique({
-    where: { username_key: input.usernameKey }, select: { id: true, password_hash: true },
+    where: input.usernameKey !== undefined ? { username_key: input.usernameKey } : { registered_email_key: input.emailKey },
+    select: { id: true, password_hash: true },
   });
   const passwordMatches = await verifyPassword(user?.password_hash ?? dummyPasswordHash, input.password);
   if (!user) {
@@ -61,12 +62,13 @@ export async function loginUser(db: Database, config: AuthConfig, input: UserLog
   }
 
   return withUserLock(db, user.id, async (tx, current) => {
-    if (!current || current.username_key !== input.usernameKey) {
+    if (!current || (input.usernameKey !== undefined
+      ? current.username_key !== input.usernameKey : current.registered_email_key !== input.emailKey)) {
       await recordUnknownAttempt(tx);
       return null;
     }
     const matches = passwordMatches && current.password_hash === user.password_hash
-      && current.registered_email_key === input.emailKey;
+      && (input.emailKey === undefined || current.registered_email_key === input.emailKey);
     return finishUserLogin(tx, config, current, matches);
   });
 }

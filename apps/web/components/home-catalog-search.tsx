@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { titleDetailsHref } from '../features/catalog/movie-link';
+import { catalogDisplayTitle } from '../features/catalog/display-title';
 import { Artwork } from '../features/homepage/artwork';
 import { HomeIcon } from './home-icon';
 
@@ -110,6 +111,7 @@ export function HomeCatalogSearch() {
   function keyboard(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
+      if (open) event.preventDefault();
       setOpen(false);
       setActive(-1);
     } else if (['ArrowDown', 'ArrowUp'].includes(event.key) && totalResults) {
@@ -127,6 +129,7 @@ export function HomeCatalogSearch() {
         : titleDetailsHref(items[resultIndex - people.length]?.path ?? '');
 
       if (href) {
+        event.preventDefault();
         setOpen(false);
         router.push(href);
       }
@@ -201,7 +204,7 @@ export function HomeCatalogSearch() {
               className={'flex min-w-0 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 hover:bg-white/10 focus-visible:outline-white/60 sm:gap-5 sm:px-4 sm:py-3' + (active === people.length + index ? ' bg-white/10' : '')}>
               <span className="relative aspect-4/5 w-14 shrink-0 overflow-hidden rounded-[10px] sm:aspect-23/28 sm:w-20.5"><Artwork src={item.imageKey ? '/assets/items/' + item.id : undefined} sizes="(min-width: 640px) 82px, 56px" /></span>
               <span className="flex min-w-0 flex-col gap-1.5 sm:gap-3">
-                <bdi className="line-clamp-2 text-right wrap-anywhere text-base font-medium">{item.title}</bdi>
+                <bdi className="line-clamp-2 text-right wrap-anywhere text-base font-medium">{catalogDisplayTitle(item.title)}</bdi>
                 <span className="text-xs text-white/75 sm:text-sm">{item.kind === 'movie' ? 'فیلم' : 'سریال'}
                   {item.year != null && <> – <bdi>{item.year}</bdi></>}
                 </span>

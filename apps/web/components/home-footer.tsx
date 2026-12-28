@@ -9,32 +9,35 @@ function Wordmark() {
 }
 
 export function HomeFooter() {
-  return <footer className="mx-auto flex max-w-344 flex-wrap items-center gap-x-8 gap-y-3 border-t border-white/10 px-4 py-6">
-    <Wordmark />
-    <Link href="/contact" className="cursor-pointer text-sm text-white">تماس با ما</Link>
-    <Link href="/about" className="cursor-pointer text-sm text-white">درباره ما</Link>
+  return <footer dir="rtl" className="px-4 sm:px-8 lg:px-19">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-4 border-t border-white/10 py-6 sm:gap-x-8">
+      <div className='flex items-center'>
+        <Wordmark />
+        <Link href="/contact" className="cursor-pointer text-sm text-white pr-14">تماس با ما</Link>
+        <Link href="/about" className="cursor-pointer text-sm text-white pr-10">درباره ما</Link>
 
-    <div className="ms-auto flex shrink-0 flex-row-reverse items-center gap-7 text-white">
-      <a
-        href="https://t.me/cineplusmovie"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="تلگرام سین‌پلاس"
-        className="cursor-pointer hover:text-[#8E3FF5]"
-      >
-        <HomeIcon name="telegram" />
-      </a>
+      </div>
+      <div className="flex shrink-0 flex-row-reverse items-center gap-4 text-white sm:gap-7">
+        <a
+          href="https://t.me/cineplusmovie"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="تلگرام سین‌پلاس"
+          className="cursor-pointer hover:text-[#8E3FF5]"
+        >
+          <HomeIcon name="telegram" />
+        </a>
 
-      <a
-        href="https://instagram.com/cineplusmovie"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="اینستاگرام سین‌پلاس"
-        className="cursor-pointer hover:text-[#8E3FF5]"
-      >
-        <HomeIcon name="instagram" />
-      </a>
+        <a
+          href="https://instagram.com/cineplusmovie"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="اینستاگرام سین‌پلاس"
+          className="cursor-pointer hover:text-[#8E3FF5]"
+        >
+          <HomeIcon name="instagram" />
+        </a>
+      </div>
     </div>
-  
   </footer>;
 }

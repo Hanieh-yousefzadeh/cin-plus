@@ -9,10 +9,12 @@ import { Artwork } from './artwork';
 type StarsProps = {
   people: readonly Person[];
   headingClassName?: string;
+  useDefaultAvatar?: boolean;
 };
 
 export function Stars({ people,
   headingClassName = 'text-lg lg:text-xl',
+  useDefaultAvatar,
 }: StarsProps) {
   const headingId = useId();
   const trackId = useId();
@@ -76,6 +78,7 @@ export function Stars({ people,
                 >
                   <Artwork
                     src={person.imageKey ? '/assets/people/' + person.id : undefined}
+                    useDefaultAvatar={useDefaultAvatar}
                     sizes="(min-width: 1280px) 120px, (min-width: 1024px) 14vw, (min-width: 640px) 20vw, 33vw"
                   />
                 </div>

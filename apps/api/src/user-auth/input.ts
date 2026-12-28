@@ -9,12 +9,31 @@ export function userIdentity(body: unknown) {
 }
 
 export function userLoginInput(body: unknown) {
-  const identity = userIdentity(body);
-  if (!identity) return;
-  const { password } = body as Record<string, unknown>;
-  if (validPassword(password)) return { ...identity, password };
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return;
+  const { password, identifier, identifierType } = body as Record<string, unknown>;
+  if (!validPassword(password)) return;
+  if (identifierType === 'username' && Object.keys(body).length === 3) {
+    const usernameKey = accountIdentifier(identifier);
+    if (usernameKey) return { usernameKey, password };
+  } else if (identifierType === 'email' && Object.keys(body).length === 3) {
+    const emailKey = accountEmail(identifier);
+    if (emailKey) return { emailKey, password };
+  } else if (identifier === undefined && identifierType === undefined) {
+    const identity = userIdentity(body);
+    if (identity) return { ...identity, password };
+  }
 }
 
+export function loginOtpIdentity(body: unknown) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return;
+  const { mobile } = body as Record<string, unknown>;
+  if ('username' in body || 'email' in body) return userIdentity(body);
+  if (Object.keys(body).some(key => key !== 'mobile' && key !== 'code')) return;
+  const mobileKeyValue = mobileKey(mobile);
+  if (mobileKeyValue) return { mobileKey: mobileKeyValue };
+}
+
+export type LoginOtpIdentity = NonNullable<ReturnType<typeof loginOtpIdentity>>;
 export type UserIdentity = NonNullable<ReturnType<typeof userIdentity>>;
 export type UserLoginInput = NonNullable<ReturnType<typeof userLoginInput>>;
 

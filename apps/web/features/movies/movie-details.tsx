@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { westernDigits, type MovieCardData } from '../catalog/movie-card';
+import { catalogDisplayTitle } from '../catalog/display-title';
 import { MovieLink, titleDetailsHref } from '../catalog/movie-link';
 import type { Season } from '../series/series-episodes-data';
 import { apiUrl, type Person } from '../homepage/api';
@@ -13,6 +14,19 @@ import { HomeIcon } from '../../components/home-icon';
 type Card = MovieCardData & { path: string };
 type Collection = { slug: string; title: string };
 type Credit = Person & { role: 'actor' | 'director' };
+
+function selectPeople(credits: Credit[], limit = Infinity) {
+  const seen = new Set<string>();
+  const selected: Credit[] = [];
+  for (const credit of credits) {
+    if (seen.has(credit.id)) continue;
+    seen.add(credit.id);
+    selected.push(credit);
+    if (selected.length === limit) break;
+  }
+  return selected;
+}
+
 type Movie = Card & {
   access?: 'free' | 'subscription';
   synopsis: string | null;
@@ -96,14 +110,7 @@ async function loadCollection(collection: Collection) {
 }
 
 function MovieTitle({ title }: { title: string }) {
-  const text = westernDigits(title);
-  const leading = /^(\d+)\s+(.+)$/u.exec(text);
-  const trailing = /^(.+?)\s+(\d+)([.!؟…]*)$/u.exec(text);
-  const [number, words, punctuation] = leading ? [leading[1], leading[2], '']
-    : trailing ? [trailing[2], trailing[1], trailing[3]] : [];
-  return number ? <span dir="rtl" className="western-digits" data-numbered-title>
-    <bdi dir="ltr">{number}{punctuation}</bdi>{' '}<bdi>{words}</bdi>
-  </span> : <bdi className="western-digits">{text}</bdi>;
+  return <bdi className="western-digits">{westernDigits(catalogDisplayTitle(title))}</bdi>;
 }
 
 async function trailerAvailable(id: string) {
@@ -124,8 +131,10 @@ export async function MovieDetails({ movie, series }: {
 }) {
   if (!movie) return <p role="alert" className="mx-auto max-w-7xl px-4 py-12">دریافت جزئیات {series ? 'سریال' : 'فیلم'} ممکن نشد.</p>;
   const poster = movie.imageKey ? '/assets/items/' + movie.id : undefined;
-  const actors = movie.credits.filter(credit => credit.role === 'actor');
-  const directors = movie.credits.filter(credit => credit.role === 'director');
+  const actorCredits = movie.credits.filter(credit => credit.role === 'actor');
+  const directorCredits = movie.credits.filter(credit => credit.role === 'director');
+  const actors = selectPeople(actorCredits, series ? 10 : undefined);
+  const directors = series ? selectPeople(directorCredits, 4) : directorCredits;
   const collections = movie.collections ?? [];
   const collection = collections[0];
   const [collectionPage, hasTrailer] = await Promise.all([
@@ -160,7 +169,7 @@ export async function MovieDetails({ movie, series }: {
       country: movie.country.map(code => displayName(countryNames, code.toUpperCase())).join('، ') }}
     cast={actors.length ? <div className="relative [&_h2]:ps-7">
       <span aria-hidden="true" className="pointer-events-none absolute inset-s-0 top-0"><HomeIcon name="sparkles" /></span>
-      <Stars people={actors.map(person => ({
+      <Stars useDefaultAvatar people={actors.map(person => ({
       ...person, firstName: westernDigits(person.firstName), lastName: westernDigits(person.lastName),
     }))}  headingClassName="text-lg" /></div> : <p className="text-sm text-white/65">ستاره‌ای برای نمایش وجود ندارد.</p>}
     collection={collection ? <div className="space-y-4">

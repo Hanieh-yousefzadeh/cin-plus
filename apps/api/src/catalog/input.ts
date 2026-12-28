@@ -131,7 +131,7 @@ export function personInput(body: unknown) {
     last_name: mononym ? '' : text(input.lastName, 120),
     full_name: canonicalName,
     homepage_display_name: homepageDisplayName == null ? homepageDisplayName : text(homepageDisplayName, 120),
-    image_key: opaqueFileKey(input.imageKey),
+    image_key: input.imageKey === null ? null : opaqueFileKey(input.imageKey),
   };
 }
 

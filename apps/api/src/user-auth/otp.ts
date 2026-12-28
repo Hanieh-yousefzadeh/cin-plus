@@ -2,19 +2,29 @@ import { randomUUID } from 'node:crypto';
 import type { AuthConfig } from '../auth-config.ts';
 import { maxOtpAttempts, maxOtpSends, matchesOtp, otpCode, otpCooldown, otpDigest, otpLifetime, otpSendWindow } from '../otp-policy.ts';
 import type { RegistrationDelivery } from '../registration/sms.ts';
-import type { UserIdentity } from './input.ts';
+import type { LoginOtpIdentity } from './input.ts';
 import { finishUserLogin, recordUnknownAttempt, withUserLock, type Database } from './service.ts';
 
 const purpose = 'login';
 
-export async function reserveLoginOtp(db: Database, delivery: RegistrationDelivery, identity: UserIdentity) {
+function lookup(identity: LoginOtpIdentity) {
+  return 'mobileKey' in identity ? { mobile_key: identity.mobileKey }
+    : { username_key: identity.usernameKey, registered_email_key: identity.emailKey };
+}
+
+function matchesIdentity(current: { mobile_key: string; username_key: string; registered_email_key: string }, identity: LoginOtpIdentity) {
+  return 'mobileKey' in identity ? current.mobile_key === identity.mobileKey
+    : current.username_key === identity.usernameKey && current.registered_email_key === identity.emailKey;
+}
+
+export async function reserveLoginOtp(db: Database, delivery: RegistrationDelivery, identity: LoginOtpIdentity) {
   const user = await db.userAccount.findUnique({
-    where: { username_key: identity.usernameKey, registered_email_key: identity.emailKey }, select: { id: true },
+    where: lookup(identity), select: { id: true },
   });
   if (!user) return;
   const challenge = await withUserLock(db, user.id, async (tx, current) => {
-    if (!current?.eligible || current.locked || current.username_key !== identity.usernameKey
-        || current.registered_email_key !== identity.emailKey || current.mobile_verified_at > current.now) return;
+    if (!current?.eligible || current.locked || !matchesIdentity(current, identity)
+        || current.mobile_verified_at > current.now) return;
 
     const { id, mobile_key: mobile, now } = current;
     const recent = await tx.authChallenge.findMany({
@@ -50,7 +60,7 @@ export async function reserveLoginOtp(db: Database, delivery: RegistrationDelive
       const row = await tx.authChallenge.findUnique({ where: { id: challenge.id } });
       if (!row || row.revoked_at || row.consumed_at || row.expires_at <= current.now) return;
       if (!current.eligible || current.locked || current.mobile_key !== challenge.mobile
-          || current.registered_email_key !== identity.emailKey || current.username_key !== identity.usernameKey) {
+          || !matchesIdentity(current, identity)) {
         await tx.authChallenge.update({ where: { id: row.id }, data: { revoked_at: current.now } });
         return;
       }
@@ -77,10 +87,10 @@ export async function reserveLoginOtp(db: Database, delivery: RegistrationDelive
 }
 
 export async function verifyLoginOtp(
-  db: Database, key: Uint8Array, config: AuthConfig, identity: UserIdentity, code: string,
+  db: Database, key: Uint8Array, config: AuthConfig, identity: LoginOtpIdentity, code: string,
 ) {
   const user = await db.userAccount.findUnique({
-    where: { username_key: identity.usernameKey, registered_email_key: identity.emailKey }, select: { id: true },
+    where: lookup(identity), select: { id: true },
   });
   if (!user) {
     await recordUnknownAttempt(db);
@@ -88,7 +98,7 @@ export async function verifyLoginOtp(
   }
 
   return withUserLock(db, user.id, async (tx, current) => {
-    if (!current || current.username_key !== identity.usernameKey || current.registered_email_key !== identity.emailKey) {
+    if (!current || !matchesIdentity(current, identity)) {
       await recordUnknownAttempt(tx);
       return null;
     }

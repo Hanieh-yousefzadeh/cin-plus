@@ -16,7 +16,7 @@ test('both headers retain the same nine genres and link the ranking destinations
   assert.match(menu, /route \+ '\/genre\/' \+ slug/);
   for (const [section, kind] of [['movies', 'movie'], ['series', 'series']]) {
     for (const [path, mode] of [['genre/[genre]', 'genre'], ['top-250', 'imdb'], ['most-popular', 'popular']]) {
-      assert.match(await read('app/' + section + '/' + path + '/page.tsx'),
+      assert.match(await read('app/(website)/' + section + '/' + path + '/page.tsx'),
         new RegExp('kind="' + kind + '" mode="' + mode + '"'));
     }
   }

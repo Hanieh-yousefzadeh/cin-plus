@@ -26,6 +26,83 @@ try {
 const webOrigin = 'https://web.example.test';
 const item = 'catalog/items/12345678-1234-1234-1234-123456789012';
 
+test('OTP verification stores the session in the HttpOnly cookie and strips the response token', async t => {
+  const upstream = t.mock.method(globalThis, 'fetch', async url => url.pathname.endsWith('/verify')
+    ? Response.json({ token: 'fixture-otp-session', expiresAt: new Date(Date.now() + 60_000).toISOString() })
+    : Response.json({ status: 'accepted' }, { status: 202 }));
+  for (const [path, status] of [['auth/login/otp', 202], ['auth/login/otp/verify', 200]]) {
+    const incoming = new NextRequest(webOrigin + '/api/viewer/movie-details/' + path, {
+      method: 'POST', headers: { origin: webOrigin, Cookie: 'cin_movie_viewer=fixture-session', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobile: '09121234567', ...(status === 200 && { code: '123456' }) }),
+    });
+    const response = await handlers.POST(incoming, { params: Promise.resolve({ path: path.split('/') }) });
+    assert.equal(response.status, status);
+    assert.equal(upstream.mock.calls.at(-1).arguments[1].headers.get('Authorization'), null);
+    const cookie = response.headers.get('Set-Cookie');
+    if (status === 200) {
+      assert.match(cookie, /cin_movie_viewer=fixture-otp-session/);
+      assert.match(cookie, /HttpOnly/i);
+      assert.match(cookie, /SameSite=strict/i);
+      assert.deepEqual(await response.json(), {});
+    } else assert.equal(cookie, null);
+    assert.equal((await request('GET', path)).status, 404);
+    assert.equal((await request('POST', path, { origin: 'https://other.example.test' })).status, 403);
+  }
+  assert.equal((await request('POST', 'auth/login/otp/resend')).status, 404);
+  assert.equal(upstream.mock.callCount(), 2);
+});
+
+test('password recovery proxy restricts routes and preserves upstream recovery statuses', async t => {
+  const upstream = t.mock.method(globalThis, 'fetch', async url =>
+    new Response(null, { status: url.pathname.endsWith('/reset') ? 204 : 503 }));
+  for (const [path, status] of [['auth/password-recovery', 503], ['auth/password-recovery/reset', 204]]) {
+    const body = '{}';
+    const incoming = new NextRequest(webOrigin + '/api/viewer/movie-details/' + path, {
+      method: 'POST', headers: { origin: webOrigin, Cookie: 'cin_movie_viewer=fixture-session', 'Content-Type': 'application/json' }, body,
+    });
+    const response = await handlers.POST(incoming, { params: Promise.resolve({ path: path.split('/') }) });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('Set-Cookie'), null);
+    assert.equal(upstream.mock.calls.at(-1).arguments[1].headers.get('Authorization'), null);
+    assert.equal(upstream.mock.calls.at(-1).arguments[1].body, body);
+    assert.equal((await request('GET', path)).status, 404);
+    assert.equal((await request('POST', path, { origin: 'https://other.example.test' })).status, 403);
+    assert.equal((await request('POST', path, { query: '?token=fixture' })).status, 400);
+  }
+  assert.equal((await request('POST', 'auth/password-recovery/extra')).status, 404);
+  assert.equal(upstream.mock.callCount(), 2);
+});
+
+test('registration proxy forwards only the three POST operations without the viewer bearer', async t => {
+  const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({ registrationId: 'fixture' }, {
+    status: 429, headers: { 'Retry-After': '60' },
+  }));
+  const prefix = 'auth/registration';
+  const challenge = prefix + '/12345678-1234-1234-1234-123456789012';
+  for (const [path, body] of [[prefix, '{}'], [challenge + '/verify', '{"code":"123456"}'], [challenge + '/resend', undefined]]) {
+    const incoming = new NextRequest(webOrigin + '/api/viewer/movie-details/' + path, {
+      method: 'POST', headers: { origin: webOrigin, Cookie: 'cin_movie_viewer=fixture-session', 'Content-Type': 'application/json' }, body,
+    });
+    const response = await handlers.POST(incoming, { params: Promise.resolve({ path: path.split('/') }) });
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get('Retry-After'), '60');
+    assert.equal(upstream.mock.calls.at(-1).arguments[1].headers.get('Authorization'), null);
+  }
+  assert.equal((await request('POST', challenge + '/delete')).status, 404);
+  assert.equal((await request('GET', challenge + '/resend')).status, 404);
+  assert.equal((await request('POST', prefix, { origin: 'https://other.example.test' })).status, 403);
+  assert.equal(upstream.mock.callCount(), 3);
+  const loopback = new NextRequest('http://localhost:3001/api/viewer/movie-details/' + prefix, {
+    method: 'POST', headers: { host: '127.0.0.1:3001', origin: 'http://127.0.0.1:3001', 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal((await handlers.POST(loopback, { params: Promise.resolve({ path: prefix.split('/') }) })).status, 429);
+  const emptyResend = new NextRequest(webOrigin + '/api/viewer/movie-details/' + challenge + '/resend', {
+    method: 'POST', headers: { origin: webOrigin, 'Content-Length': '0' }, body: '',
+  });
+  assert.equal((await handlers.POST(emptyResend, { params: Promise.resolve({ path: (challenge + '/resend').split('/') }) })).status, 429);
+});
+
 test('checkout routes require a viewer cookie and reject unsupported operations', async t => {
   const upstream = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'unverified' }));
   const order = 'me/subscription-orders/12345678-1234-1234-1234-123456789012';

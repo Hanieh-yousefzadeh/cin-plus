@@ -42,12 +42,25 @@ function requestBody(required: string[], properties: Record<string, object>, add
   };
 }
 
+function loginBody(
+  alternative: Record<string, object>, required: string[], fields: Record<string, object> = {},
+) {
+  const legacy = requestBody(['username', 'email', ...required], { ...identity, ...fields });
+  const current = requestBody([...Object.keys(alternative), ...required], { ...alternative, ...fields }, false);
+  return { required: true, content: { 'application/json': { schema: {
+    oneOf: [legacy.content['application/json'].schema, current.content['application/json'].schema],
+  } } } };
+}
+
+const mobileIdentity = { mobile: { type: 'string', maxLength: 64 } };
+
 export const userAuthPaths = {
   '/auth/login': {
     post: {
-      summary: 'ورود با نام کاربری، ایمیل ثبت‌شده و رمز همان حساب',
-      requestBody: requestBody(['username', 'email', 'password'], {
-        ...identity, password: { type: 'string', format: 'password' },
+      summary: 'ورود با نام کاربری یا ایمیل ثبت‌شده و رمز عبور',
+      requestBody: loginBody({ identifierType: { type: 'string', enum: ['username', 'email'] },
+        identifier: { type: 'string', maxLength: 254 } }, ['password'], {
+        password: { type: 'string', format: 'password' },
       }),
       responses: sessionResponses,
     },
@@ -55,15 +68,15 @@ export const userAuthPaths = {
   '/auth/login/otp': {
     post: {
       summary: 'درخواست یا ارسال مجدد OTP ورود به موبایل ثبت‌شده',
-      requestBody: requestBody(['username', 'email'], identity),
+      requestBody: loginBody(mobileIdentity, []),
       responses: { '202': accepted, '400': authError, '413': authError, '415': authError, '503': authError },
     },
   },
   '/auth/login/otp/verify': {
     post: {
       summary: 'تأیید OTP ورود و صدور نشست کاربر',
-      requestBody: requestBody(['username', 'email', 'code'], {
-        ...identity, code: { type: 'string', pattern: '^[0-9]{6}$' },
+      requestBody: loginBody(mobileIdentity, ['code'], {
+        code: { type: 'string', pattern: '^[0-9]{6}$' },
       }),
       responses: sessionResponses,
     },
@@ -182,10 +195,65 @@ export const userAuthPaths = {
       responses: { '202': accepted, '400': authError, '413': authError, '415': authError, '503': authError },
     },
   },
+  '/auth/password-recovery/challenge': {
+    post: {
+      summary: 'دریافت تصویر کد امنیتی بازیابی',
+      responses: {
+        '200': {
+          description: 'تصویر PNG و شناسهٔ چالش', headers: noStore,
+          content: { 'application/json': { schema: { type: 'object', required: ['id', 'png', 'delivery'], properties: {
+            id: { type: 'string' }, png: { type: 'string', format: 'byte' },
+            delivery: { type: 'string', enum: ['email', 'outbox'] },
+          } } } },
+        },
+        '503': authError,
+      },
+    },
+  },
+  '/auth/password-recovery/code': {
+    post: {
+      summary: 'درخواست کد بازیابی برای ایمیل تأییدشده',
+      requestBody: requestBody(['identifierType', 'identifier', 'challengeId', 'answer'], {
+        identifierType: { type: 'string', enum: ['username', 'email'] },
+        identifier: { type: 'string' }, challengeId: { type: 'string' }, answer: { type: 'string', pattern: '^[0-9]{4}$' },
+      }),
+      responses: {
+        '202': {
+          description: 'پاسخ یکسان برای حساب‌های موجود و ناموجود', headers: noStore,
+          content: { 'application/json': { schema: { type: 'object', required: ['status', 'recoveryId'], properties: {
+            status: { type: 'string', enum: ['accepted'] }, recoveryId: { type: 'string', format: 'uuid' },
+          } } } },
+        },
+        '400': authError, '413': authError, '415': authError, '503': authError,
+      },
+    },
+  },
+  '/auth/password-recovery/resend': {
+    post: {
+      summary: 'درخواست ارسال دوبارهٔ کد بازیابی با رعایت محدودیت ارسال',
+      requestBody: requestBody(['recoveryId'], { recoveryId: { type: 'string', format: 'uuid' } }),
+      responses: { '202': accepted, '400': authError, '413': authError, '415': authError, '503': authError },
+    },
+  },
+  '/auth/password-recovery/verify': {
+    post: {
+      summary: 'تأیید کد شش‌رقمی و دریافت توکن یک‌بارمصرف تغییر رمز',
+      requestBody: requestBody(['recoveryId', 'code'], {
+        recoveryId: { type: 'string', format: 'uuid' }, code: { type: 'string', pattern: '^[0-9]{6}$' },
+      }),
+      responses: {
+        '204': {
+          description: 'مجوز کوتاه‌مدت تغییر رمز در کوکی HttpOnly',
+          headers: { ...noStore, 'Set-Cookie': { schema: { type: 'string' } } },
+        },
+        '400': authError, '413': authError, '415': authError, '503': authError,
+      },
+    },
+  },
   '/auth/password-recovery/reset': {
     post: {
       summary: 'مصرف توکن بازیابی، تغییر رمز و ابطال نشست‌های حساب عادی',
-      requestBody: requestBody(['token', 'password', 'passwordConfirmation'], {
+      requestBody: requestBody(['password', 'passwordConfirmation'], {
         token: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' },
         password: { type: 'string', format: 'password' }, passwordConfirmation: { type: 'string', format: 'password' },
       }),
