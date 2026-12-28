@@ -1,5 +1,5 @@
-import { SeriesPlayer } from '../../../../../../../features/series/series-player';
-import { loadEpisodePlayer } from '../../../../../../../features/series/series-player-data';
+import { SeriesPlayer } from '../../../../../../../../features/series/series-player';
+import { loadEpisodePlayer } from '../../../../../../../../features/series/series-player-data';
 
 export default async function EpisodePlayerPage({ params, searchParams }: {
   params: Promise<{ series: string; season: string; episode: string }>;

@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
-import { SeriesPlayer } from '../../../../features/series/series-player';
-import { loadTitlePlayer } from '../../../../features/series/series-player-data';
+import { SeriesPlayer } from '../../../../../features/series/series-player';
+import { loadTitlePlayer } from '../../../../../features/series/series-player-data';
 
 export default async function MoviePlayerPage({ params, searchParams }: {
   params: Promise<{ movie: string; playback: string }>;
