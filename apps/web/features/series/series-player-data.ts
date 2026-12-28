@@ -11,7 +11,8 @@ type Work = { id: string; title: string; year: number | null; hasTrailer?: boole
 type Episode = { id: string; title: string; episodeNumber: number | null; runtimeMinutes: number | null; path: string };
 export type PlayerContext = {
   id: string; title: string; subtitle: string; backHref: string; trailer: boolean;
-  durationMinutes?: number | null; previous?: string; next?: string;
+  durationMinutes?: number | null;
+  season?: { number: number; episodes: { id: string; title: string; number: number | null; href: string }[] };
 };
 
 async function catalog<T>(path: string) {
@@ -54,7 +55,14 @@ export async function loadEpisodePlayer(series: string, season: string, episode:
   return {
     id: selected.id, title: work.title, trailer: false,
     subtitle: ['فصل ' + selectedSeason.seasonNumber, episodeLabel, selected.title].filter(Boolean).join(' · '),
-    durationMinutes: selected.runtimeMinutes, previous: href(episodes[index - 1]), next: href(episodes[index + 1]),
+    durationMinutes: selected.runtimeMinutes,
+    season: {
+      number: selectedSeason.seasonNumber,
+      episodes: episodes.flatMap(item => {
+        const path = href(item);
+        return path ? [{ id: item.id, title: item.title, number: item.episodeNumber, href: path }] : [];
+      }),
+    },
     backHref: seriesPath + '?season=' + segment(season) + '#episode-' + selected.id,
   };
 }

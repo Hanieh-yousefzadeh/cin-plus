@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { westernDigits, type MovieCardData } from '../catalog/movie-card';
 import { catalogDisplayTitle } from '../catalog/display-title';
+import { catalogGenreHref } from '../catalog/catalog-genres';
 import { MovieLink, titleDetailsHref } from '../catalog/movie-link';
 import type { Season } from '../series/series-episodes-data';
 import { apiUrl, type Person } from '../homepage/api';
@@ -150,7 +151,10 @@ export async function MovieDetails({ movie, series }: {
     metadata={<div className="space-y-5 text-sm leading-loose">
       {movie.genres.length > 0 && <div className="flex flex-wrap items-center gap-2">
         <span className="me-2 text-white/65">ژانرها :</span>
-        {movie.genres.map(genre => <span key={genre.id} className="rounded border border-white/45 px-2">{westernDigits(genre.name)}</span>)}
+        {movie.genres.map(genre => <Link key={genre.id} href={catalogGenreHref(series ? '/series' : '/movies', genre)}
+          prefetch={false} className="cursor-pointer rounded border border-white/45 px-2 focus-visible:outline-2 focus-visible:outline-[#a879ee] hover:border-[#a879ee]">
+          {westernDigits(genre.name)}
+        </Link>)}
       </div>}
       {movie.ageRating && <p><span className="me-3 text-white/65">ردهٔ سنی :</span><bdi className="western-digits">{westernDigits(movie.ageRating.toUpperCase())}</bdi></p>}
       {movie.synopsis?.trim()
