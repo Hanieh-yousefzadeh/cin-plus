@@ -4,3 +4,8 @@ export const catalogGenreSlugs = {
 } as const;
 
 export const catalogGenres = Object.entries(catalogGenreSlugs);
+
+export function catalogGenreHref(pathname: '/movies' | '/series', genre: { id: string; name: string }) {
+  const entry = catalogGenres.find(([, label]) => label === genre.name);
+  return entry ? `${pathname}/genre/${entry[0]}` : `${pathname}?${new URLSearchParams({ genre: genre.id })}`;
+}

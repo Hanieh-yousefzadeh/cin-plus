@@ -6,10 +6,19 @@ import ts from 'typescript';
 
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 
+async function loadGenreRoutes() {
+  const exports = {};
+  const { outputText } = ts.transpileModule(await read('features/catalog/catalog-genres.ts'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  });
+  runInNewContext(outputText, { exports, URLSearchParams });
+  return exports;
+}
+
 test('both headers retain the same nine genres and link the ranking destinations', async () => {
   const menu = await read('components/catalog-mega-menu.tsx');
-  const shared = await read('features/catalog/catalog-genres.ts');
-  const genres = [...shared.matchAll(/:\s*'([^']+)'/g)].map(match => match[1]);
+  const { catalogGenres } = await loadGenreRoutes();
+  const genres = Array.from(catalogGenres, ([, label]) => label);
   assert.match(menu, /catalogGenres\.map/);
   assert.match(await read('features/catalog/catalog-destination.tsx'), /catalogGenres\.find/);
   assert.deepEqual(genres, ['درام', 'کمدی', 'عاشقانه', 'اکشن', 'جنایی', 'ترسناک', 'هیجان‌انگیز', 'علمی‌تخیلی', 'انیمیشن']);
@@ -19,6 +28,17 @@ test('both headers retain the same nine genres and link the ranking destinations
       assert.match(await read('app/(website)/' + section + '/' + path + '/page.tsx'),
         new RegExp('kind="' + kind + '" mode="' + mode + '"'));
     }
+  }
+});
+
+test('detail genre links use canonical shortcuts and preserve exact IDs for other genres', async () => {
+  const { catalogGenreHref, catalogGenres } = await loadGenreRoutes();
+  const extraGenre = { id: '00b6f549-54a9-4add-85d8-033da297a811', name: 'مستند' };
+  for (const pathname of ['/movies', '/series']) {
+    for (const [slug, name] of catalogGenres) {
+      assert.equal(catalogGenreHref(pathname, { id: extraGenre.id, name }), pathname + '/genre/' + slug);
+    }
+    assert.equal(catalogGenreHref(pathname, extraGenre), pathname + '?genre=' + extraGenre.id);
   }
 });
 
