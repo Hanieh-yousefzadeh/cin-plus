@@ -131,7 +131,7 @@ export async function StarProfile({ params, searchParams }: {
   } catch {
     return <p role="alert" className="rounded-xl bg-[#2f2f31] p-5">دریافت اطلاعات ستاره ممکن نشد.</p>;
   }
-  if (!person) return <p role="status">نتیجه‌ای یافت نشد</p>;
+  if (!person) return <p role="status" className='text-center sm:pt-30 text-lg'>نتیجه‌ای یافت نشد</p>;
 
   const { page: pageParam } = await searchParams;
   const pages = Math.max(1, Math.ceil(person.works.length / moviePageSize));
