@@ -220,10 +220,11 @@ export function ProfileView() {
             </button>}
           </>}
       </section> : <>
-      <section aria-labelledby="profile-heading" className={`flex min-h-40 min-w-0 items-center gap-4 rounded-2xl border border-[#464c77] bg-linear-to-l from-[#263869] via-[#211934] to-[#19191e] p-4 sm:min-h-60 sm:gap-6 sm:p-8 ${styles.enter}`}>
+      <section aria-labelledby="profile-heading" className={`relative flex min-h-40 min-w-0 items-center gap-4 rounded-2xl border border-[#464c77] bg-linear-to-l from-[#263869] via-[#211934] to-[#19191e] p-4 sm:min-h-60 sm:gap-6 sm:p-8 ${styles.enter}`}>
+        <div className={styles.ghostClip} aria-hidden="true"><div className={styles.ghost} /></div>
         <div className="ms-auto flex min-w-0 flex-row-reverse items-center gap-4 text-left sm:gap-5">
           <div className="grid size-16 shrink-0 place-items-center rounded-full bg-linear-to-b from-[#31789f] to-[#252745] sm:size-32">
-            <Image src="/header/profile.svg" width={26} height={26} alt="" className="size-7 sm:size-12" />
+            <Image src="/header/profile.svg" width={26} height={26} alt="" className="size-7 sm:size-25" />
           </div>
           <div className="min-w-0">
             <h1 id="profile-heading" className="text-base font-bold sm:text-xl">پروفایل کاربری</h1>

@@ -1,4 +1,56 @@
+section:has(> .ghostClip) {
+  border-right-color: #3982d6;
+  background-image:
+    linear-gradient(to left, #2a428c, #1f316b 6%, #20275e 16%, #241f48 32%, transparent 48%),
+    linear-gradient(var(--tw-gradient-stops));
+}
+
+.ghostClip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ghostClip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border-right: 2px solid #3982d6;
+}
+
+.ghost {
+  position: absolute;
+  top: 37%;
+  right: min(6%, 3.5rem);
+  width: min(24%, 9rem);
+  aspect-ratio: 235 / 190;
+  translate: 0 -50%;
+  background: url('/profile/dashboard-ghost.svg') center / contain no-repeat;
+}
+
+@media (max-width: 400px) {
+  .ghost {
+    top: 20%;
+    right: 4%;
+    width: 21%;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .ghost {
+    right: 0;
+    width: min(31%, 9.75rem);
+    aspect-ratio: 216 / 144;
+    background-image: url('/profile/dashboard-ghost-poses.svg');
+  }
+
+  @media (max-width: 400px) {
+    .ghost { width: 25%; top: 17%; }
+  }
+
   .enter,
   .stats > div {
     animation: profile-enter 240ms ease-out both;
