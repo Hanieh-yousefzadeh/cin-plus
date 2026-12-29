@@ -101,15 +101,20 @@ function SubscriptionSummary({ onSelect }: { onSelect: () => void }) {
         <div className="flex gap-2"><dt>پایان اشتراک</dt><dd>—</dd></div>
       </dl>
     </div>
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-4">
-      <div className="space-y-3">
-        <p className="text-sm">وضعیت اشتراک <span className="text-white/65">نامشخص</span></p>
-        <button type="button" onClick={onSelect} className={`${actionStyle} bg-[#211a2c] px-4 py-2 text-sm`}>
-          خرید اشتراک
-        </button>
-      </div>
-      <ProfileIcon name="crown" className="size-12 shrink-0 text-[#e2b63e] sm:size-16" />
-    </div>
+    <button type="button" onClick={onSelect} aria-label="خرید اشتراک"
+      className="group grid min-h-23 w-full min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 self-center rounded-[20px] border-[1.5px] border-transparent px-3 py-3 text-start shadow-[-2px_0_8px_#00d7ff55,2px_0_8px_#8a38f575] [background:linear-gradient(110deg,#202930,#272036)_padding-box,linear-gradient(90deg,#00d7ff,#782cdb)_border-box] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#bca3f5] sm:gap-4 sm:px-6">
+      <span className="grid gap-2">
+        <span className="text-xs leading-5">عضویت شما</span>
+        <span className="text-sm leading-6 sm:text-base">کاربر معمولی</span>
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 text-sm leading-6 motion-safe:transition-colors group-hover:text-[#8a38f5] group-focus-visible:text-[#8a38f5] group-active:text-[#8a38f5] sm:gap-4 sm:text-lg">
+        خرید اشتراک
+        <svg aria-hidden="true" className="size-4 shrink-0 sm:size-5" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m15 3-9 9 9 9" />
+        </svg>
+      </span>
+    </button>
   </section>;
 }
 
