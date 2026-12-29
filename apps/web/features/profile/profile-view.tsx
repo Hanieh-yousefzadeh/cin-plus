@@ -63,7 +63,7 @@ function ProfileMenu({ panel, signedIn, onSelect, onLogout }: {
       {sections.map(([label, icon]) => {
         const content = <><ProfileIcon name={icon} className="size-5 shrink-0" /> {label}</>;
         return <li key={icon}>
-          {icon === 'logout' ? <button type="button" disabled={!signedIn} onClick={onLogout}
+          {icon === 'logout' ? <button type="button" disabled={!signedIn} onClick={onLogout} aria-haspopup="dialog"
             className={`${row} ${actionStyle} disabled:text-white/55`}>{content}</button>
             : <button type="button" aria-pressed={panel === icon} onClick={() => onSelect(icon)}
               className={`${row} ${actionStyle}`}>{content}</button>}
@@ -176,12 +176,15 @@ export function ProfileView() {
       : viewer.status === 'error' ? 'دریافت اطلاعات حساب ممکن نشد.' : 'وارد حساب شده‌اید.';
   return <main dir="rtl" lang="fa" className="mx-auto grid w-full max-w-344 flex-1 items-start gap-6 px-4 pt-6 pb-12 sm:px-8 sm:pt-10 lg:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] lg:gap-10 lg:pt-12">
     <ProfileMenu panel={panel} signedIn={viewer.status === 'ready'} onSelect={setPanel} onLogout={() => logoutDialog.current?.showModal()} />
-    <dialog ref={logoutDialog} aria-labelledby="logout-title" className="fixed inset-0 m-auto w-[min(90%,34rem)] rounded-3xl border border-white/15 bg-[#1c1c1e] p-6 text-white backdrop:bg-black/65 sm:p-8">
-      <h2 id="logout-title" className="flex items-center gap-2 font-bold"><ProfileIcon name="logout" /> خروج از حساب کاربری</h2>
-      <p className="my-7 text-center">از حساب خود خارج می‌شوید؟</p>
-      <form method="dialog" className="grid grid-cols-2 gap-3">
-        <button className={`${actionStyle} bg-white/5 px-3 py-3`}>انصراف</button>
-        <button type="button" className={`${actionStyle} bg-[#51367a] px-3 py-3`} onClick={() => {
+    <dialog ref={logoutDialog} aria-labelledby="logout-title" aria-describedby="logout-description"
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-154.5 overflow-y-auto rounded-[26px] border border-white/20 bg-[#1f1f1f] bg-[radial-gradient(ellipse_at_top_left,#ffffff22,transparent_42%)] p-5 text-white shadow-[inset_0_0_16px_#ffffff08] backdrop:bg-black/65 sm:p-8.5">
+      <h2 id="logout-title" className="flex items-center gap-2.5 text-lg font-semibold sm:text-xl">
+        <ProfileIcon name="logout" className="size-6 shrink-0" /> خروج از حساب کاربری
+      </h2>
+      <p id="logout-description" className="my-6 text-center text-sm text-white/75 sm:my-9 sm:text-base">از حساب خود خارج می‌شوید؟</p>
+      <form method="dialog" className="grid grid-cols-2 gap-3 sm:gap-8.5">
+        <button type="submit" className="min-h-12 cursor-pointer rounded-[18px] bg-[#121214] px-3 text-lg font-medium hover:bg-[#18181c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bca3f5] sm:min-h-20 sm:text-xl">انصراف</button>
+        <button type="button" className="min-h-12 cursor-pointer rounded-[18px] bg-linear-to-r from-[#571bb0] to-[#603b93] px-3 text-lg font-medium shadow-[inset_2px_3px_6px_#ffffff36] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#bca3f5] sm:min-h-20 sm:text-xl" onClick={() => {
           logoutDialog.current?.close();
           void logout();
         }}>خروج</button>
