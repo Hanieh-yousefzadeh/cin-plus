@@ -15,7 +15,7 @@ test('person input accepts an empty surname only for a matching mononym', () => 
     assert.throws(() => personInput({ ...mononym, ...overrides }), { status: 400 });
   }
 });
-import { discover, discoveryQuery, globalSearch, peopleDirectory, peopleQuery, publicChildren, publicVisible } from '../src/catalog/discovery.ts';
+import { discover, discoveryQuery, globalSearch, matchingAdminTitles, peopleDirectory, peopleQuery, publicChildren, publicVisible } from '../src/catalog/discovery.ts';
 import { publicRecentShelf } from '../src/homepage/service.ts';
 import { openApiDocument } from '../src/openapi.ts';
 
@@ -150,6 +150,31 @@ test('progressive Persian prefixes use normalized title and synopsis results', a
     const { items } = await globalSearch(tx, { scope: 'global', q });
     assert.deepEqual(items.map(item => item.id), ['spider-man']);
   }
+});
+
+test('admin title search normalizes separator, letter and digit variants in both languages', async () => {
+  const cases = [
+    ['اسپايدر‌-م', ['%اسپایدر%م%']],
+    ['مرد مورچه‑اي', ['%مرد%مورچه%ای%']],
+    ['بريكینگ–ب', ['%بریکینگ%ب%']],
+    ['Spider Man', ['%Spider%Man%']],
+    ['Body Problem ۳', ['%Body%Problem%3%', '%3%Body%Problem%']],
+    ['٣ Body Problem', ['%3%Body%Problem%', '%Body%Problem%3%']],
+    ['100%_Ready', ['%100\\%\\_Ready%']],
+  ];
+  for (const [query, expected] of cases) {
+    const tx = {
+      $queryRaw: async (parts, ...params) => {
+        const sql = parts.join('?');
+        assert.match(sql, /unnest\(title_aliases_fa\)/);
+        assert.match(sql, /deleted_at IS NULL AND is_coming_soon = false/);
+        assert.deepEqual(params.flatMap(param => param.values ?? [param]).filter(Array.isArray), [expected, expected, expected]);
+        return [{ id: 'matched-title' }];
+      },
+    };
+    assert.deepEqual(await matchingAdminTitles(tx, query, { kind: 'movie', status: 'published' }), [{ id: 'matched-title' }]);
+  }
+  assert.deepEqual(await matchingAdminTitles({}, '‐‌—', { kind: 'series', status: 'published' }), []);
 });
 
 test('global people rank exact full name, exact name parts and partial matches before the cap', async () => {

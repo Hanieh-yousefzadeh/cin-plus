@@ -47,7 +47,10 @@ export const assetPaths = {
     delete: { summary: 'بازگرداندن تصویر پروفایل به حالت پیش‌فرض', security: [{ userBearer: [] }],
       responses: { ...errors, '204': { description: 'مرجع تصویر اختصاصی پاک شد.' } } },
   },
-  '/admin/catalog/items/{id}/image': { put: upload('بارگذاری تصویر کاتالوگ') },
+  '/admin/catalog/items/{id}/image': {
+    get: { ...read('دریافت تصویر فیلم یا سریال در پنل'), security: [{ adminBearer: [] }] },
+    put: upload('بارگذاری تصویر کاتالوگ'),
+  },
   '/admin/catalog/items/{id}/backdrop': { put: upload('بارگذاری تصویر پس‌زمینهٔ فیلم یا سریال') },
   '/admin/catalog/people/{id}/image': { put: upload('بارگذاری تصویر بازیگر یا کارگردان') },
   '/admin/catalog/seasons/{id}/image': { put: upload('بارگذاری تصویر فصل') },

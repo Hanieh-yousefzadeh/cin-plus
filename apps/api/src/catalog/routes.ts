@@ -1,10 +1,112 @@
 import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type Request, type RequestHandler, type Response } from 'express';
 import { requireAdminSession } from '../admin-auth/routes.ts';
+import type { Prisma } from '../generated/prisma/client.ts';
 import type { Database, Transaction } from '../user-auth/service.ts';
+import { matchingAdminTitles } from './discovery.ts';
 import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text, publicationStatus, synopsis, requireUpcomingReleaseDate, upcomingFields } from './input.ts';
 import { changeLifecycle, replaceSlug } from './lifecycle.ts';
-import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted, publicationUpdate, removeComingSoonSelection } from './service.ts';
+import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted, publicationUpdate, removeComingSoonSelection, requireActiveAdminSession } from './service.ts';
+
+const adminCatalogPageSize = 5;
+
+export function adminCatalogQuery(query: unknown) {
+  const input = fields(query, ['kind', 'status', 'page', 'q', 'genre']);
+  const { kind, status = 'published', page = '1' } = input;
+  if ((kind !== 'movie' && kind !== 'series' && !(kind === 'all' && status === 'draft')) ||
+    (status !== 'published' && status !== 'draft') ||
+    typeof page !== 'string' || !/^[1-9][0-9]{0,8}$/.test(page)) invalid();
+  return {
+    kind, status, page: Number(page),
+    query: input.q === undefined ? undefined : text(input.q, 250),
+    genre: input.genre === undefined ? undefined : uuid(input.genre),
+  } as const;
+}
+
+export async function adminCatalogPage(tx: Transaction, adminId: string, input: ReturnType<typeof adminCatalogQuery>) {
+  const { kind, status, query, genre } = input;
+  const scope: Prisma.CatalogItemWhereInput = {
+    kind: kind === 'all' ? { in: ['movie', 'series'] } : kind, deleted_at: null, is_coming_soon: false,
+    published_at: status === 'draft' ? null : { not: null },
+  };
+  const matches = query ? await matchingAdminTitles(tx, query, { kind, status }) : null;
+  const where: Prisma.CatalogItemWhereInput = {
+    ...scope,
+    ...(matches && { id: { in: matches.map(match => match.id) } }),
+    ...(genre && { genres: { some: { genre_id: genre } } }),
+  };
+  const [total, genres, admin] = await Promise.all([
+    tx.catalogItem.count({ where }),
+    tx.genre.findMany({
+      where: { assignments: { some: { item: scope } } },
+      select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    }),
+    tx.adminAccount.findUniqueOrThrow({ where: { id: adminId }, select: { username_key: true } }),
+  ]);
+  const pageCount = Math.max(1, Math.ceil(total / adminCatalogPageSize));
+  const page = Math.min(input.page, pageCount);
+  const items = await tx.catalogItem.findMany({
+    where, orderBy: [{ title: 'asc' }, { id: 'asc' }],
+    skip: (page - 1) * adminCatalogPageSize, take: adminCatalogPageSize,
+    select: { id: true, kind: true, title: true, release_year: true, image_key: true, genres: {
+      select: { genre: { select: { id: true, name: true } } },
+      orderBy: [{ genre: { name: 'asc' } }, { genre_id: 'asc' }],
+    } },
+  });
+  const ids = items.map(item => item.id);
+  const seriesCounts = new Map<string, { seasons: number; episodes: number }>();
+  if (kind === 'series' && ids.length > 0) {
+    const seasons = await tx.season.findMany({
+      where: { series_id: { in: ids }, deleted_at: null },
+      select: { series_id: true, _count: { select: {
+        episodes: { where: { kind: 'episode', item: { deleted_at: null } } },
+      } } },
+    });
+    for (const season of seasons) {
+      const count = seriesCounts.get(season.series_id) ?? { seasons: 0, episodes: 0 };
+      count.seasons += 1;
+      count.episodes += season._count.episodes;
+      seriesCounts.set(season.series_id, count);
+    }
+  }
+  const playable: Prisma.PlayableItemWhereInput = { OR: [
+    { kind: 'movie', catalog_item_id: { in: ids } },
+    { kind: 'episode', item: { published_at: { not: null }, deleted_at: null },
+      season: { series_id: { in: ids }, published_at: { not: null }, deleted_at: null } },
+  ] };
+  const outputs = ids.length === 0 ? [] : await tx.qualityOutput.findMany({
+    where: {
+      enabled: true, deleted_at: null,
+      release: { status: 'active', active_for: { isNot: null }, edition: {
+        playable, edition_kind: { in: ['persian_dubbed', 'original_fa_burned'] },
+      } },
+      OR: [
+        { download_status: 'ready', download: { isNot: null } },
+        { hls_status: 'ready', hls_playlist_key: { not: null }, hls: { health: 'healthy' },
+          release: { edition: { playable: { republish_required: false } } } },
+      ],
+    },
+    select: { resolution: true, release: { select: {
+      playable_id: true, edition: { select: { playable: { select: { season: { select: { series_id: true } } } } } },
+    } } },
+  });
+  const resolutions = new Map<string, Set<number>>();
+  for (const { resolution, release } of outputs) {
+    const id = release.edition.playable.season?.series_id ?? release.playable_id;
+    const values = resolutions.get(id) ?? new Set<number>();
+    values.add(resolution);
+    resolutions.set(id, values);
+  }
+  return {
+    admin: { username: admin.username_key }, page, pageCount, pageSize: adminCatalogPageSize, total, genres,
+    items: items.map(item => ({
+      id: item.id, kind: item.kind, title: item.title, year: item.release_year,
+      hasPoster: item.image_key !== null, genres: item.genres.map(({ genre }) => genre),
+      qualities: [...(resolutions.get(item.id) ?? [])].sort((left, right) => right - left),
+      ...(kind === 'series' && { seriesCounts: seriesCounts.get(item.id) ?? { seasons: 0, episodes: 0 } }),
+    })),
+  };
+}
 
 function genreNameKey(name: string) {
   return name.normalize('NFKC').toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c-]+/g, '');
@@ -53,6 +155,30 @@ export function createAdminCatalogRouter() {
     next();
   });
   adminCatalogRouter.use(requireAdminSession);
+
+  adminCatalogRouter.get('/listing', endpoint(async (db, request, response) => {
+    const input = adminCatalogQuery(request.query);
+    const session = response.locals.adminSession;
+    const page = await db.$transaction(async tx => {
+      await requireActiveAdminSession(tx, session);
+      return adminCatalogPage(tx, session.admin_id, input);
+    }, { isolationLevel: 'RepeatableRead' });
+    response.json(page);
+  }));
+
+  adminCatalogRouter.post('/items/bulk-delete', json, endpoint(async (db, request, response) => {
+    fields(request.query, []);
+    const { ids } = fields(request.body, ['ids']);
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > adminCatalogPageSize) invalid();
+    const targets = ids.map(uuid).sort();
+    if (new Set(targets).size !== targets.length) invalid();
+    await catalogWrite(db, response.locals.adminSession, async tx => {
+      const count = await tx.catalogItem.count({ where: { id: { in: targets }, kind: { in: ['movie', 'series'] } } });
+      if (count !== targets.length) missing();
+      for (const id of targets) await changeLifecycle(tx, 'item', id, 'delete');
+    });
+    response.status(204).end();
+  }));
 
   for (const [path, kind] of [['movies', 'movie'], ['series', 'series']] as const) {
     adminCatalogRouter.get('/' + path, endpoint(async (db, _request, response) => {

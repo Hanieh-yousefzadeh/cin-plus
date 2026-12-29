@@ -4,6 +4,7 @@ import { createSupportRouters } from './support/routes.ts';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.ts';
+import { adminDashboardRouter } from './admin-dashboard/routes.ts';
 import { adminUsersRouter } from './admin-users/routes.ts';
 import { adminSubscriptionPlanRouter, subscriptionPlanRouter } from './subscription-plans/routes.ts';
 import { subscriptionOrderRouter } from './subscription-orders/routes.ts';
@@ -68,6 +69,7 @@ export function createApp(
   app.use('/pages', staticPagesRouter);
   app.use('/admin/pages', adminStaticPagesRouter);
   app.use('/admin/auth', adminAuthRouter);
+  app.use('/admin/dashboard', adminDashboardRouter);
   app.use('/admin/users', adminUsersRouter);
   app.use('/admin/users', adminSubscriptionPeriodRouter);
   app.use('/admin/subscription-plans', adminSubscriptionPlanRouter);

@@ -58,8 +58,41 @@ export const seasonSchema = { type: 'object', required: ['id', 'series_id', 'sea
   published_at: date, deleted_at: date, urls: itemSchema.properties.urls,
 } };
 export const catalogPaths = {
+  '/admin/catalog/listing': {
+    get: { summary: 'فهرست صفحه‌بندی‌شدهٔ فیلم و سریال در پنل', security: adminSecurity, parameters: [
+      { name: 'kind', in: 'query', required: true, description: 'The all value is available only for drafts.',
+        schema: { type: 'string', enum: ['movie', 'series', 'all'] } },
+      { name: 'status', in: 'query', schema: { type: 'string', enum: ['published', 'draft'], default: 'published' } },
+      { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 999999999, default: 1 } },
+      { name: 'q', in: 'query', description: 'Partial title search, including normalized Persian title and alias matches.',
+        schema: { type: 'string', minLength: 1, maxLength: 250 } },
+      { name: 'genre', in: 'query', schema: id },
+    ], responses: { ...errors, '200': jsonResponse('نتایج و ژانرهای قابل فیلتر', {
+      type: 'object', required: ['admin', 'page', 'pageCount', 'pageSize', 'total', 'genres', 'items'], properties: {
+        admin: { type: 'object', required: ['username'], properties: { username: { type: 'string' } } },
+        page: { ...sequence, minimum: 1 }, pageCount: { ...sequence, minimum: 1 },
+        pageSize: { type: 'integer', enum: [5] }, total: sequence,
+        genres: { type: 'array', items: { type: 'object', required: ['id', 'name'], properties: { id, name: { type: 'string' } } } },
+        items: { type: 'array', items: {
+          type: 'object', required: ['id', 'kind', 'title', 'year', 'genres', 'qualities', 'hasPoster'], properties: {
+            id, kind: { type: 'string', enum: ['movie', 'series'] }, title: metadata.title,
+            year: metadata.year, hasPoster: { type: 'boolean' },
+            genres: { type: 'array', items: { type: 'object', required: ['id', 'name'], properties: { id, name: { type: 'string' } } } },
+            qualities: { type: 'array', items: { type: 'integer', minimum: 1 } },
+            seriesCounts: { type: 'object', description: 'Non-deleted season and episode counts for series listings.',
+              required: ['seasons', 'episodes'], properties: { seasons: sequence, episodes: sequence } },
+          },
+        } },
+      },
+    }) } },
+  },
   '/admin/catalog/movies': drafts('movie'),
   '/admin/catalog/series': drafts('series'),
+  '/admin/catalog/items/bulk-delete': {
+    post: { summary: 'حذف نرم فیلم‌ها یا سریال‌های انتخاب‌شده در یک تراکنش', security: adminSecurity,
+      requestBody: jsonBody({ ids: { type: 'array', minItems: 1, maxItems: 5, uniqueItems: true, items: id } }, ['ids']),
+      responses: { ...errors, '204': { description: 'همهٔ موارد انتخاب‌شده حذف نرم شدند.' } } },
+  },
   '/admin/catalog/items/{id}': {
     get: { summary: 'خواندن رکورد کاتالوگ در پنل', security: adminSecurity, parameters: [pathId()],
       responses: { ...errors, '200': jsonResponse('رکورد کاتالوگ', itemSchema) } },
