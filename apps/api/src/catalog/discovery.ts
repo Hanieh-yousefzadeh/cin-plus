@@ -201,21 +201,15 @@ function persianPattern(value: string) {
   return '%' + contains(normalizeSearch(value).replace(searchSpaces, '')).contains + '%';
 }
 
-export async function globalSearch(tx: Transaction, input: unknown) {
-  const { q } = fields(input, ['q', 'scope']);
-  const search = text(q, 80);
-  const words = search.split(/\s+/u);
-  if ([...search].length < 2 || words.length > 8) invalid();
-
-  const limit = 12;
-  const title = contains(search);
-  const persian = /\p{Script=Arabic}/u.test(search);
-  const normalized = normalizeSearch(search).trim();
-  if (persian && [...normalized].length < 2) return { items: [], people: [] };
-  const pattern = '%' + search.split(/[\s\u200c\u200d]+/u)
+function persianTitlePattern(value: string) {
+  const words = value.split(/[\s\u200c\u200d]+/u)
     .map(word => contains(normalizeSearch(word).replace(searchSpaces, '')).contains)
-    .filter(Boolean).join('%') + '%';
-  const matches = persian ? await tx.$queryRaw<{ id: string; title_match: boolean; synopsis_match: boolean }[]>`
+    .filter(Boolean);
+  return words.length > 0 ? '%' + words.join('%') + '%' : null;
+}
+
+function matchingPersianCatalog(tx: Transaction, pattern: string) {
+  return tx.$queryRaw<{ id: string; title_match: boolean; synopsis_match: boolean }[]>`
     SELECT id, title_match, synopsis_match FROM (
       SELECT id, (${compactColumn(Prisma.sql`title`)} ILIKE ${pattern}
         OR coalesce(${compactColumn(Prisma.sql`title_fa`)}, '') ILIKE ${pattern}
@@ -227,7 +221,58 @@ export async function globalSearch(tx: Transaction, input: unknown) {
       FROM "CatalogItem"
       WHERE kind IN ('movie', 'series') AND published_at IS NOT NULL AND deleted_at IS NULL
     ) candidates WHERE title_match OR synopsis_match
-  ` : [];
+  `;
+}
+
+const localDigits = '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩';
+const asciiDigits = '01234567890123456789';
+const titleDashes = '‐‑‒–—−－-';
+const titleSeparators = new RegExp('[\\s\\u200c\\u200d' + titleDashes + ']+', 'u');
+
+export async function matchingAdminTitles(tx: Transaction, query: string, scope: {
+  kind: 'movie' | 'series' | 'all'; status: 'published' | 'draft';
+}) {
+  const words = query.split(titleSeparators).map(word => normalizeSearch(word).replace(searchSpaces, '')
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/gu, digit => asciiDigits[localDigits.indexOf(digit)])).filter(Boolean);
+  if (!words.length) return [];
+  const pattern = (terms: string[]) => '%' + terms.map(term => contains(term).contains).join('%') + '%';
+  const patterns = [pattern(words)];
+  // A leading number may be displayed at the end of the title in the RTL catalog.
+  if (words.length > 1 && /^\d+$/.test(words[0])) patterns.push(pattern([...words.slice(1), words[0]]));
+  const last = words.at(-1);
+  if (words.length > 1 && last && /^\d+$/.test(last)) patterns.push(pattern([last, ...words.slice(0, -1)]));
+
+  const matches = (column: Prisma.Sql) =>
+    Prisma.sql`translate(${compactColumn(column)}, ${localDigits + titleDashes}, ${asciiDigits}) ILIKE ANY(${patterns}::text[])`;
+  const kind = scope.kind === 'all' ? Prisma.empty : Prisma.sql`AND kind = ${scope.kind}`;
+  const publication = scope.status === 'draft' ? Prisma.sql`published_at IS NULL` : Prisma.sql`published_at IS NOT NULL`;
+  return tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "CatalogItem"
+    WHERE kind IN ('movie', 'series') ${kind}
+      AND deleted_at IS NULL AND is_coming_soon = false AND ${publication}
+      AND (
+        ${matches(Prisma.sql`title`)} OR ${matches(Prisma.sql`title_fa`)}
+        OR EXISTS (
+          SELECT 1 FROM unnest(title_aliases_fa) AS aliases(alias)
+          WHERE ${matches(Prisma.sql`aliases.alias`)}
+        )
+      )
+  `;
+}
+
+export async function globalSearch(tx: Transaction, input: unknown) {
+  const { q } = fields(input, ['q', 'scope']);
+  const search = text(q, 80);
+  const words = search.split(/\s+/u);
+  if ([...search].length < 2 || words.length > 8) invalid();
+
+  const limit = 12;
+  const title = contains(search);
+  const persian = /\p{Script=Arabic}/u.test(search);
+  const normalized = normalizeSearch(search).trim();
+  if (persian && [...normalized].length < 2) return { items: [], people: [] };
+  const pattern = persian ? persianTitlePattern(search) : null;
+  const matches = pattern ? await matchingPersianCatalog(tx, pattern) : [];
   const titleMatches: Prisma.CatalogItemWhereInput = persian
     ? { id: { in: matches.filter(row => row.title_match).map(row => row.id) } } : { title };
   const synopsisMatches: Prisma.CatalogItemWhereInput = persian

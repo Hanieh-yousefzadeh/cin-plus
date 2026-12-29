@@ -4,6 +4,7 @@ import { supportPaths } from './support/openapi.ts';
 import { commentPaths } from './interactions/comment-openapi.ts';
 import { interactionPaths } from './interactions/openapi.ts';
 import { adminUsersPaths } from './admin-users/openapi.ts';
+import { adminDashboardPaths } from './admin-dashboard/openapi.ts';
 import { subscriptionPlanPaths } from './subscription-plans/openapi.ts';
 import { subscriptionOrderPaths } from './subscription-orders/openapi.ts';
 import { subscriptionPaymentPaths } from './subscription-payments/openapi.ts';
@@ -46,6 +47,7 @@ export const openApiDocument = {
   },
   paths: {
     ...adminUsersPaths,
+    ...adminDashboardPaths,
     ...subscriptionPlanPaths,
     ...financePaths,
     ...subscriptionOrderPaths,

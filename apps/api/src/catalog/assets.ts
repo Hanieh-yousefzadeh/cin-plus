@@ -38,6 +38,23 @@ async function publicKey(db: Database, scope: Scope, id: string) {
 export function createCatalogAssetRouters(storage?: MediaStorage) {
   const admin = express.Router();
   const publicAssets = express.Router();
+
+  admin.get('/items/:id/image', noStore, requireAdminSession, endpoint(async (db, request, response) => {
+    fields(request.query, []);
+    rejectBody(request);
+    const id = uuid(request.params.id);
+    const findPoster = () => db.catalogItem.findFirst({
+      where: { id, deleted_at: null, kind: { in: ['movie', 'series'] } },
+      select: { image_key: true },
+    });
+    const key = (await findPoster())?.image_key;
+    if (!key) mediaUnavailable();
+    await sendAsset(configuredAssetStorage(storage), response, 'items', id, key, async () => {
+      if ((await findPoster())?.image_key !== key) mediaUnavailable();
+      return { nowUs: 0n, untilUs: null };
+    });
+  }));
+
   for (const { scope, writePath, readPath } of assets) {
     admin.put(writePath, noStore, requireAdminSession, endpoint(async (db, request, response) => {
       fields(request.query, []);
