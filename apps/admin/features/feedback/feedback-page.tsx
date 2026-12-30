@@ -96,7 +96,7 @@ export async function FeedbackPage({ query }: { query: Record<string, string | s
         پاک‌کردن تاریخ‌ها <span aria-hidden="true">×</span>
       </Link>}
     </form>}
-    {requests && <h2 id="feedback-requests-heading" className="mb-4 flex min-h-[72px] items-center gap-2 rounded-2xl bg-[#212121] px-5 text-base font-medium">
+    {requests && <h2 id="feedback-requests-heading" className="mb-4 flex min-h-18 items-center gap-2 rounded-2xl bg-[#212121] px-5 text-base font-medium">
       <span className="text-[#803cff]"><Icon name="user" /></span>{tabs[0].label}
     </h2>}
     {!data ? <div className="rounded-xl bg-[#212121] p-6" role="alert">
@@ -117,7 +117,7 @@ export async function FeedbackPage({ query }: { query: Record<string, string | s
               </header>
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-2">
-                  <h3 className="m-0 min-w-0 break-words text-lg font-medium md:text-xl">
+                  <h3 className="m-0 min-w-0 wrap-break-word text-lg font-medium md:text-xl">
                     {kinds[item.kind]} <bdi>{item.normalized_title}</bdi>
                   </h3>
                   {item.year !== null && <p className="text-sm">سال انتشار: {number.format(item.year)}</p>}
