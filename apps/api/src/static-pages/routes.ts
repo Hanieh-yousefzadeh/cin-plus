@@ -68,10 +68,12 @@ adminStaticPagesRouter.put('/contact/assets/:slot', express.raw({ type: 'image/s
     });
     response.status(204).end();
   }));
-adminStaticPagesRouter.get('/about', endpoint(async (db, request, response) => {
+adminStaticPagesRouter.get(['/about', '/contact'], endpoint(async (db, request, response) => {
   rejectBody(request);
   fields(request.query, []);
-  response.json(await db.$transaction(tx => readPage(tx, 'about'), { isolationLevel: 'RepeatableRead' }));
+  const key = request.path.toLowerCase().replace(/\/$/, '') === '/contact' ? 'contact' : 'about';
+  response.json(await db.$transaction(tx => readPage(tx, key, { includeLastEditedAt: true }),
+    { isolationLevel: 'RepeatableRead' }));
 }));
 
 adminStaticPagesRouter.put('/about/assets/:slot', express.raw({ type: 'image/svg+xml', limit: svgLimit, inflate: false }),
