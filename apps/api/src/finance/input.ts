@@ -36,13 +36,16 @@ export const orderFilters = [
 ] as const;
 
 export function orderQuery(value: unknown) {
-  const input = fields(value, [...orderFilters, ...pageKeys]);
+  const input = fields(value, [...orderFilters, ...pageKeys, 'page']);
+  const requested = input.page;
+  if (requested !== undefined && (typeof requested !== 'string' || !/^[1-9]\d{0,8}$/.test(requested) || input.cursor !== undefined)) invalid();
   const from = time(input.from);
   const to = time(input.to);
   if (from && to && from >= to) invalid();
   const optionalText = (value: unknown) => value === undefined ? undefined : text(value, 512);
   return {
-    page: page(input), orderId: optionalId(input.orderId), userId: optionalId(input.userId),
+    page: page(input), ...(requested !== undefined ? { requestedPage: Number(requested) } : {}),
+    orderId: optionalId(input.orderId), userId: optionalId(input.userId),
     attemptId: optionalId(input.attemptId), planId: optionalId(input.planId),
     provider: optionalText(input.provider), merchantScope: optionalText(input.merchantScope), reference: optionalText(input.reference),
     status: option(input.status, Object.values(SubscriptionOrderStatus)),

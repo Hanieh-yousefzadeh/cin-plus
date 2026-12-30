@@ -66,17 +66,27 @@ export async function listOrders(tx: Transaction, input: ReturnType<typeof order
     attempts: { some: { receipts: { some: { refund: { isNot: null } } } } },
   };
   if (input.refundStatus) clauses.push(input.refundStatus === 'confirmed' ? refunded : { NOT: refunded });
+  const where: Prisma.SubscriptionOrderWhereInput = {
+    id: input.orderId, user_id: input.userId, plan_id: input.planId, status: input.status,
+    created_at: { gte: input.from, lt: input.to }, AND: clauses,
+  };
+  const pageSize = input.page.take - 1;
+  const requestedPage = input.requestedPage;
+  const numbered = requestedPage === undefined ? null : await tx.subscriptionOrder.count({ where }).then(total => {
+    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    return { page: Math.min(requestedPage, pageCount), pageCount, pageSize, total };
+  });
   const rows = await tx.subscriptionOrder.findMany({
-    where: { id: input.orderId, user_id: input.userId, plan_id: input.planId, status: input.status,
-      created_at: { gte: input.from, lt: input.to }, AND: clauses },
-    select: orderSelect, orderBy: [...descending], ...input.page,
+    where, select: orderSelect, orderBy: [...descending],
+    ...(numbered ? { take: pageSize, skip: (numbered.page - 1) * pageSize } : input.page),
   });
   const ids = rows.map(row => row.id);
   const counts = (where: Prisma.PaymentReceiptWhereInput) => tx.paymentReceipt.groupBy({
     by: ['order_id'], where: { order_id: { in: ids }, ...where }, _count: { _all: true },
   }).then(groups => new Map(groups.map(item => [item.order_id, item._count._all])));
   const [receipts, paid] = await Promise.all([counts({}), counts({ refund: null })]);
-  return pageResult(rows, input.page.take, row => orderView(row, receipts.get(row.id) ?? 0, paid.get(row.id) ?? 0));
+  const serialize = (row: OrderRow) => orderView(row, receipts.get(row.id) ?? 0, paid.get(row.id) ?? 0);
+  return numbered ? { items: rows.map(serialize), ...numbered } : pageResult(rows, input.page.take, serialize);
 }
 
 export async function listConflicts(tx: Transaction, paging: ReturnType<typeof page>, open?: boolean, orderId?: string) {
