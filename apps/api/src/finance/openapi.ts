@@ -53,8 +53,14 @@ export function mutation(summary: string, properties: object, required: string[]
 }
 
 export const financePaths = {
-  '/admin/finance/orders': get('List financial orders', paged(view), [
-    ...pageParams, ...['orderId', 'userId', 'attemptId', 'planId'].map(name => query(name, id)),
+  '/admin/finance/orders': get('List financial orders', { oneOf: [paged(view), object({
+    items: { type: 'array', items: view }, page: { type: 'integer', minimum: 1 },
+    pageCount: { type: 'integer', minimum: 1 }, pageSize: { type: 'integer', minimum: 1, maximum: 100 },
+    total: { type: 'integer', minimum: 0 },
+  })] }, [
+    ...pageParams, query('page', { type: 'integer', minimum: 1, maximum: 999999999,
+      description: 'Enables numbered pagination. Cannot be combined with cursor.' }),
+    ...['orderId', 'userId', 'attemptId', 'planId'].map(name => query(name, id)),
     ...['provider', 'merchantScope', 'reference'].map(name => query(name, string)),
     query('status', choices(Object.values(SubscriptionOrderStatus))), query('deliveryState', choices(Object.values(PaymentReceiptDeliveryState))),
     query('holdReason', choices(Object.values(PaymentReceiptHoldReason))), query('refundStatus', choices(['none', 'confirmed'])),

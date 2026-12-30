@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { catalogPagination } from '../../../../shared/catalog-pagination';
+import { CatalogPagination } from '../../components/catalog-pagination';
 import { catalogDisplayTitle } from '../../../web/features/catalog/display-title';
 import { Icon, SidebarIcon } from '../../components/icon';
 import type { AdminCatalogFilters, AdminCatalogKind, AdminCatalogPage, AdminDraftKind } from '../../lib/server/api';
@@ -201,7 +201,8 @@ export function CatalogPage({ kind, filters, data, drafts }: {
           </tbody>
         </table>
       </div>
-      {data.pageCount > 1 && <Pagination kind={kind} filters={filters} page={data.page} pageCount={data.pageCount} browseHref={browseHref} />}
+      {data.pageCount > 1 && <CatalogPagination page={data.page} pageCount={data.pageCount} replace={Boolean(filters.q)}
+        href={target => catalogHref(kind, { ...filters, page: target }, browseHref)} />}
     </> : <p className="error" role="alert">دریافت فهرست ممکن نشد.{' '}
       <button className="catalog-retry" type="button" onClick={() => router.refresh()}>تلاش دوباره</button>
     </p>}
@@ -252,30 +253,6 @@ function QualityBadges({ qualities, stackWhenNarrow }: { qualities: number[]; st
     ? 'catalog-badges catalog-qualities stacked' : 'catalog-badges catalog-qualities'}>
     {qualities.length ? qualities.map(quality => <span key={quality}>{quality}</span>) : '—'}
   </div>;
-}
-
-function Pagination({ kind, filters, page, pageCount, browseHref }: {
-  kind: AdminCatalogKind; filters: AdminCatalogFilters; page: number; pageCount: number; browseHref: string;
-}) {
-  const { numberedPages, overflowPage, previousPage, nextPage } = catalogPagination(page, pageCount);
-  const href = (target: number) => catalogHref(kind, { ...filters, page: target }, browseHref);
-  const replace = Boolean(filters.q);
-  return <nav className="catalog-pagination" aria-label="صفحه‌بندی فهرست">
-    {previousPage !== null ? <Link className="catalog-prev" href={href(previousPage)} replace={replace}
-      aria-label="قبلی"><Icon name="chevron" /></Link>
-      : <span className="catalog-prev" aria-hidden="true"><Icon name="chevron" /></span>}
-    {numberedPages.map(value => <Link key={value} href={href(value)} replace={replace} aria-current={value === page ? 'page' : undefined}
-      aria-label={'صفحه ' + number.format(value)}>{number.format(value)}</Link>)}
-    {pageCount > 2 && overflowPage !== 3 && <span className="catalog-page-gap" aria-hidden="true">…</span>}
-    {overflowPage !== null && <span aria-current="page" aria-label={'صفحه ' + number.format(overflowPage)}>
-      {number.format(overflowPage)}
-    </span>}
-    {nextPage !== null ? <Link className="catalog-next" href={href(nextPage)} replace={replace} rel="next">
-      <span className="catalog-next-label">بعدی</span><Icon name="chevron" />
-    </Link> : <span className="catalog-next" aria-disabled="true">
-      <span className="catalog-next-label">بعدی</span><Icon name="chevron" />
-    </span>}
-  </nav>;
 }
 
 function CatalogTitle({ title }: { title: string }) {

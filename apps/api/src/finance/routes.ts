@@ -5,7 +5,7 @@ import { subscriptionIdempotencyKey } from '../subscription-orders/input.ts';
 import express from 'express';
 import { fields, invalid, uuid } from '../catalog/input.ts';
 import { endpoint } from '../catalog/routes.ts';
-import { catalogWrite } from '../catalog/service.ts';
+import { catalogWrite, requireActiveAdminSession } from '../catalog/service.ts';
 import { requireAdminSession } from '../admin-auth/routes.ts';
 import { handleBodyError, noStore, rejectBody } from '../interactions/routes.ts';
 import { actionInput, option, optionalId, orderQuery, page, pageKeys } from './input.ts';
@@ -16,6 +16,14 @@ financeRouter.use(noStore, requireAdminSession);
 financeRouter.get('/orders', endpoint(async (db, req, res) => {
   rejectBody(req);
   const input = orderQuery(req.query);
+  if (input.requestedPage !== undefined) {
+    const session = res.locals.adminSession;
+    res.json(await db.$transaction(async tx => {
+      await requireActiveAdminSession(tx, session);
+      return listOrders(tx, input);
+    }, { isolationLevel: 'RepeatableRead' }));
+    return;
+  }
   res.json(await catalogWrite(db, res.locals.adminSession, tx => listOrders(tx, input)));
 }));
 financeRouter.get('/orders/:id', endpoint(async (db, req, res) => {

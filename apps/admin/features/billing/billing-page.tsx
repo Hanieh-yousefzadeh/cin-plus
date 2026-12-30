@@ -2,21 +2,13 @@ import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Icon, SidebarIcon } from '../../components/icon';
-import { adminSessionCookie, isBillingId, loadBillingPlans, loadDashboard, loadFinancialOrders, type FinancialOrder } from '../../lib/server/api';
+import { adminSessionCookie, loadBillingPlans, loadDashboard, loadFinancialOrders } from '../../lib/server/api';
+import type { readPaymentFilters } from './payment-filters';
+import { PaymentFilters, PaymentsTable } from './payments-table';
 import { Plans } from './plan-dialog';
 import styles from './billing.module.css';
 
 const number = new Intl.NumberFormat('fa-IR');
-const date = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeZone: 'Asia/Tehran' });
-const orderStatuses: Record<FinancialOrder['status'], string> = {
-  pending: 'در انتظار پرداخت',
-  cancelled: 'لغوشده',
-  expired: 'منقضی‌شده',
-  paid_pending_activation: 'پرداخت‌شده، در انتظار فعال‌سازی',
-  completed: 'تکمیل‌شده',
-  refunded: 'بازپرداخت‌شده',
-};
-
 function ExpiredSubscriptionIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24">
     <path fill="currentColor" fillRule="evenodd"
@@ -33,32 +25,6 @@ function RevenueIcon() {
   </svg>;
 }
 
-function Orders({ orders, cursor, nextCursor }: { orders: FinancialOrder[]; cursor?: string; nextCursor: string | null }) {
-  return <>
-    {orders.length === 0 ? <p className={styles.message}>سفارشی برای نمایش وجود ندارد.</p>
-      : <div className={styles.tableScroll} role="region" tabIndex={0} aria-label="جدول سفارش‌های پرداخت">
-        <table className={styles.table}>
-          <thead><tr><th scope="col">پلن</th><th scope="col">کاربر</th><th scope="col">مبلغ سفارش</th>
-            <th scope="col">تاریخ سفارش</th><th scope="col">وضعیت سفارش</th><th scope="col">شناسه سفارش</th></tr></thead>
-          <tbody>{orders.map(order => <tr key={order.id}>
-            <th scope="row"><bdi>{order.plan_name_snapshot}</bdi></th>
-            <td>{order.user.deleted ? 'حساب حذف‌شده' : <bdi>{order.user.username}</bdi>}</td>
-            <td><span className={order.amount_snapshot === '0' ? styles.zeroAmount : undefined}>
-              <bdi>{number.format(BigInt(order.amount_snapshot))}</bdi> {order.unit_snapshot === 'toman' ? 'تومان' : <bdi>{order.unit_snapshot}</bdi>}
-            </span></td>
-            <td>{date.format(new Date(order.created_at))}</td>
-            <td><span className={styles.pill} data-order={order.status}>{orderStatuses[order.status]}</span></td>
-            <td><bdi className={styles.orderId}>{order.id}</bdi></td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
-    {(cursor || nextCursor) && <nav className={styles.paging} aria-label="صفحه‌بندی پرداخت‌ها">
-      {cursor && <Link href="/payments">صفحه اول</Link>}
-      {nextCursor && <Link href={{ pathname: '/payments', query: { cursor: nextCursor } }}>بعدی</Link>}
-    </nav>}
-  </>;
-}
-
 function BillingError({ href }: { href: string }) {
   return <div className={styles.message}>
     <p role="alert">دریافت اطلاعات ممکن نشد.</p>
@@ -66,19 +32,16 @@ function BillingError({ href }: { href: string }) {
   </div>;
 }
 
-export async function BillingPage({ section, cursor: rawCursor }: {
-  section: 'subscriptions' | 'payments';
-  cursor?: unknown;
-}) {
+export async function BillingPage(props: { section: 'subscriptions' } | { section: 'payments'; filters: ReturnType<typeof readPaymentFilters> }) {
+  const { section } = props;
+  const filters = props.section === 'payments' ? props.filters : null;
   const token = (await cookies()).get(adminSessionCookie)?.value;
   if (!token) redirect('/login');
-  const cursor = isBillingId(rawCursor) ? rawCursor : undefined;
-  if (rawCursor !== undefined && !cursor) redirect('/payments');
 
   const [dashboard, plans, orders] = await Promise.all([
     loadDashboard(token, '30d', 'current'),
-    section === 'subscriptions' ? loadBillingPlans(token) : null,
-    section === 'payments' ? loadFinancialOrders(token, cursor) : null,
+    loadBillingPlans(token),
+    filters && !filters.invalid ? loadFinancialOrders(token, filters.api) : null,
   ]);
   if (dashboard.status === 'expired' || plans?.status === 'expired' || orders?.status === 'expired') redirect('/login');
   const summary = dashboard.status === 'ready' ? dashboard.snapshot : null;
@@ -107,8 +70,12 @@ export async function BillingPage({ section, cursor: rawCursor }: {
       <Link href="/subscriptions" aria-current={section === 'subscriptions' ? 'page' : undefined}>مدیریت اشتراک‌ها</Link>
       <Link href="/payments" aria-current={section === 'payments' ? 'page' : undefined}>پرداخت‌ها</Link>
     </nav>
-    {plans?.status === 'ready' && <Plans plans={plans.data} />}
-    {orders?.status === 'ready' && <Orders orders={orders.data.items} nextCursor={orders.data.nextCursor} cursor={cursor} />}
-    {(plans?.status === 'unavailable' || orders?.status === 'unavailable') && <BillingError href={'/' + section} />}
+    {section === 'subscriptions' && (plans.status === 'ready' ? <Plans plans={plans.data} /> : <BillingError href="/subscriptions" />)}
+    {filters && <>
+      <PaymentFilters key={filters.url.toString()} filters={filters} plans={plans.status === 'ready' ? plans.data : null} />
+      {filters.invalid && <p role="alert" className={styles.message}>فیلترهای پرداخت نامعتبر هستند.</p>}
+      {orders?.status === 'ready' && <PaymentsTable data={orders.data} filters={filters} />}
+      {orders?.status === 'unavailable' && <BillingError href="/payments" />}
+    </>}
   </div>;
 }
