@@ -100,7 +100,7 @@ export type FinancialOrder = {
 };
 export type OrderPage = { items: FinancialOrder[]; page: number; pageCount: number; pageSize: number; total: number };
 
-async function loadBillingData<T>(token: string, path: string) {
+async function loadAdminData<T>(token: string, path: string) {
   try {
     const response = await apiRequest(path, { headers: bearer(token) });
     if (response.status === 401) return { status: 'expired' } as const;
@@ -113,11 +113,41 @@ async function loadBillingData<T>(token: string, path: string) {
 }
 
 export function loadBillingPlans(token: string) {
-  return loadBillingData<BillingPlan[]>(token, '/admin/subscription-plans');
+  return loadAdminData<BillingPlan[]>(token, '/admin/subscription-plans');
 }
 
 export function loadFinancialOrders(token: string, params: URLSearchParams) {
-  return loadBillingData<OrderPage>(token, '/admin/finance/orders?' + params);
+  return loadAdminData<OrderPage>(token, '/admin/finance/orders?' + params);
+}
+
+type FeedbackBase = { id: string; created_at: string };
+type FeedbackRequest = FeedbackBase & {
+  normalized_title: string; kind: 'movie' | 'series'; year: number | null;
+  status: 'pending' | 'accepted' | 'rejected'; requestCount: number;
+};
+type FeedbackReview = FeedbackBase & {
+  body: string; account_id: string; catalog_item_id: string; deleted_at: string | null;
+  moderation_status: 'pending' | 'approved' | 'rejected';
+  profilePhotoUrl?: string | null;
+  phoneNumber?: string | null;
+  releaseDate?: string | null;
+};
+
+export type FeedbackItem = FeedbackRequest | FeedbackReview;
+
+export function feedbackPhotoUrl(value: string | null | undefined) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  try {
+    const url = apiUrl(value.trim());
+    return url.origin === apiUrl('/').origin && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadFeedback(token: string, tab: 'requests' | 'reviews', params: URLSearchParams) {
+  const path = tab === 'requests' ? '/admin/content-requests' : '/admin/comments';
+  return loadAdminData<{ items: FeedbackItem[]; page: number; pageCount: number }>(token, path + '?' + params);
 }
 
 type DashboardSnapshot = {
