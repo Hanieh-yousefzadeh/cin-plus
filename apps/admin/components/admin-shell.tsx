@@ -60,11 +60,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
           title={catalogDestination.title} onClick={closeMenu}>
           <SidebarIcon name={catalogDestination.icon} /><span>{catalogDestination.title}</span>
         </Link>
-        {plannedPages.sections.map(({ title, icon, href }) => <Link key={href} href={href}
-          className={pathname === href ? 'nav-item active' : 'nav-item'} aria-current={pathname === href ? 'page' : undefined}
-          aria-label={title} title={title} onClick={closeMenu}>
-          <SidebarIcon name={icon} /><span>{title}</span>
-        </Link>)}
+        {plannedPages.sections.map(({ title, icon, href }) => {
+          const active = pathname === href || (href === '/subscriptions' && pathname === '/payments');
+          return <Link key={href} href={href}
+            className={active ? 'nav-item active' : 'nav-item'} aria-current={active ? 'page' : undefined}
+            aria-label={title} title={title} onClick={closeMenu}>
+            <SidebarIcon name={icon} /><span>{title}</span>
+          </Link>;
+        })}
         <button type="button" className="nav-item" aria-label="خروج از حساب" title="خروج از حساب" aria-haspopup="dialog"
           onClick={() => logout.current?.showModal()}><SidebarIcon name="logout" /><span>خروج از حساب</span></button>
       </nav>
