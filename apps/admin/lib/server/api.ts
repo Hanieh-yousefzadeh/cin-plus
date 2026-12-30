@@ -116,6 +116,36 @@ export function loadBillingPlans(token: string) {
   return loadAdminData<BillingPlan[]>(token, '/admin/subscription-plans');
 }
 
+export type AboutSlot = 'banner' | 'introduction' | 'features';
+export type AboutFeature = { icon: 'devices' | 'speed' | 'quality'; title: string; description: string };
+export type AboutContent = {
+  order: AboutSlot[];
+  introduction: { heading: string; body: string };
+  features: { heading: string; items: AboutFeature[] };
+};
+
+export function loadAdminAbout(token: string) {
+  return loadAdminData<{ body: string; content?: AboutContent; assets?: AboutSlot[]; lastEditedAt?: string | null }>(
+    token, '/admin/pages/about',
+  );
+}
+
+export type ContactSlot = 'banner' | 'mascot';
+export type ContactContent = { body: string; phone: string | null; email: string | null; address: string | null;
+  socialLinks: { label: string; url: string }[] };
+
+export function loadAdminContact(token: string) {
+  return loadAdminData<ContactContent & { assets?: ContactSlot[]; lastEditedAt: string | null }>(token, '/admin/pages/contact');
+}
+
+export function contactAssetUrl(slot: ContactSlot) {
+  return apiUrl('/pages/contact/assets/' + slot).href;
+}
+
+export function aboutAssetUrl(slot: AboutSlot) {
+  return apiUrl('/pages/about/assets/' + slot).href;
+}
+
 export function loadFinancialOrders(token: string, params: URLSearchParams) {
   return loadAdminData<OrderPage>(token, '/admin/finance/orders?' + params);
 }
