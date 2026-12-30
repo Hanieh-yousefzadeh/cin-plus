@@ -34,6 +34,17 @@ const requestEntry = {
   properties: { id, title, description, created_at: timestamp, requester },
 };
 
+export const feedbackPageParameters = [
+  { name: 'kind', in: 'query', schema: kind, description: 'Requires page.' },
+  { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 999999999 },
+    description: 'Use numbered pagination instead of after.' },
+  ...['from', 'to'].map(name => ({ name, in: 'query', schema: { type: 'string', format: 'date' },
+    description: 'Inclusive UTC calendar date. Requires page.' })),
+];
+export const feedbackPageProperties = {
+  page: { type: 'integer', minimum: 1 }, pageCount: { type: 'integer', minimum: 0 }, total: { type: 'integer', minimum: 0 },
+};
+
 function page(items: typeof group | typeof requestEntry) {
   return {
     type: 'object', required: ['items', 'nextCursor'],
@@ -54,8 +65,9 @@ export const contentRequestPaths = {
   '/admin/content-requests': { get: {
     summary: 'فهرست گروه‌های درخواست برای مدیر',
     description: 'ترتیب از شمار بیشتر به کمتر، سپس شناسهٔ صعودی است. شمار و رتبه با ثبت تازه تغییر می‌کند.',
-    security: adminSecurity, parameters: [after, limit],
-    responses: { ...errors, '200': jsonResponse('صفحهٔ گروه‌ها', page(group)) },
+    security: adminSecurity, parameters: [after, limit, ...feedbackPageParameters,
+      { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'accepted', 'rejected'] }, description: 'Requires page.' }],
+    responses: { ...errors, '200': jsonResponse('صفحهٔ گروه‌ها', { ...page(group), properties: { ...page(group).properties, ...feedbackPageProperties } }) },
   } },
   '/admin/content-requests/{groupId}/requests': { get: {
     summary: 'فهرست درخواست‌دهندگان یک گروه برای مدیر',

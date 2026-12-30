@@ -139,12 +139,13 @@ export function Plans({ plans }: { plans: BillingPlan[] }) {
             <label>قیمت تخفیفی (تومان) <input name="discountPriceToman" maxLength={19} inputMode="numeric"
               defaultValue={plan?.discountPriceToman ?? ''} /></label>
           </div>
-          <div className={styles.planOptions}>
+          <div className={plan ? styles.planOptions : 'grid grid-cols-2 items-start gap-2'}>
             <label>برچسب پلن <input name="badge" maxLength={80} defaultValue={plan?.badge} /></label>
             <div className={styles.iconUpload}>
-              <span>آیکون پلن (SVG)</span>
-              <output id="billing-icon-filename" dir="auto">
-                {iconName || (plan?.iconSvg ? 'آیکون قبلی ذخیره شده است' : 'فایلی انتخاب نشده است')}
+              <span>{plan ? 'آیکون پلن (SVG)' : 'آیکون پلن'}</span>
+              <output id="billing-icon-filename" dir="auto"
+                className={plan ? undefined : 'flex min-w-0 items-center self-stretch rounded-[14px] bg-[#212121] px-2'}>
+                {iconName || (plan ? (plan.iconSvg ? 'آیکون قبلی ذخیره شده است' : 'فایلی انتخاب نشده است') : '')}
               </output>
               <input hidden ref={iconInput} name="iconFile" type="file" accept=".svg,image/svg+xml"
                 onChange={event => {
@@ -161,7 +162,7 @@ export function Plans({ plans }: { plans: BillingPlan[] }) {
               <button className={styles.primary} type="button" disabled={pending} aria-describedby="billing-icon-filename"
                 onClick={() => iconInput.current?.click()}>انتخاب فایل</button>
             </div>
-            <fieldset className={styles.status}>
+            <fieldset className={plan ? styles.status : styles.status + ' col-span-2'}>
               <legend>وضعیت</legend>
               <label>فعال <input type="checkbox" role="switch" name="active" defaultChecked={plan?.isActive ?? true} /></label>
             </fieldset>

@@ -60,7 +60,7 @@ export async function BillingPage(props: { section: 'subscriptions' } | { sectio
       {cards.map(({ title, value, unit, icon, color }) => <div className="surface metric" key={title}>
         <div><dt>{title}</dt><dd>{value === null
           ? <span className="metric-unavailable">در دسترس نیست</span>
-          : <span className={unit && value === BigInt(0) ? styles.zeroAmount : undefined}>
+          : <span className={'flex items-center gap-x-2' + (unit && value === BigInt(0) ? ' ' + styles.zeroAmount : '')}>
               <bdi>{number.format(value)}</bdi>{unit && <small className={styles.unit}> {unit}</small>}
             </span>}</dd></div>
         <span className={'metric-icon ' + color}>{icon}</span>

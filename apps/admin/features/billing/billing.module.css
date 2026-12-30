@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  margin-block: clamp(16px, 1.6vw, 34px) clamp(24px, 3.4vw, 50px);
+  margin-block: clamp(16px, 1.6vw, 34px) clamp(20px, 3.4vw, 30px);
   font-size: clamp(1.125rem, 1.53vw, 1.5rem);
 }
 .metrics.metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }

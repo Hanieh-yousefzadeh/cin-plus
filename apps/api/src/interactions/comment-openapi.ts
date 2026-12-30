@@ -1,3 +1,4 @@
+import { feedbackPageParameters, feedbackPageProperties } from '../content-requests/openapi.ts';
 import { adminSecurity, jsonBody, jsonResponse, pathId } from '../catalog/openapi.ts';
 import { commentBodyLimit, commentPageSize } from './comment-input.ts';
 
@@ -68,10 +69,12 @@ export const commentPaths = {
       responses: { ...privateErrors, '204': noContent } },
   },
   '/admin/comments': { get: {
-    summary: 'فهرست مدیریتی نظرها و سابقهٔ تصمیم‌ها', security: adminSecurity, parameters: [after],
+    summary: 'فهرست مدیریتی نظرها و سابقهٔ تصمیم‌ها', security: adminSecurity, parameters: [after, ...feedbackPageParameters,
+      { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
+        description: 'Requires page. Excludes deleted comments.' }],
     responses: { ...privateErrors, '200': jsonResponse('صفحهٔ نظرها برای مدیر', {
       type: 'object', required: ['items', 'nextCursor'],
-      properties: { ...page, items: { type: 'array', maxItems: commentPageSize, items: adminEntry } },
+      properties: { ...page, ...feedbackPageProperties, items: { type: 'array', maxItems: commentPageSize, items: adminEntry } },
     }) },
   } },
   '/admin/comments/{commentId}/moderation': { patch: {

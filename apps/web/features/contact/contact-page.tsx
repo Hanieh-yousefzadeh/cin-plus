@@ -1,3 +1,4 @@
+import { contactSocialLinks } from '../../../../shared/contact-social-links';
 import Image from 'next/image';
 import { HomeIcon } from '../../components/home-icon';
 
@@ -29,20 +30,7 @@ function ContactCard({ href, label, icon }: { href: string; label: string; icon:
 }
 
 export function ContactPage({ data }: { data?: ContactData }) {
-  const socialLinks = (data?.socialLinks ?? []).flatMap(({ label, url }) => {
-    const target = URL.parse(url);
-    if (!target || !['https:', 'http:'].includes(target.protocol) || target.username || target.password) return [];
-    const host = target.hostname.toLowerCase();
-    const icon = host === 't.me' || host === 'telegram.me' ? 'telegram'
-      : host === 'instagram.com' || host === 'www.instagram.com' ? 'instagram' : 'link';
-    const username = target.pathname.split('/').filter(Boolean)[0];
-
-    return [{
-      label: `@${username}`,
-      href: target.href,
-      icon
-    } as const];
-  });
+  const socialLinks = contactSocialLinks(data?.socialLinks);
   const hasCards = socialLinks.length > 0 || data?.email || data?.phone;
   const hasMascot = data?.assets?.includes('mascot');
   return <main dir="rtl" lang="fa" className="mx-auto max-w-233 space-y-12 px-4 pt-12 pb-18 sm:px-6 md:space-y-20 md:pt-4">

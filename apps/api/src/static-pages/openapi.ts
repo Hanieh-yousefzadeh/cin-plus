@@ -40,10 +40,16 @@ const assetPath = { in: 'path', name: 'slot', required: true, schema: slot };
 const contactSlot = { type: 'string', enum: contactSlots };
 const contactAssetPath = { ...assetPath, schema: contactSlot };
 const svgContent = { 'image/svg+xml': { schema: { type: 'string', format: 'binary' } } };
-const aboutResponse = jsonResponse('دربارهٔ ما', {
+const aboutSchema = {
   type: 'object', additionalProperties: false, required: ['key', 'body'],
   properties: { key: { type: 'string', enum: ['about'] }, body, content: aboutContent,
     assets: { type: 'array', items: slot } },
+};
+const aboutResponse = jsonResponse('دربارهٔ ما', aboutSchema);
+const adminAboutResponse = jsonResponse('تنظیمات دربارهٔ ما', {
+  ...aboutSchema,
+  required: [...aboutSchema.required, 'lastEditedAt'],
+  properties: { ...aboutSchema.properties, lastEditedAt: { type: 'string', format: 'date-time', nullable: true } },
 });
 
 function pageOperations(key: PageKey, title: string) {
@@ -59,7 +65,14 @@ function pageOperations(key: PageKey, title: string) {
     } },
     ['/admin/pages/' + key]: {
       ...(key === 'about' ? { get: { summary: 'خواندن تنظیمات دربارهٔ ما', security: adminSecurity,
-        responses: { ...errors, '200': aboutResponse } } } : {}),
+        responses: { ...errors, '200': adminAboutResponse } } } : { get: {
+        summary: 'خواندن تنظیمات تماس با ما', security: adminSecurity,
+        responses: { ...errors, '200': jsonResponse(title, {
+          type: 'object', required: [...Object.keys(properties), 'lastEditedAt'],
+          properties: { ...properties, assets: { type: 'array', items: contactSlot },
+            lastEditedAt: { type: 'string', format: 'date-time', nullable: true } },
+        }) },
+      } }),
       patch: {
       summary: 'ویرایش ' + title, security: adminSecurity,
       description: key === 'contact'
