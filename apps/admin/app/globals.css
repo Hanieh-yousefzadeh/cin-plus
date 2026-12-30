@@ -173,7 +173,7 @@ h2 { font-size: 1.12rem; font-weight: 600; }
   display: flex;
   flex-wrap: wrap;
   gap: clamp(12px, 1.25vw, 24px);
-  margin-block: clamp(24px, 3.7vw, 70px) clamp(24px, 4.2vw, 80px);
+  margin-block: clamp(12px, 1.85vw, 35px) clamp(8px, 3.8vw, 22px);
 }
 .catalog-tabs a {
   display: inline-grid;
@@ -192,7 +192,7 @@ h2 { font-size: 1.12rem; font-weight: 600; }
   flex-wrap: wrap;
   gap: clamp(10px, 1.05vw, 20px);
 }
-.catalog-toolbar { justify-content: space-between; margin-bottom: clamp(20px, 2.1vw, 40px); }
+.catalog-toolbar { justify-content: space-between; margin-bottom: clamp(15px, 2.1vw, 40px); }
 .catalog-search, .catalog-genre { position: relative; max-width: 100%; }
 .catalog-search input, .catalog-genre select, .catalog-actions > * {
   min-height: clamp(44px, 3.1vw, 58px);
