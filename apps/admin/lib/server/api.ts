@@ -1,4 +1,5 @@
 import 'server-only';
+import type { PlanIconKey } from '../../../../shared/subscription-plan-icon';
 
 export const adminSessionCookie = 'cin_admin_session';
 
@@ -81,9 +82,52 @@ export async function loadAdminCatalog(token: string, kind: AdminDraftKind, filt
   }
 }
 
+export function isBillingId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
+
+export type PlanTerm = 'one_month' | 'three_months' | 'one_year';
+export type BillingPlan = {
+  id: string; name: string; term: PlanTerm; priceToman: string; isActive: boolean;
+  discountPriceToman?: string; features?: string[]; badge?: string; icon?: PlanIconKey; iconSvg?: string;
+};
+export type FinancialOrder = {
+  id: string;
+  plan_name_snapshot: string;
+  amount_snapshot: string;
+  unit_snapshot: string;
+  created_at: string;
+  status: 'pending' | 'cancelled' | 'expired' | 'paid_pending_activation' | 'completed' | 'refunded';
+  user: { deleted: true } | { deleted: false; username: string };
+};
+type OrderPage = { items: FinancialOrder[]; nextCursor: string | null };
+
+async function loadBillingData<T>(token: string, path: string) {
+  try {
+    const response = await apiRequest(path, { headers: bearer(token) });
+    if (response.status === 401) return { status: 'expired' } as const;
+    if (!response.ok) return { status: 'unavailable' } as const;
+    const data: T = await response.json();
+    return { status: 'ready', data } as const;
+  } catch {
+    return { status: 'unavailable' } as const;
+  }
+}
+
+export function loadBillingPlans(token: string) {
+  return loadBillingData<BillingPlan[]>(token, '/admin/subscription-plans');
+}
+
+export function loadFinancialOrders(token: string, cursor?: string) {
+  const params = new URLSearchParams({ limit: '25' });
+  if (cursor) params.set('cursor', cursor);
+  return loadBillingData<OrderPage>(token, '/admin/finance/orders?' + params);
+}
+
 type DashboardSnapshot = {
   admin: { username: string };
-  metrics: { siteVisits: number | null; activeSubscriptions: number; newMembers: number; publishedTitles: number };
+  metrics: { siteVisits: number | null; activeSubscriptions: number; expiredSubscriptions: number;
+    newMembers: number; publishedTitles: number };
   growth: { points: { date: string; registrations: number }[]; visits: null };
   revenue: { grossToman: string; netToman: string; previousNetToman: string;
     topPlan: { name: string; share: number } | null };

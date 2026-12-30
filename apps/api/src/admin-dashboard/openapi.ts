@@ -21,7 +21,9 @@ export const adminDashboardPaths = {
       responses: {
         200: { description: 'Live dashboard aggregates.', content: { 'application/json': { schema: record({
           admin: record({ username: { type: 'string' } }),
-          metrics: record({ siteVisits: unavailable, activeSubscriptions: count, newMembers: count, publishedTitles: count }),
+          metrics: record({ siteVisits: unavailable, activeSubscriptions: count,
+            expiredSubscriptions: { ...count, description: 'Eligible accounts with an ended, non-revoked subscription and no active subscription.' },
+            newMembers: count, publishedTitles: count }),
           growth: record({
             points: { type: 'array', items: record({ date: { type: 'string', format: 'date' }, registrations: count }) },
             visits: unavailable,

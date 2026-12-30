@@ -104,19 +104,28 @@ async function mostLiked(tx: Transaction) {
 
 export async function dashboardOverview(tx: Transaction, adminId: string, range: GrowthRange, month: RevenueMonth) {
   const admin = await tx.adminAccount.findUniqueOrThrow({ where: { id: adminId }, select: { username_key: true } });
-  const [content, active, trend, revenue, ranked] = await Promise.all([
+  const [content, subscriptions, trend, revenue, ranked] = await Promise.all([
     tx.catalogItem.count({ where: publishedTitles }),
-    tx.$queryRaw<{ subscribers: bigint }[]>`
-      SELECT count(DISTINCT period.user_id) AS subscribers
-      FROM "SubscriptionPeriod" period JOIN "UserAccount" account ON account.id = period.user_id
-      WHERE account.status = 'active' AND account.blocked_at IS NULL AND account.deleted_at IS NULL
-        AND period.revoked_at IS NULL AND period.starts_at <= CURRENT_TIMESTAMP AND period.ends_at > CURRENT_TIMESTAMP
+    tx.$queryRaw<{ active: bigint; expired: bigint }[]>`
+      WITH subscription_status AS (
+        SELECT period.user_id,
+          bool_or(period.starts_at <= CURRENT_TIMESTAMP AND period.ends_at > CURRENT_TIMESTAMP) AS active,
+          bool_or(period.ends_at <= CURRENT_TIMESTAMP) AS expired
+        FROM "SubscriptionPeriod" period JOIN "UserAccount" account ON account.id = period.user_id
+        WHERE account.status = 'active' AND account.blocked_at IS NULL AND account.deleted_at IS NULL
+          AND period.revoked_at IS NULL AND period.starts_at <= CURRENT_TIMESTAMP
+        GROUP BY period.user_id
+      )
+      SELECT count(*) FILTER (WHERE active) AS active,
+        count(*) FILTER (WHERE expired AND active IS NOT TRUE) AS expired
+      FROM subscription_status
     `,
     registrationTrend(tx, range), revenueSummary(tx, month), mostLiked(tx),
   ]);
   return {
     admin: { username: admin.username_key },
-    metrics: { siteVisits: null, activeSubscriptions: Number(active[0].subscribers),
+    metrics: { siteVisits: null, activeSubscriptions: Number(subscriptions[0].active),
+      expiredSubscriptions: Number(subscriptions[0].expired),
       newMembers: trend.reduce((sum, point) => sum + point.registrations, 0), publishedTitles: content },
     growth: { points: trend, visits: null }, revenue, mostLiked: ranked,
   };

@@ -787,12 +787,23 @@ enum SubscriptionPlanTerm {
   one_year
 }
 
+enum SubscriptionPlanIcon {
+  crown_outline
+  crown_filled
+  diamond
+}
+
 model SubscriptionPlan {
   orders      SubscriptionOrder[]
   id          String               @id @db.Uuid
   name        String
   term        SubscriptionPlanTerm
   price_toman BigInt
+  discount_price_toman BigInt?
+  features    String[]             @default([])
+  badge       String?
+  icon        SubscriptionPlanIcon?
+  icon_svg    Bytes?
   is_active   Boolean
 
   @@index([is_active])

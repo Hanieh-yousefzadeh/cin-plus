@@ -11,8 +11,16 @@ async function loadPanel(name, useState = initial => [initial, () => {}]) {
   });
   const exports = {};
   const jsx = (type, props) => ({ type, props });
+  const iconExports = {};
+  if (name === 'subscription-panel') {
+    const iconSource = await readFile(new URL('../../../shared/subscription-plan-icon.tsx', import.meta.url), 'utf8');
+    const icons = ts.transpileModule(iconSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+    runInNewContext(icons.outputText, { exports: iconExports });
+  }
   runInNewContext(outputText, { exports, URL, require: name => name === 'react/jsx-runtime' ? { jsx, jsxs: jsx }
-    : name === 'react' ? { useEffect() {}, useState, useRef: current => ({ current }) } : {} });
+    : name === 'react' ? { useEffect() {}, useState, useRef: current => ({ current }),
+      createElement: (type, props, ...children) => jsx(type, { ...props, children }) }
+    : name.endsWith('/subscription-plan-icon') ? iconExports : {} });
   return exports;
 }
 
@@ -23,12 +31,22 @@ function children(node) {
 }
 
 test('plans render the API price and reject mock checkout URLs', async () => {
-  const plans = [{ id: 'quarter', name: 'اشتراک سه‌ماهه', term: 'three_months', priceToman: '350000' }];
+  const plans = [{ id: 'quarter', name: 'اشتراک سه‌ماهه', term: 'three_months', priceToman: '350000',
+    discountPriceToman: '300000', features: ['کیفیت پخش تا 4K', 'تماشای آنلاین'], badge: 'پلن ویژه', icon: 'diamond' }];
   const { SubscriptionPanel, threeMonthPriceToman, checkoutHref } = await loadPanel('subscription-panel',
     initial => [initial ?? plans, () => {}]);
   assert.equal(threeMonthPriceToman, '350000');
-  const text = children(SubscriptionPanel()).join(' ');
-  assert.match(text, /اشتراک سه‌ماهه\s+۳۵۰٬۰۰۰\s+تومان/);
+  const panel = SubscriptionPanel();
+  const text = children(panel).join(' ');
+  function iconChoices(node) {
+    if (Array.isArray(node)) return node.flatMap(iconChoices);
+    if (!node?.props) return [];
+    return node.props['data-plan-icon'] ? [node.props['data-plan-icon']] : iconChoices(node.props.children);
+  }
+  assert.deepEqual(Array.from(iconChoices(panel)), ['diamond']);
+  assert.match(text, /پلن ویژه\s+اشتراک سه‌ماهه\s+۳۵۰٬۰۰۰\s+۳۰۰٬۰۰۰\s+تومان/);
+  assert.match(text, /کیفیت پخش تا 4K.*تماشای آنلاین/);
+  assert.doesNotMatch(text, /اشتراک یک‌ماهه|دسترسی به هزاران فیلم/);
   assert.equal(checkoutHref('https://checkout.cin-plus.test/payment/mock'), null);
   assert.equal(checkoutHref('http://real.example.org/pay'), null);
   assert.equal(checkoutHref('https://real.example.org/pay'), 'https://real.example.org/pay');
@@ -40,7 +58,20 @@ test('empty plans keep all three purchase buttons visible and omit the empty-pla
   assert.match(text, /اشتراک یک‌ماهه.*اشتراک سه‌ماهه\s+۳۵۰٬۰۰۰\s+تومان.*اشتراک یک‌ساله/);
   assert.equal((text.match(/پیش‌نمایش · فعلاً قابل خرید نیست/g) ?? []).length, 3);
   assert.doesNotMatch(text, /هنوز طرح اشتراک فعالی وجود ندارد/);
+  assert.doesNotMatch(text, /کیفیت پخش تا 4K|دوبله و زیرنویس|تماشای آنلاین/);
   assert.equal((text.match(/خرید اشتراک/g) ?? []).length, 3);
+});
+
+test('the account panel renders uploaded plan SVGs as images', async () => {
+  const iconSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32"/></svg>').toString('base64');
+  const plans = [{ id: 'monthly', name: 'اشتراک یک‌ماهه', term: 'one_month', priceToman: '250000', icon: 'crown_outline', iconSvg }];
+  const { SubscriptionPanel } = await loadPanel('subscription-panel', initial => [initial ?? plans, () => {}]);
+  function imageSource(node) {
+    if (Array.isArray(node)) return node.map(imageSource).find(Boolean);
+    if (!node?.props) return;
+    return node.type === 'img' ? node.props.src : imageSource(node.props.children);
+  }
+  assert.equal(imageSource(SubscriptionPanel()), 'data:image/svg+xml;base64,' + iconSvg);
 });
 
 test('private comments display an unavailable state', async () => {
