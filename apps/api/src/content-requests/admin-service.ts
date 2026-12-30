@@ -6,21 +6,32 @@ import type { groupPage, requestDecision } from './input.ts';
 
 type GroupSummary = Pick<ContentRequestGroup, 'id' | 'normalized_title' | 'kind' | 'year' | 'status' | 'created_at' | 'decided_at'>;
 
-export async function listRequestGroups(tx: Transaction, { after, limit }: ReturnType<typeof groupPage>) {
+export async function listRequestGroups(tx: Transaction, { after, limit, page, from, to, kind, status }: ReturnType<typeof groupPage>) {
+  const total = page === undefined ? undefined : await tx.contentRequestGroup.count({
+    where: { created_at: { gte: from, lt: to }, kind, status },
+  });
+  const pageCount = total === undefined ? 0 : Math.ceil(total / limit);
+  const current = page === undefined ? undefined : Math.min(page, Math.max(1, pageCount));
   const rows = await tx.$queryRaw<(GroupSummary & { count: bigint })[]>`
     SELECT * FROM (
       SELECT g.id, g.normalized_title, g.kind, g.year, g.status, g.created_at, g.decided_at, count(r.id) AS count
       FROM "ContentRequestGroup" g LEFT JOIN "ContentRequest" r ON r.group_id = g.id
+      WHERE (${from ?? null}::timestamptz IS NULL OR g.created_at >= ${from ?? null}::timestamptz)
+        AND (${to ?? null}::timestamptz IS NULL OR g.created_at < ${to ?? null}::timestamptz)
+        AND (${kind ?? null}::"ContentRequestKind" IS NULL OR g.kind = ${kind ?? null}::"ContentRequestKind")
+        AND (${status ?? null}::"ContentRequestStatus" IS NULL OR g.status = ${status ?? null}::"ContentRequestStatus")
       GROUP BY g.id
     ) groups
     WHERE ${after?.id ?? null}::uuid IS NULL OR count < ${after?.count ?? null}::bigint
       OR (count = ${after?.count ?? null}::bigint AND id > ${after?.id ?? null}::uuid)
     ORDER BY count DESC, id ASC
-    LIMIT ${limit + 1}
+    LIMIT ${current === undefined ? limit + 1 : limit}
+    OFFSET ${current === undefined ? 0 : (current - 1) * limit}
   `;
   const last = rows[limit - 1];
   return {
     items: rows.slice(0, limit).map(({ count, ...group }) => ({ ...group, requestCount: Number(count) })),
+    ...(current === undefined ? {} : { page: current, pageCount, total }),
     nextCursor: rows.length > limit ? `${last.count}:${last.id}` : null,
   };
 }

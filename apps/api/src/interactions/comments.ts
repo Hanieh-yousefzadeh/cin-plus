@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { CatalogError } from '../catalog/input.ts';
 import { missing } from '../catalog/service.ts';
 import type { Database, Transaction } from '../user-auth/service.ts';
-import { commentPageSize, type commentCursor, type commentInput, type moderationDecision } from './comment-input.ts';
+import { commentPageSize, type adminCommentPage, type commentCursor, type commentInput, type moderationDecision } from './comment-input.ts';
 import { lockInteractionTarget, visibleWork } from './service.ts';
 
 const approved = { moderation_status: 'approved', deleted_at: null } as const;
@@ -70,7 +70,23 @@ export function listPublicComments(db: Database, item: string, cursor: ReturnTyp
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-export async function listAdminComments(db: Database, cursor: ReturnType<typeof commentCursor>) {
+export async function listAdminComments(db: Database, { page, from, to, kind, status, cursor }: ReturnType<typeof adminCommentPage>) {
+  if (page !== undefined) return db.$transaction(async tx => {
+    const where = {
+      created_at: { gte: from, lt: to },
+      catalog_kind: kind,
+      moderation_status: status,
+      ...(status === undefined ? {} : { deleted_at: null }),
+    };
+    const total = await tx.comment.count({ where });
+    const pageCount = Math.ceil(total / commentPageSize);
+    const current = Math.min(page, Math.max(1, pageCount));
+    const items = await tx.comment.findMany({
+      where, orderBy: [...newest], skip: (current - 1) * commentPageSize, take: commentPageSize,
+      select: { ...publicFields, account_id: true, catalog_item_id: true, moderation_status: true, deleted_at: true },
+    });
+    return { items, page: current, pageCount, total, nextCursor: null };
+  }, { isolationLevel: 'RepeatableRead' });
   return resultPage(await db.comment.findMany({
     where: before(cursor), orderBy: [...newest], take: commentPageSize + 1,
     select: { ...publicFields, catalog_item_id: true, parent_id: true, account_id: true,

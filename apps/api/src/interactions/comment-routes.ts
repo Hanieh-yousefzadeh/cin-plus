@@ -4,7 +4,7 @@ import { fields, uuid } from '../catalog/input.ts';
 import { endpoint } from '../catalog/routes.ts';
 import { catalogWrite } from '../catalog/service.ts';
 import { requireUserSession } from '../user-auth/routes.ts';
-import { commentCursor, commentInput, moderationDecision } from './comment-input.ts';
+import { adminCommentPage, commentCursor, commentInput, moderationDecision } from './comment-input.ts';
 import { changeCommentLike, createComment, deleteOwnComment, listAdminComments, listPublicComments, moderateComment } from './comments.ts';
 import { handleBodyError, noStore, rejectBody } from './routes.ts';
 import { asUser } from './service.ts';
@@ -48,7 +48,7 @@ catalogCommentRouter.use(handleBodyError);
 adminCommentRouter.use(noStore, requireAdminSession);
 adminCommentRouter.get('/', endpoint(async (db, request, response) => {
   rejectBody(request);
-  response.json(await listAdminComments(db, commentCursor(request.query)));
+  response.json(await listAdminComments(db, adminCommentPage(request.query)));
 }));
 adminCommentRouter.patch('/:commentId/moderation', json, endpoint(async (db, request, response) => {
   fields(request.query, []);
