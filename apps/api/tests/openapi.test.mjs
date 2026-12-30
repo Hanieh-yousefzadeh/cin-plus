@@ -69,5 +69,9 @@ test('OpenAPI separates private image and admin operations from public catalog a
   assert.deepEqual(paths['/me/subscription-orders/{orderId}/cancel'].post.security, [{ userBearer: [] }]);
   const plans = paths['/subscription-plans'].get;
   assert.deepEqual(plans.security, []);
-  assert.deepEqual(plans.responses['200'].content['application/json'].schema.items.properties.priceToman.type, 'string');
+  const fields = plans.responses['200'].content['application/json'].schema.items.properties;
+  assert.equal(fields.priceToman.type, 'string');
+  assert.equal(fields.discountPriceToman.type, 'string');
+  assert.equal(fields.features.items.type, 'string');
+  assert.equal(fields.badge.type, 'string');
 });

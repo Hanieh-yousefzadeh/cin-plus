@@ -41,8 +41,8 @@ async function persistSubscriptionOrder(tx: Transaction, userId: string, input: 
   if (previous) return replay(previous);
 
   // The manager's UPDATE takes a conflicting row lock before invalidating pending orders.
-  const [plan] = await tx.$queryRaw<Pick<SubscriptionPlan, 'id' | 'name' | 'term' | 'price_toman' | 'is_active'>[]>`
-    SELECT id, name, term, price_toman, is_active
+  const [plan] = await tx.$queryRaw<Pick<SubscriptionPlan, 'id' | 'name' | 'term' | 'price_toman' | 'discount_price_toman' | 'is_active'>[]>`
+    SELECT id, name, term, price_toman, discount_price_toman, is_active
     FROM "SubscriptionPlan" WHERE id = ${input.planId}::uuid FOR SHARE
   `;
   if (!plan) throw new CatalogError(404, 'Subscription plan not found.');
@@ -70,7 +70,7 @@ async function persistSubscriptionOrder(tx: Transaction, userId: string, input: 
 
   const order = await tx.subscriptionOrder.create({ data: {
     id: randomUUID(), user_id: userId, plan_id: plan.id, plan_name_snapshot: plan.name,
-    term_snapshot: plan.term, amount_snapshot: plan.price_toman, unit_snapshot: 'toman', status: 'pending',
+    term_snapshot: plan.term, amount_snapshot: plan.discount_price_toman ?? plan.price_toman, unit_snapshot: 'toman', status: 'pending',
     created_at: clock.now, payment_start_deadline: new Date(clock.now.getTime() + startWindowMs),
   } });
   await tx.idempotencyRecord.update({ where: { id: recordId }, data: { status: 'completed', order_id: order.id } });
