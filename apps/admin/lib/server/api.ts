@@ -116,6 +116,43 @@ export function loadBillingPlans(token: string) {
   return loadAdminData<BillingPlan[]>(token, '/admin/subscription-plans');
 }
 
+export type HomepageCard = { id: string; title: string; kind: 'movie' | 'series' | 'episode';
+  imageKey: string | null; genres?: string[] };
+type HomepageSection = { id: string; title: string; itemIds: string[] };
+export type HomepageCollection = { id: string; slug: string; title: string; publishedAt: string | null; bannerKey: string | null;
+  revision: number; homepageBannerVisible: boolean };
+
+export function loadAdminHomepage(token: string) {
+  return loadAdminData<{ slider: string[]; recommendations: string[]; sections: HomepageSection[];
+    stars: string[]; comingSoon: string[] }>(token, '/admin/homepage');
+}
+
+export function loadHomepagePreview(token: string) {
+  return loadAdminData<{ slider: HomepageCard[]; recommendations: HomepageCard[];
+    sections: { id: string; title: string; items: HomepageCard[] }[];
+    stars: { id: string; firstName: string; lastName: string; homepageDisplayName?: string | null; imageKey: string | null }[];
+    comingSoon: HomepageCard[] }>(token, '/homepage');
+}
+
+export function loadHomepageCollections(token: string) {
+  return loadAdminData<{ collections: HomepageCollection[] }>(token, '/admin/catalog/collections');
+}
+
+export function homepageArtwork(kind: 'item' | 'person' | 'backdrop', id: string) {
+  return apiUrl('/catalog/' + (kind === 'person' ? 'people/' : 'items/') + id + (kind === 'backdrop' ? '/backdrop' : '/image')).href;
+}
+
+export function homepageCollectionBanner(id: string) {
+  return apiUrl('/catalog/collections/' + id + '/banner').href;
+}
+
+export function loadHomepagePeople(token: string, q: string, offset: number) {
+  const params = new URLSearchParams({ q, limit: '24', offset: String(offset) });
+  return loadAdminData<{ people: { id: string; displayName: string; imageKey: string | null }[]; total: number }>(
+    token, '/catalog/people?' + params,
+  );
+}
+
 export type AboutSlot = 'banner' | 'introduction' | 'features';
 export type AboutFeature = { icon: 'devices' | 'speed' | 'quality'; title: string; description: string };
 export type AboutContent = {

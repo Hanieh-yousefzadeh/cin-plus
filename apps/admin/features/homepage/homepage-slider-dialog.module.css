@@ -1,0 +1,52 @@
+.dialog {
+  width: min(720px, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  overflow-y: auto;
+  border: 0;
+  border-radius: 1rem;
+  color: #fff;
+  background: #181818;
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.select {
+  appearance: none;
+  padding-inline-end: 2.5rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: left .875rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem;
+}
+
+@media (min-width: 64rem) and (max-height: 48rem) {
+  .dialog {
+    padding-block: 1rem;
+  }
+}
+
+.preview {
+  position: relative;
+  display: grid;
+  inline-size: min(100%, 400px);
+  margin-inline: auto;
+  aspect-ratio: 573 / 248;
+  place-items: center;
+  overflow: hidden;
+  border-radius: .75rem;
+  background: #202229;
+}
+
+.field {
+  min-block-size: 2.75rem;
+  margin: 0;
+  padding: .625rem .75rem;
+  border: 1px solid #fff;
+  border-radius: .75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
