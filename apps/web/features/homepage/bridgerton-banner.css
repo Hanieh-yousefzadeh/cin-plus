@@ -99,3 +99,47 @@
     margin-block-start: .55cqw;
   }
 }
+
+/* Fill the admin frame with a proportional crop that favors the main portraits. */
+.bridgerton-banner[data-banner-preview] {
+  background: #1c1c21;
+}
+
+.bridgerton-banner[data-banner-preview] .bridgerton-banner-art {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: 106%;
+  object-fit: cover;
+  object-position: 28% center;
+}
+
+/* Use the desktop overlay at the width of the admin card. */
+.bridgerton-banner[data-banner-preview] .bridgerton-banner-copy {
+  position: absolute;
+  inset-block: 20.76% 0;
+  inset-inline-start: 3.75%;
+  width: 23.9%;
+  align-content: end;
+  gap: 1.25cqw;
+  padding: 0 0 3.75cqw;
+}
+
+.bridgerton-banner[data-banner-preview] .bridgerton-banner-copy h2 {
+  margin: 0;
+  font-size: 2.8cqw;
+}
+
+.bridgerton-banner[data-banner-preview] .bridgerton-banner-copy p {
+  margin: 0;
+  font-size: 1.24cqw;
+}
+
+.bridgerton-banner[data-banner-preview] .bridgerton-banner-cta {
+  min-height: 4.38cqw;
+  margin-block-start: .55cqw;
+  padding: 0;
+  border-radius: .9cqw;
+  font-size: 1.47cqw;
+  cursor: inherit;
+}
