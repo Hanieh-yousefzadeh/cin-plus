@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { collectionOrder, collectionPage, saveCollectionOrder } from '../src/catalog/collections.ts';
+import { collectionOrder, collectionPage, collectionUpdate, saveCollectionOrder } from '../src/catalog/collections.ts';
 import { openApiDocument } from '../src/openapi.ts';
 
 test('collection validation rejects malformed pages, duplicate normalized IDs and client positions', () => {
@@ -61,9 +61,22 @@ test('membership writes retain requested order and use the published movie/serie
   assert.equal(saved.length, 2);
 });
 
+test('banner visibility can change independently of membership, publication, and artwork', () => {
+  for (const visible of [false, true]) {
+    const update = collectionUpdate({ revision: 4, homepageBannerVisible: visible });
+    assert.equal(update.revision, 4);
+    assert.deepEqual(JSON.parse(JSON.stringify(update.data)), { homepage_banner_visible: visible });
+  }
+  for (const value of [null, 'false', 0, []]) {
+    assert.throws(() => collectionUpdate({ revision: 4, homepageBannerVisible: value }), { status: 400 });
+  }
+  assert.throws(() => collectionUpdate({ revision: 4, bannerKey: null }), { status: 400 });
+});
+
 test('OpenAPI declares public and authenticated collection operations', () => {
   const { paths } = openApiDocument;
   assert.ok(paths['/catalog/collections/{slug}'].get.responses['200']);
   assert.deepEqual(paths['/admin/catalog/collections/{id}/items'].put.security, [{ adminBearer: [] }]);
   assert.ok(paths['/admin/catalog/collections/{id}/items'].put.responses['409']);
+  assert.deepEqual(paths['/admin/catalog/collections/{id}'].patch.security, [{ adminBearer: [] }]);
 });

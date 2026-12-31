@@ -69,7 +69,8 @@ h2 { font-size: 1.12rem; font-weight: 600; }
   --sidebar-icon-size: 22px;
   --sidebar-ink: #e6e6e6;
   --sidebar-tile-angle: 137deg;
-  position: relative;
+  position: sticky;
+  inset-block-start: 0;
   z-index: 2;
   grid-area: 1 / 1;
   align-self: start;
@@ -110,14 +111,14 @@ h2 { font-size: 1.12rem; font-weight: 600; }
 
 .sidebar-toggle {
   min-height: clamp(44px, 2.6vw, 50px);
-  margin-block-end: clamp(22px, 1.935vw, 37px);
+  margin-block-end:clamp(25px, 1.935vw, 30px);
   padding: 0;
   border: 0;
   background: transparent;
   transition: margin-block-end var(--sidebar-motion);
 }
-[data-expanded="true"] .sidebar-toggle { margin-block-end: clamp(24px, 2.85vw, 55px); }
-.sidebar nav { display: grid; gap: clamp(14px, 1.57vw, 30px); }
+[data-expanded="true"] .sidebar-toggle { margin-block-end: clamp(25px, 2.85vw, 30px); }
+.sidebar nav { display: grid; gap: clamp(12px, 1.57vw, 20px); }
 .nav-item svg, .sidebar-toggle svg { flex: none; }
 .nav-item svg { width: var(--sidebar-icon-size); height: var(--sidebar-icon-size); }
 .nav-item svg [fill]:not([fill="none"]) { fill: var(--sidebar-ink); }
@@ -742,7 +743,7 @@ h2 { font-size: 1.12rem; font-weight: 600; }
   .sidebar { --sidebar-inset: 6px; position: sticky; top: 0; padding: 12px var(--sidebar-inset); max-height: 100dvh; overflow: auto; }
   .sidebar .brand { width: 40px; }
   .sidebar nav { gap: 9px; }
-  .sidebar-toggle { margin-block-end: 14px; }
+  .sidebar-toggle { margin-block-end: 10px; }
   [data-expanded="true"] .sidebar {
     width: min(228px, 80vw);
   }

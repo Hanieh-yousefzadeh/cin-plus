@@ -230,6 +230,7 @@ model Collection {
   title        String
   description  String?
   banner_key   String?
+  homepage_banner_visible Boolean @default(true)
   published_at DateTime?        @db.Timestamptz(6)
   deleted_at   DateTime?        @db.Timestamptz(6)
   revision     Int              @default(0)

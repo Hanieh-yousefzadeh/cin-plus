@@ -39,10 +39,18 @@ function metadata(input: Record<string, unknown>) {
   };
 }
 
+export function collectionUpdate(input: unknown) {
+  const update = fields(input, ['title', 'description', 'revision', 'homepageBannerVisible']);
+  const { homepageBannerVisible } = update;
+  if (!('title' in update) && !('description' in update) && !('homepageBannerVisible' in update)) invalid();
+  if (homepageBannerVisible !== undefined && typeof homepageBannerVisible !== 'boolean') invalid();
+  return { revision: number(update.revision), data: { ...metadata(update), homepage_banner_visible: homepageBannerVisible } };
+}
+
 function summary(row: { id: string; slug: string; title: string; description: string | null; banner_key: string | null;
-  published_at: Date | null; revision: number }) {
+  published_at: Date | null; revision: number; homepage_banner_visible: boolean }) {
   return { id: row.id, slug: row.slug, title: row.title, description: row.description, bannerKey: row.banner_key,
-    publishedAt: row.published_at, revision: row.revision };
+    publishedAt: row.published_at, revision: row.revision, homepageBannerVisible: row.homepage_banner_visible };
 }
 
 async function detail(tx: Transaction, id: string) {
@@ -102,10 +110,7 @@ adminCollectionsRouter.get('/:id', endpoint(async (db, request, response) => {
 adminCollectionsRouter.patch('/:id', json, endpoint(async (db, request, response) => {
   fields(request.query, []);
   const id = uuid(request.params.id);
-  const input = fields(request.body, ['title', 'description', 'revision']);
-  if (!('title' in input) && !('description' in input)) invalid();
-  const revision = number(input.revision);
-  const data = metadata(input);
+  const { revision, data } = collectionUpdate(request.body);
   response.json(await catalogWrite(db, response.locals.adminSession, async tx => {
     await claimRevision(tx, id, revision);
     await tx.collection.update({ where: { id }, data });
@@ -155,7 +160,7 @@ publicCollectionsRouter.get('/:slug', noStore, endpoint(async (db, request, resp
       path: '/catalog/' + (item.kind === 'movie' ? 'movies' : 'series') + '/' + urlSegment(item.urls[0].slug_key),
       genres: item.genres.map(({ genre }) => ({ id: genre.id, name: genre.name })),
     }));
-    const { id, slug: collectionSlug, title, description, bannerKey, publishedAt } = summary(row);
-    return { collection: { id, slug: collectionSlug, title, description, bannerKey, publishedAt }, items, total };
+    const { id, slug: collectionSlug, title, description, bannerKey, publishedAt, homepageBannerVisible } = summary(row);
+    return { collection: { id, slug: collectionSlug, title, description, bannerKey, publishedAt, homepageBannerVisible }, items, total };
   }, { isolationLevel: 'RepeatableRead' }));
 }));

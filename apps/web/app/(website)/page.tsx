@@ -1,4 +1,5 @@
-import { loadHomepage, loadRecentShelf, type Card } from '../../features/homepage/api';
+import { homepageCollections, homepageCollectionOrder } from '../../../../shared/homepage-collections';
+import { apiUrl, loadHomepage, loadRecentShelf, type Card } from '../../features/homepage/api';
 import { Artwork } from '../../features/homepage/artwork';
 import { Hero } from '../../features/homepage/hero';
 import { RecentShelf } from '../../features/homepage/recent-movies';
@@ -29,8 +30,25 @@ function Shelf({ title, items }: { title: string; items: Card[] }) {
   </section>;
 }
 
+async function loadCollectionBanner(slug: typeof homepageCollectionOrder[number]) {
+  try {
+    const response = await fetch(apiUrl('/catalog/collections/' + slug + '?limit=1'), {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return undefined;
+    const data: { collection?: { id: string; bannerKey: string | null; homepageBannerVisible: boolean } } = await response.json();
+    if (data.collection?.homepageBannerVisible === false) return { visible: false };
+    if (data.collection?.bannerKey) return { visible: true, image: '/assets/collections/' + data.collection.id };
+  } catch {
+    return undefined;
+  }
+}
+
 export default async function Home() {
-  const [data, recentMovies, recentSeries] = await Promise.all([loadHomepage(), loadRecentShelf('movie'), loadRecentShelf('series')]);
+  const [data, recentMovies, recentSeries, marvelBanner, bridgertonBanner] = await Promise.all([
+    loadHomepage(), loadRecentShelf('movie'), loadRecentShelf('series'),
+    loadCollectionBanner(homepageCollections.marvel), loadCollectionBanner(homepageCollections.bridgerton),
+  ]);
   const hasContent = recentMovies?.length || recentSeries?.length || (data && (data.slider.length || data.stars.length || data.recommendations.length || data.comingSoon?.length
     || data.sections.some(section => section.items.length)));
   return <>
@@ -44,9 +62,9 @@ export default async function Home() {
       {data && !hasContent && <p role="status" className="mx-auto max-w-7xl">هنوز محتوایی برای صفحهٔ اصلی منتشر نشده است.</p>}
       {data && <Hero items={data.slider} />}
       <div className="mx-auto max-w-7xl"><RecentShelf items={recentMovies} title={recentMovies?.[0]?.shelfTitle ?? recentMoviesTitle} kind="movie" /></div>
-      <CollectionBanner />
+      {marvelBanner?.visible !== false && <CollectionBanner image={marvelBanner?.image} />}
       <div className="mx-auto max-w-7xl"><RecentShelf items={recentSeries} title={recentSeries?.[0]?.shelfTitle ?? recentSeriesTitle} kind="series" /></div>
-      <BridgertonBanner />
+      {bridgertonBanner?.visible !== false && <BridgertonBanner image={bridgertonBanner?.image} />}
       {data && <div className="mx-auto max-w-7xl space-y-12 sm:space-y-16 lg:space-y-26">
         {data.sections
           .map(section => <Shelf key={section.id} title={section.title} items={section.items} />)}

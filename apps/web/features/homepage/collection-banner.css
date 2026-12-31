@@ -187,3 +187,80 @@
     justify-self: start;
   }
 }
+
+.collection-banner[data-banner-preview] {
+  --marvel-preview-height: 39.25cqw;
+  padding-block-start: 0;
+}
+
+.collection-banner[data-banner-preview]::before {
+  inset: auto 0 0;
+  height: var(--marvel-preview-height);
+  border-radius: 1.25cqw;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-card {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  display: grid;
+  height: var(--marvel-preview-height);
+  min-height: 0;
+  align-items: center;
+  border-radius: 1.25cqw;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-surface {
+  top: auto;
+  height: 24.5cqw;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-surface::after {
+  background: linear-gradient(to left, rgb(8 9 19 / 77%), transparent 58%);
+}
+
+.collection-banner[data-banner-preview] .collection-banner-galaxy {
+  width: 48cqw;
+  height: 100cqw;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-collage {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  overflow: visible;
+  clip-path: inset(-10% 0 0 round 0 0 0 1.25cqw);
+}
+
+.collection-banner[data-banner-preview] .collection-banner-copy {
+  align-self: end;
+  width: 33%;
+  min-width: 0;
+  gap: 1cqw;
+  padding: 0 3.75cqw 3.75cqw;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-copy h2 {
+  margin: 0;
+  font-size: 1.85cqw;
+  line-height: 1.65;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-copy h2 span {
+  display: block;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-copy p {
+  margin: 0;
+  font-size: 1.28cqw;
+  line-height: 1.8;
+}
+
+.collection-banner[data-banner-preview] .collection-banner-cta {
+  width: 100%;
+  min-height: 4.4cqw;
+  border-radius: .9cqw;
+  font-size: 1.4cqw;
+  cursor: inherit;
+}

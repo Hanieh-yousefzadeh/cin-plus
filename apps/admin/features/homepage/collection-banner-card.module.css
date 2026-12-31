@@ -1,0 +1,34 @@
+.preview {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: end center;
+  aspect-ratio: 1280 / 448;
+  container-type: inline-size;
+}
+
+.marvel {
+  width: 100%;
+  aspect-ratio: 1280 / 448;
+}
+
+.marvel > :global(.collection-banner) {
+  height: 100%;
+}
+
+.bridgerton {
+  width: min(100%, calc(35cqw * var(--artwork-ratio)));
+}
+
+.bridgerton :global(.bridgerton-banner[data-banner-preview]) {
+  background: transparent;
+}
+
+.bridgerton :global(.bridgerton-banner[data-banner-preview])::before {
+  content: none;
+}
+
+.bridgerton :global(.bridgerton-banner[data-banner-preview] .bridgerton-banner-art) {
+  position: static;
+  height: auto;
+  object-fit: contain;
+}

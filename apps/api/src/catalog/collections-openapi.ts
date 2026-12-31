@@ -6,10 +6,11 @@ const slug = { type: 'string', minLength: 1, maxLength: 100 };
 const title = { type: 'string', minLength: 1, maxLength: 250 };
 const description = { type: 'string', nullable: true, maxLength: 1600 };
 const revision = { type: 'integer', minimum: 0, maximum: 2147483647 };
+const homepageBannerVisible = { type: 'boolean' };
 const itemIds = { type: 'array', uniqueItems: true, maxItems: collectionItemLimit, items: id };
 const object = (properties: object) => ({ type: 'object', properties, required: Object.keys(properties) });
 const collection = { id, slug, title, description, bannerKey: { type: 'string', nullable: true },
-  publishedAt: { type: 'string', format: 'date-time', nullable: true } };
+  publishedAt: { type: 'string', format: 'date-time', nullable: true }, homepageBannerVisible };
 const adminCollection = { ...collection, revision };
 const adminDetail = jsonResponse('مجموعه', object({ ...adminCollection, itemIds }));
 const admin = { security: adminSecurity };
@@ -26,7 +27,7 @@ export const collectionPaths = {
   },
   [adminPath + '/{id}']: {
     get: { ...byId, summary: 'مشخصات و ترتیب آثار مجموعه', responses: changed },
-    patch: { ...byId, summary: 'ویرایش مجموعه', requestBody: jsonBody({ title, description, revision }, ['revision']), responses: changed },
+    patch: { ...byId, summary: 'ویرایش مجموعه', requestBody: jsonBody({ title, description, revision, homepageBannerVisible }, ['revision']), responses: changed },
   },
   [adminPath + '/{id}/publish']: { post: { ...byId, summary: 'انتشار مجموعه',
     requestBody: jsonBody({ revision }, ['revision']), responses: changed } },
