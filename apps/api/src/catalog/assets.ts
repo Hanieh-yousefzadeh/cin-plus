@@ -13,6 +13,7 @@ import { catalogWrite, lockItem, lockSeason, missing, rejectDeleted } from './se
 const assets = [
   { scope: 'items', writePath: '/items/:id/image', readPath: '/items/:id/image' },
   { scope: 'backdrops', writePath: '/items/:id/backdrop', readPath: '/items/:id/backdrop' },
+  { scope: 'collections', writePath: '/collections/:id/banner', readPath: '/collections/:id/banner' },
   { scope: 'people', writePath: '/people/:id/image', readPath: '/people/:id/image' },
   { scope: 'seasons', writePath: '/seasons/:id/image', readPath: '/seasons/:id/image' },
   { scope: 'trailers', writePath: '/items/:id/trailer-file', readPath: '/items/:id/trailer' },
@@ -20,6 +21,9 @@ const assets = [
 type Scope = (typeof assets)[number]['scope'];
 
 async function publicKey(db: Database, scope: Scope, id: string) {
+  if (scope === 'collections') return (await db.collection.findFirst({
+    where: { id, published_at: { not: null }, deleted_at: null }, select: { banner_key: true },
+  }))?.banner_key;
   if (scope === 'people') return (await db.person.findUnique({ where: { id }, select: { image_key: true } }))?.image_key;
   if (scope === 'seasons') return (await db.season.findFirst({
     where: { id, ...rootVisible, series: { item: { ...rootVisible, kind: 'series' } } },
@@ -61,7 +65,13 @@ export function createCatalogAssetRouters(storage?: MediaStorage) {
       const id = uuid(request.params.id);
       await storeAsset(configuredAssetStorage(storage), request, response, scope, id, (key, markWritten) =>
         catalogWrite(db, response.locals.adminSession, async tx => {
-          if (scope === 'people') {
+          if (scope === 'collections') {
+            const updated = await tx.collection.updateMany({
+              where: { id, deleted_at: null },
+              data: { banner_key: key, revision: { increment: 1 } },
+            });
+            if (!updated.count) missing();
+          } else if (scope === 'people') {
             const updated = await tx.person.updateMany({ where: { id }, data: { image_key: key } });
             if (!updated.count) missing();
           } else if (scope === 'seasons') {
