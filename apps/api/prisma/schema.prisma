@@ -383,6 +383,7 @@ model UploadSession {
   part_bytes         Int
   edition_kind       String
   subtitle_source_id String?      @db.Uuid
+  requested_resolutions Int[]    @default([])
   status             String
   created_at         DateTime     @default(now()) @db.Timestamptz(6)
   expires_at         DateTime     @db.Timestamptz(6)

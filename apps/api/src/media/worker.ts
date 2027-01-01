@@ -14,7 +14,7 @@ export async function processNext(db: Database, storage: MediaStorage, capacity:
   const lease = await claimJob(db, capacity, leaseMs);
   if (!lease) return false;
   const job = await db.processingJob.findUniqueOrThrow({ where: { id: lease.id },
-    include: { release: { include: { source: true, subtitle: true } } } });
+    include: { release: { include: { source: { include: { upload: { select: { requested_resolutions: true } } } }, subtitle: true } } } });
   const abort = new AbortController();
   const signal = stopping ? AbortSignal.any([abort.signal, stopping]) : abort.signal;
   let pulse: Promise<void> | undefined;
@@ -28,10 +28,12 @@ export async function processNext(db: Database, storage: MediaStorage, capacity:
     if (job.release.status === 'superseded') throw new Error('Media release is no longer active.');
     if (job.resolution === null) {
       const { height, duration } = await probe(storage, job.release.source.object_key, signal);
+      const requested = job.release.source.upload.requested_resolutions;
+      const resolutions = videoResolutions.filter(resolution => resolution <= height && (!requested.length || requested.includes(resolution)));
+      if (requested.length && !resolutions.length) throw new Error('Selected video resolutions exceed source height.');
       if (!signal.aborted) await finishJob(db, lease, async tx => {
         const release = await tx.mediaRelease.findUniqueOrThrow({ where: { id: job.release_id } });
         if (release.status === 'superseded') throw new Error('Media release is no longer active.');
-        const resolutions = videoResolutions.filter(resolution => resolution <= height);
         for (const resolution of resolutions) {
           await tx.qualityOutput.upsert({
             where: { release_id_resolution: { release_id: job.release_id, resolution } },
