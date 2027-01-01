@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { readPlaybackQuality } from '../../../shared/playback-settings.ts';
 
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 
@@ -49,21 +50,44 @@ test('episode navigation selects the exact item and carries its edition to other
       redirect: path => { throw Error('unexpected redirect: ' + path); },
     },
     '../homepage/api': { apiUrl: path => path },
+    '../../../../shared/playback-settings': { readPlaybackQuality },
   }, {
     fetch: async path => {
       if (path === route) return Response.json({ seasonNumber: 1, episodes });
       if (path === route + '/episodes/second') return Response.json({ id: 'second' });
       if (path === '/catalog/series/show') return Response.json({ id: 'show', title: 'The Show', hasTrailer: false });
+      if (path === '/playback-settings') return Response.json({ movies: 1080, series: 720 });
       return new Response(null, { status: 404 });
     },
   });
   const context = await data.loadEpisodePlayer('show', 'season-1', 'second', 'original_fa_burned');
   assert.equal(context.id, 'second');
+  assert.equal(context.defaultQuality, 720);
   assert.equal(context.season.number, 1);
   assert.equal(context.backHref, '/series/show?season=season-1#episode-second');
   assert.deepEqual(Array.from(context.season.episodes, item => item.href),
     episodes.map(item => item.path.slice('/catalog'.length) + '?edition=original_fa_burned'));
   await assert.rejects(data.loadTitlePlayer('series', 'show', true), /not found/);
+});
+
+test('movie playback receives the saved default and falls back when it is unavailable', async () => {
+  let settings = { movies: 1080, series: 480 };
+  const data = await load('features/series/series-player-data.ts', {
+    '../homepage/api': { apiUrl: path => path },
+    '../../../../shared/playback-settings': { readPlaybackQuality },
+  }, {
+    fetch: async path => path === '/playback-settings' ? Response.json(settings)
+      : Response.json({ id: 'movie', title: 'Movie', hasTrailer: true }),
+  });
+  const { preferredRendition } = await load('features/series/player-source.ts', {});
+  const options = [{ label: 480, level: 0 }, { label: 1080, level: 1 }];
+  const context = await data.loadTitlePlayer('movies', 'movie', false);
+  assert.equal(context.defaultQuality, 1080);
+  assert.equal(preferredRendition(options, context.defaultQuality), options[1]);
+  assert.equal(preferredRendition(options, 720), undefined);
+  settings = { movies: 2160, series: 480 };
+  assert.equal((await data.loadTitlePlayer('movies', 'movie', false)).defaultQuality, null);
+  assert.equal((await data.loadTitlePlayer('movies', 'movie', true)).defaultQuality, null);
 });
 
 test('missing files, invalid delivery metadata and upstream failures have distinct playback states', async () => {
@@ -74,7 +98,7 @@ test('missing files, invalid delivery metadata and upstream failures have distin
   const edition = 'original_fa_burned';
   let upstream;
   const calls = [];
-  const { loadSource } = await load('features/series/series-player.tsx', {}, {
+  const { loadSource } = await load('features/series/player-source.ts', {}, {
     fetch: async (url, options) => {
       calls.push({ url, options });
       if (url.endsWith('/activity/watch')) return Response.json({ id: 'invalid session id' });
