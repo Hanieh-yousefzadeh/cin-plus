@@ -65,6 +65,16 @@ export function synopsis(value: unknown) {
   return value === undefined || value === null ? value : text(value, 1600);
 }
 
+export function seriesEditorDetails(body: unknown) {
+  const { titleFa, shortSynopsis, airingStatus } = fields(body, ['titleFa', 'shortSynopsis', 'airingStatus']);
+  if (airingStatus !== null && airingStatus !== 'airing' && airingStatus !== 'ended') invalid();
+  return {
+    title_fa: titleFa === null ? null : text(titleFa, 250),
+    short_synopsis: shortSynopsis === null ? null : text(shortSynopsis, 600),
+    airing_status: airingStatus,
+  };
+}
+
 export function requireUpcomingReleaseDate(isComingSoon: boolean, date: Date | null | undefined) {
   if (isComingSoon && !date) throw new CatalogError(400, 'Coming Soon requires an original release date.');
 }

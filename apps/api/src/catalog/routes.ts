@@ -3,9 +3,12 @@ import express, { type ErrorRequestHandler, type Request, type RequestHandler, t
 import { requireAdminSession } from '../admin-auth/routes.ts';
 import type { Prisma } from '../generated/prisma/client.ts';
 import type { Database, Transaction } from '../user-auth/service.ts';
+import { siteContentWrite } from '../site-content-write.ts';
 import { matchingAdminTitles } from './discovery.ts';
 import { access, CatalogError, draft, fields, invalid, metadata, metadataFields, number, slug, uuid, classifications, creditInput, opaqueFileKey, personInput, text, publicationStatus, synopsis, requireUpcomingReleaseDate, upcomingFields } from './input.ts';
+import { seriesEditorDetails } from './input.ts';
 import { changeLifecycle, replaceSlug } from './lifecycle.ts';
+import { publicationInput, submitPublication } from './publication.ts';
 import { catalogWrite, createItem, lockItem, lockSeason, missing, rejectDeleted, publicationUpdate, removeComingSoonSelection, requireActiveAdminSession } from './service.ts';
 
 const adminCatalogPageSize = 5;
@@ -190,6 +193,17 @@ export function createAdminCatalogRouter() {
       response.status(201).json(await catalogWrite(db, response.locals.adminSession, tx => createItem(tx, kind, input)));
     }));
   }
+  adminCatalogRouter.post('/items/:id/publication', json, endpoint(async (db, request, response) => {
+    fields(request.query, []);
+    const id = uuid(request.params.id);
+    const input = publicationInput(request.body);
+    const session = response.locals.adminSession;
+    const write = (tx: Transaction) => submitPublication(tx, id, input);
+    if (input.mode === 'collection') await catalogWrite(db, session, write);
+    else await siteContentWrite(db, session, 'homepage', write);
+    response.status(204).end();
+  }));
+
   adminCatalogRouter.patch('/items/:id', json, endpoint(async (db, request, response) => {
     const id = uuid(request.params.id);
     const input = fields(request.body, [...metadataFields, ...upcomingFields, 'access', 'episodeNumber']);
@@ -222,6 +236,21 @@ export function createAdminCatalogRouter() {
       include: { playable: true, urls: { where: { is_current: true } } } });
     if (!item) missing();
     response.json(item);
+  }));
+
+  adminCatalogRouter.put('/series/:seriesId/details', json, endpoint(async (db, request, response) => {
+    fields(request.query, []);
+    const id = uuid(request.params.seriesId);
+    const { title_fa, ...details } = seriesEditorDetails(request.body);
+    await catalogWrite(db, response.locals.adminSession, async tx => {
+      const item = await lockItem(tx, id);
+      if (item.kind !== 'series') missing();
+      rejectDeleted(item);
+      if (item.published_at || item.is_coming_soon) throw new CatalogError(409, 'Content has already been submitted.');
+      await tx.catalogItem.update({ where: { id }, data: { title_fa } });
+      await tx.seriesDetail.update({ where: { catalog_item_id: id }, data: details });
+    });
+    response.status(204).end();
   }));
 
   adminCatalogRouter.get('/series/:seriesId/seasons', endpoint(async (db, request, response) => {

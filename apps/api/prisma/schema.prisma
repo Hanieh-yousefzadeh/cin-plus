@@ -253,6 +253,8 @@ model CollectionItem {
 model SeriesDetail {
   catalog_item_id String      @id @db.Uuid
   kind            String
+  short_synopsis  String?
+  airing_status   String?
   item            CatalogItem @relation(fields: [catalog_item_id, kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
   seasons         Season[]
 
