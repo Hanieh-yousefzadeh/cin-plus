@@ -4,6 +4,7 @@ import { createSupportRouters } from './support/routes.ts';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { adminAuthRouter } from './admin-auth/routes.ts';
+import { adminPlaybackSettingsRouter, playbackSettingsRouter } from './playback-settings/routes.ts';
 import { adminDashboardRouter } from './admin-dashboard/routes.ts';
 import { adminUsersRouter } from './admin-users/routes.ts';
 import { adminSubscriptionPlanRouter, subscriptionPlanRouter } from './subscription-plans/routes.ts';
@@ -65,6 +66,8 @@ export function createApp(
   );
 
   app.use('/homepage', homepageRouter);
+  app.use('/playback-settings', playbackSettingsRouter);
+  app.use('/admin/playback-settings', adminPlaybackSettingsRouter);
   app.use('/admin/homepage', adminHomepageRouter);
   app.use('/pages', staticPagesRouter);
   app.use('/admin/pages', adminStaticPagesRouter);

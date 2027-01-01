@@ -1167,6 +1167,11 @@ model PaymentRefundEvidence {
   @@index([provider, merchant_scope, refund_ref])
 }
 
+model PlaybackQualitySetting {
+  kind    String @id
+  quality Int
+}
+
 model HomepageSliderItem {
   id              String      @id @db.Uuid
   catalog_item_id String      @unique @db.Uuid
