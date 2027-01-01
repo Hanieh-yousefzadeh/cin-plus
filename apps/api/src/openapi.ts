@@ -16,6 +16,7 @@ import { contentRequestPaths } from './content-requests/openapi.ts';
 import { mediaPaths } from './media/openapi.ts';
 import { staticPagePaths } from './static-pages/openapi.ts';
 import { homepagePaths } from './homepage/openapi.ts';
+import { playbackSettingsPaths } from './playback-settings/openapi.ts';
 import { mediaDeliveryPaths } from './media/delivery-openapi.ts';
 import { registrationPaths } from './registration/openapi.ts';
 import { userAuthPaths } from './user-auth/openapi.ts';
@@ -68,6 +69,7 @@ export const openApiDocument = {
     ...mediaDeliveryPaths,
     ...assetPaths,
     ...homepagePaths,
+    ...playbackSettingsPaths,
     ...staticPagePaths,
     ...registrationPaths,
     ...userAuthPaths,

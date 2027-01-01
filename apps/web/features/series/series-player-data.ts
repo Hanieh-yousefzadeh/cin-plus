@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
+import { readPlaybackQuality, type PlaybackKind, type PlaybackQuality } from '../../../../shared/playback-settings';
 import { apiUrl } from '../homepage/api';
 
 const slug = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:-[\p{L}\p{M}\p{N}]+)*$/u;
@@ -12,6 +13,7 @@ type Episode = { id: string; title: string; episodeNumber: number | null; runtim
 export type PlayerContext = {
   id: string; title: string; subtitle: string; backHref: string; trailer: boolean;
   durationMinutes?: number | null;
+  defaultQuality?: PlaybackQuality | null;
   season?: { number: number; episodes: { id: string; title: string; number: number | null; href: string }[] };
 };
 
@@ -24,22 +26,37 @@ async function catalog<T>(path: string) {
   return await response.json() as T;
 }
 
+async function loadDefaultQuality(kind: PlaybackKind) {
+  try {
+    const response = await fetch(apiUrl('/playback-settings'), {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(2000),
+    });
+    return response.ok ? readPlaybackQuality(await response.json(), kind) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadTitlePlayer(category: 'movies' | 'series', value: string, trailer: boolean): Promise<PlayerContext> {
   const titlePath = '/' + category + '/' + segment(value);
-  const work = await catalog<Work>('/catalog' + titlePath);
+  const [work, defaultQuality] = await Promise.all([
+    catalog<Work>('/catalog' + titlePath),
+    trailer ? null : loadDefaultQuality(category),
+  ]);
   if (trailer && !work.hasTrailer) notFound();
   return { id: work.id, title: work.title, subtitle: trailer ? 'تریلر' : String(work.year ?? ''),
-    backHref: titlePath, trailer };
+    backHref: titlePath, trailer, defaultQuality };
 }
 
 export async function loadEpisodePlayer(series: string, season: string, episode: string, edition?: string): Promise<PlayerContext> {
   const seriesPath = '/series/' + segment(series);
   const seasonPath = seriesPath + '/seasons/' + segment(season);
   const episodePath = seasonPath + '/episodes/' + segment(episode);
-  const [work, selectedSeason, detail] = await Promise.all([
+  const [work, selectedSeason, detail, defaultQuality] = await Promise.all([
     catalog<Work>('/catalog' + seriesPath),
     catalog<{ seasonNumber: number; episodes: Episode[] }>('/catalog' + seasonPath),
     catalog<{ id: string }>('/catalog' + episodePath),
+    loadDefaultQuality('series'),
   ]);
   const episodes = selectedSeason.episodes;
   const index = episodes.findIndex(entry => entry.id === detail.id);
@@ -54,6 +71,7 @@ export async function loadEpisodePlayer(series: string, season: string, episode:
   const episodeLabel = selected.episodeNumber == null ? '' : 'قسمت ' + selected.episodeNumber;
   return {
     id: selected.id, title: work.title, trailer: false,
+    defaultQuality,
     subtitle: ['فصل ' + selectedSeason.seasonNumber, episodeLabel, selected.title].filter(Boolean).join(' · '),
     durationMinutes: selected.runtimeMinutes,
     season: {
