@@ -6,18 +6,28 @@ import type { Database, Transaction } from '../user-auth/service.ts';
 import type { MediaStorage } from './storage.ts';
 import { lockPlayable, lockQueue } from './locking.ts';
 
-import { videoEditions } from './capabilities.ts';
+import { videoEditions, videoResolutions } from './capabilities.ts';
 export const mediaConflict = () => new CatalogError(409, 'Media operation conflicts with current state.');
 
 export function uploadInput(value: unknown) {
-  const body = fields(value, ['sizeBytes', 'edition', 'subtitleSourceId']);
+  const body = fields(value, ['sizeBytes', 'edition', 'subtitleSourceId', 'resolutions']);
   if (typeof body.sizeBytes !== 'string' || !/^[1-9][0-9]{0,18}$/.test(body.sizeBytes)) invalid();
   const size = BigInt(body.sizeBytes);
   if (size > 9223372036854775807n) invalid();
   if (body.edition !== 'subtitle' && (typeof body.edition !== 'string' || !videoEditions.includes(body.edition))) invalid();
   const subtitle = body.subtitleSourceId === undefined ? null : uuid(body.subtitleSourceId);
   if ((body.edition === 'original_fa_burned') !== (subtitle !== null)) invalid();
-  return { size, edition: body.edition, subtitle };
+  const requested = body.resolutions;
+  let resolutions: number[] = [];
+  if (requested !== undefined) {
+    if (body.edition === 'subtitle' || !Array.isArray(requested) || !requested.length ||
+      requested.length > videoResolutions.length || new Set(requested).size !== requested.length) invalid();
+    resolutions = requested.map((resolution: unknown) => {
+      if (typeof resolution !== 'number' || !videoResolutions.includes(resolution)) invalid();
+      return resolution;
+    });
+  }
+  return { size, edition: body.edition, subtitle, resolutions };
 }
 
 export function positiveEnv(name: string, fallback: number, max: number) {
@@ -40,7 +50,7 @@ export async function beginUpload(tx: Transaction, playable: string, input: Retu
   if ((input.size + BigInt(partBytes) - 1n) / BigInt(partBytes) > 2147483647n) invalid();
   return tx.uploadSession.create({ data: {
     id: randomUUID(), playable_id: playable, size_expected: input.size, part_bytes: partBytes, status: 'open',
-    edition_kind: input.edition, subtitle_source_id: input.subtitle,
+    edition_kind: input.edition, subtitle_source_id: input.subtitle, requested_resolutions: input.resolutions,
     expires_at: new Date(Date.now() + positiveEnv('MEDIA_UPLOAD_TTL_MS', 86_400_000, 2_147_483_647)),
   } });
 }

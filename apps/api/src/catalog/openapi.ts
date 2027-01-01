@@ -5,6 +5,7 @@ export const errors = { '400': error, '401': error, '404': error, '409': error, 
 const jsonContent = (schema: object) => ({ 'application/json': { schema } });
 const date = { type: 'string', format: 'date-time', nullable: true };
 const id = { type: 'string', format: 'uuid' };
+const episodeIds = { type: 'array', maxItems: 100, uniqueItems: true, items: id };
 const sequence = { type: 'integer', minimum: 0, maximum: 2147483647 };
 const slugInput = { type: 'string', maxLength: 100 };
 const access = { type: 'string', enum: ['free', 'subscription'] };
@@ -93,12 +94,31 @@ export const catalogPaths = {
       requestBody: jsonBody({ ids: { type: 'array', minItems: 1, maxItems: 5, uniqueItems: true, items: id } }, ['ids']),
       responses: { ...errors, '204': { description: 'همهٔ موارد انتخاب‌شده حذف نرم شدند.' } } },
   },
+  '/admin/catalog/items/{id}/publication': {
+    post: { summary: 'ثبت وضعیت انتشار و جایگاه فیلم یا سریال', security: adminSecurity, parameters: [pathId()],
+      requestBody: { required: true, content: jsonContent({ oneOf: [
+        { type: 'object', additionalProperties: false, required: ['mode'],
+          properties: { mode: { type: 'string', enum: ['publish', 'coming-soon'] }, episodeIds } },
+        { type: 'object', additionalProperties: false, required: ['mode', 'collectionId'],
+          properties: { mode: { type: 'string', enum: ['collection'] }, collectionId: id, episodeIds } },
+      ] }) },
+      responses: { ...errors, '204': { description: 'وضعیت و جایگاه محتوا با هم ذخیره شدند.' } } },
+  },
   '/admin/catalog/items/{id}': {
     get: { summary: 'خواندن رکورد کاتالوگ در پنل', security: adminSecurity, parameters: [pathId()],
       responses: { ...errors, '200': jsonResponse('رکورد کاتالوگ', itemSchema) } },
     patch: { summary: 'ویرایش اطلاعات رکورد کاتالوگ', security: adminSecurity, parameters: [pathId()],
       requestBody: jsonBody({ ...metadata, ...upcomingMetadata, access, episodeNumber: sequence }),
       responses: { ...errors, '200': jsonResponse('رکورد به‌روز شد.', itemSchema) } },
+  },
+  '/admin/catalog/series/{seriesId}/details': {
+    put: { summary: 'ذخیره جزئیات پیش‌نویس سریال', security: adminSecurity, parameters: [pathId('seriesId')],
+      requestBody: jsonBody({
+        titleFa: { ...metadata.title, nullable: true },
+        shortSynopsis: { type: 'string', maxLength: 600, nullable: true },
+        airingStatus: { type: 'string', enum: ['airing', 'ended', null], nullable: true },
+      }, ['titleFa', 'shortSynopsis', 'airingStatus']),
+      responses: { ...errors, '204': { description: 'جزئیات سریال ذخیره شد.' } } },
   },
   '/admin/catalog/series/{seriesId}/seasons': {
     get: { summary: 'فهرست فصل‌های سریال', security: adminSecurity, parameters: [pathId('seriesId')],

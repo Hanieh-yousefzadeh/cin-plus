@@ -34,7 +34,10 @@ export const mediaPaths = {
   [uploadRoot]: { post: {
     ...operation('ایجاد نشست بارگذاری رسانه', 201, object(uploadFields), [item]),
     requestBody: jsonBody({ sizeBytes: byteCount, edition: { type: 'string', enum: editionKinds },
-      subtitleSourceId: identifier }, ['sizeBytes', 'edition']),
+      subtitleSourceId: identifier,
+      resolutions: { type: 'array', minItems: 1, maxItems: videoResolutions.length, uniqueItems: true,
+        items: resolution.schema, description: 'کیفیت‌های ویدیو تا ارتفاع منبع. با حذف فیلد، تمام کیفیت‌های مجاز تولید می‌شوند. برای زیرنویس پذیرفته نمی‌شود.' },
+    }, ['sizeBytes', 'edition']),
   } },
   [uploadPath]: { get: operation('ادامهٔ بارگذاری و پیشرفت قطعه‌های تأییدشده', 200, object({
     ...uploadFields, status: text, sizeBytes: byteCount, receivedBytes: byteCount,

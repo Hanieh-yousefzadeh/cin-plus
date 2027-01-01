@@ -3,15 +3,21 @@ import { test } from 'node:test';
 import { uploadInput } from '../src/media/uploads.ts';
 import { openApiDocument } from '../src/openapi.ts';
 
-test('media upload validates byte counts and subtitle ownership references', () => {
+test('media upload validates byte counts, subtitle ownership references, and requested resolutions', () => {
   const id = '00000000-0000-0000-0000-000000000001';
   assert.deepEqual(uploadInput({ sizeBytes: '123', edition: 'original_fa_burned', subtitleSourceId: id }),
-    { size: 123n, edition: 'original_fa_burned', subtitle: id });
+    { size: 123n, edition: 'original_fa_burned', subtitle: id, resolutions: [] });
+  assert.deepEqual(uploadInput({ sizeBytes: '123', edition: 'persian_dubbed', resolutions: [1080, 480] }),
+    { size: 123n, edition: 'persian_dubbed', subtitle: null, resolutions: [1080, 480] });
   for (const body of [
     { sizeBytes: 123, edition: 'original' },
     { sizeBytes: '9223372036854775808', edition: 'original' },
     { sizeBytes: '4', edition: 'original_fa_burned' },
     { sizeBytes: '4', edition: 'persian_dubbed', subtitleSourceId: id },
+    { sizeBytes: '4', edition: 'persian_dubbed', resolutions: [] },
+    { sizeBytes: '4', edition: 'persian_dubbed', resolutions: [720, 720] },
+    { sizeBytes: '4', edition: 'persian_dubbed', resolutions: [2160] },
+    { sizeBytes: '4', edition: 'subtitle', resolutions: [480] },
   ]) assert.throws(() => uploadInput(body), { status: 400 });
 });
 

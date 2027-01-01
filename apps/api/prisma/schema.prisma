@@ -253,6 +253,8 @@ model CollectionItem {
 model SeriesDetail {
   catalog_item_id String      @id @db.Uuid
   kind            String
+  short_synopsis  String?
+  airing_status   String?
   item            CatalogItem @relation(fields: [catalog_item_id, kind], references: [id, kind], onDelete: Restrict, onUpdate: NoAction)
   seasons         Season[]
 
@@ -383,6 +385,7 @@ model UploadSession {
   part_bytes         Int
   edition_kind       String
   subtitle_source_id String?      @db.Uuid
+  requested_resolutions Int[]    @default([])
   status             String
   created_at         DateTime     @default(now()) @db.Timestamptz(6)
   expires_at         DateTime     @db.Timestamptz(6)
